@@ -2,11 +2,11 @@
     "name": "redoor-ui",
     "private": true,
     "type": "module",
-    "packageManager": "pnpm@12.23.0",
+    "packageManager": "pnpm@12.25.1",
     "devEngines": {
         "runtime": {
             "name": "node",
-            "version": "26.13.1",
+            "version": "26.14.0",
             "onFail": "download"
         }
     },
