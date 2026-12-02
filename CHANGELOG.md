@@ -1,5 +1,13 @@
 # Changelog
 
+## v2.19.2
+
+_2026-12-02_
+
+### Fixes
+
+- Server and agent binaries are now built with Rust 1.100.1 to pick up the upstream compiler and standard library fixes.
+
 ## v2.19.1
 
 _2026-11-24_
