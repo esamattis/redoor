@@ -12,6 +12,7 @@ export type SupportedSyntaxLanguage =
     | "jinja"
     | "json"
     | "jsx"
+    | "kotlin"
     | "lua"
     | "markdown"
     | "perl"
@@ -52,6 +53,7 @@ const SYNTAX_LANGUAGE_NAMES = new Map<string, SupportedSyntaxLanguage>([
     ["golang", "go"],
     ["javascript", "javascript"],
     ["jinja2", "jinja"],
+    ["kotlin", "kotlin"],
     ["perl", "perl"],
     ["properties", "properties"],
     ["python", "python"],
@@ -162,6 +164,9 @@ export function syntaxLanguageFromFileName(
             return "markdown";
         case "java":
             return "java";
+        case "kt":
+        case "kts":
+            return "kotlin";
         case "sh":
         case "bash":
         case "zsh":

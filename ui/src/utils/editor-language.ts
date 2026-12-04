@@ -100,6 +100,11 @@ async function importSyntaxLanguage(
 
         case "java":
             return (await import("@codemirror/lang-java")).java();
+        case "kotlin":
+            // CodeMirror has no Lezer grammar for Kotlin, so the legacy C-like mode covers it.
+            return StreamLanguage.define(
+                (await import("@codemirror/legacy-modes/mode/clike")).kotlin,
+            );
         case "shell":
             return StreamLanguage.define(
                 (await import("@codemirror/legacy-modes/mode/shell")).shell,

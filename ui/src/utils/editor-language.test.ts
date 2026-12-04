@@ -18,6 +18,7 @@ const LANGUAGES: Record<SupportedSyntaxLanguage, SupportedSyntaxLanguage> = {
     jinja: "jinja",
     json: "json",
     jsx: "jsx",
+    kotlin: "kotlin",
     lua: "lua",
     markdown: "markdown",
     perl: "perl",

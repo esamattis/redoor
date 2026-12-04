@@ -56,6 +56,23 @@ print('hello')`,
     );
 
     test.each([
+        ["Main.java", "java"],
+        ["Main.kt", "kotlin"],
+        ["build.gradle.kts", "kotlin"],
+    ])("highlights %s as %s", (fileName, language) => {
+        // JVM sources are named by their extension, including Gradle's Kotlin build scripts.
+        expect(syntaxLanguageFromFileName(fileName)).toBe(language);
+    });
+
+    test.each(["java", "kotlin", "kt"])(
+        "resolves the %s fence label",
+        (label) => {
+            // Markdown fences use either the language name or its extension.
+            expect(syntaxLanguageFromName(label)).toBeDefined();
+        },
+    );
+
+    test.each([
         "/etc/systemd/system/nginx.service",
         "redoor.socket",
         "backup.timer",
