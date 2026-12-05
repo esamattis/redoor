@@ -1,5 +1,17 @@
 # Changelog
 
+## v2.20.0
+
+_2026-12-05_
+
+### Features
+
+- Kotlin source files and Gradle `.kts` build scripts are now syntax highlighted in the editor, diffs and Markdown code blocks.
+
+### Fixes
+
+- The UI now bundles dompurify 3.5.1 for Mermaid diagrams, fixing a sanitizer bypass (GHSA-hrxw-jjj6-2g2j).
+
 ## v2.19.2
 
 _2026-12-02_
