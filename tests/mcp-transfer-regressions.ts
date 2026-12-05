@@ -279,5 +279,7 @@ function registerMoveIdentityRegressionTest(
                 })
             ).result.structuredContent,
         ).toMatchObject({ is_file: true });
-    });
+        // The 512 MiB copy slows severalfold under suite load, and `waitForOperation` alone
+        // allows 30 s, so the test must outlast that budget instead of the 10 s default.
+    }, 60_000);
 }

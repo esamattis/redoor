@@ -52,7 +52,10 @@ async function digest(file: string) {
     return hash.digest("hex");
 }
 
-describe("resumable transfers", () => {
+// Every test here streams and hashes hundreds of megabytes, so its runtime scales with disk and
+// CPU contention: a fully loaded machine slows them about eightfold, past the 10 s default. The
+// file-wide timeout also has to exceed the 30 s publication and reconnect waits inside the tests.
+describe("resumable transfers", { timeout: 60_000 }, () => {
     const processes = new ProcessManager();
     const files = new TempFileManager();
     let api: ApiClient;
@@ -397,7 +400,7 @@ describe("resumable transfers", () => {
             transfer.resumed_bytes,
             "whole matching segments are reused",
         ).toBeGreaterThanOrEqual(64 * 1024 * 1024);
-    }, 30_000);
+    });
 
     it("resumes after toxiproxy interrupts the destination connection", async () => {
         const proxy = destinationProxy;
@@ -450,7 +453,7 @@ describe("resumable transfers", () => {
 
         // Re-initiating uses the same automatic resume negotiation as the inventory button.
         expect(transfer.resumed_bytes).toBeGreaterThanOrEqual(64 * 1024 * 1024);
-    }, 30_000);
+    });
 
     it("pausing during verification persists the saved partial before acknowledgement", async () => {
         const run = await paused();
@@ -571,7 +574,7 @@ describe("resumable transfers", () => {
 
         // A crash runs no stop handler, so rediscovery must rely on creation-time metadata.
         expect(transfer.resumed_bytes).toBeGreaterThanOrEqual(64 * 1024 * 1024);
-    }, 30_000);
+    });
 
     it("user cancellation while appending discards the partial and manifest", async () => {
         const run = await paused();
@@ -704,6 +707,8 @@ describe("resumable transfers", () => {
 
         const transfer = await waitForValue({
             description: "resumed move",
+            // The resumed tail is a same-agent copy of up to seven segments, as slow as publication.
+            timeoutMs: 30_000,
             predicate: async () =>
                 (await api.getTransferProgress()).transfers.find(
                     (entry) =>
@@ -768,7 +773,7 @@ describe("resumable transfers", () => {
                 (partial) => partial.key === run.partial.key,
             ),
         ).toBe(false);
-    }, 30_000);
+    });
 
     it("rediscovers a partial after both destination and server restarts", async () => {
         const run = await paused();
@@ -804,7 +809,7 @@ describe("resumable transfers", () => {
         expect(partial.partial_bytes).toBe(run.partial.partial_bytes);
         const resumed = await api.resumePartial(partial);
         await completed(resumed.transfer_id, run.sourcePath, run.destPath);
-    }, 30_000);
+    });
 
     it("repairs a corrupted cross-agent prefix and rejects a manifest on another agent", async () => {
         const run = await paused();
