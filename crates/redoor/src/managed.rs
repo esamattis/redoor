@@ -45,6 +45,9 @@ const READY_TIMEOUT: Duration = Duration::from_secs(60);
 const DIAGNOSTIC_TAIL_BYTES: usize = 4 * 1024;
 /// How long to wait for a daemon that holds the lock to finish writing its identity.
 const IDENTITY_WAIT: Duration = Duration::from_secs(2);
+/// How long a started process that closed its stderr without taking the lock may take to
+/// exit, so its status can be reported.
+const EXIT_WAIT: Duration = Duration::from_secs(5);
 
 /// Options of `redoor agent managed`. Without one, the command runs the ensure step and holds
 /// the session.
@@ -610,10 +613,25 @@ async fn start_daemon_with(
             )));
         }
     };
-    let exited = child
-        .try_wait()
-        .map_err(|error| failure(format!("Failed to check the managed agent daemon: {error}")))?;
-    if let Some(status) = exited {
+    // End of file also comes from a launcher that failed, such as `systemd-run` refused by
+    // the system manager, and its stderr closes before it can be reaped, so `try_wait` could
+    // take it for a running daemon and skip the next detach mode. Only a ready daemon holds
+    // the lock, so a free lock means this start failed.
+    let path =
+        pid_path(ProcessSlot::Agent, paths).map_err(|error| failure(format!("{error:#}")))?;
+    let held = inspect(&path)
+        .await
+        .map_err(|error| failure(format!("{error:#}")))?
+        .is_some();
+    if !held {
+        let status = match tokio::time::timeout(EXIT_WAIT, child.wait()).await {
+            Ok(Ok(status)) => status.to_string(),
+            Ok(Err(error)) => format!("an unknown status ({error})"),
+            Err(_) => {
+                let _ = child.start_kill();
+                "no exit".to_string()
+            }
+        };
         return Err(EnsureFailure {
             message: format!("The managed agent daemon exited during startup with {status}"),
             stderr_tail,

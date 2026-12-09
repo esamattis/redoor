@@ -132,11 +132,19 @@ async function waitForConnected(
  * PID, a connection that answers a command belongs to that daemon.
  */
 async function waitForReplacedDaemon(name: string): Promise<Agent> {
+    // The server's line log leaves out why an ensure step failed, but the provisioning
+    // status says it. A retry clears it, so a timeout reports every step seen.
+    const seenSteps = new Set<string>();
+
     return waitForValue({
         timeoutMs: 30_000,
         description: `${name}'s daemon to be replaced and connect`,
         predicate: async () => {
             const agent = await agentNamed(name);
+
+            for (const step of agent.provisioningStatus) {
+                seenSteps.add(step.message);
+            }
 
             const replacedPid = agent.provisioningStatus
                 .map((step) =>
@@ -166,6 +174,11 @@ async function waitForReplacedDaemon(name: string): Promise<Agent> {
                 ? after
                 : undefined;
         },
+    }).catch((error: unknown) => {
+        throw new Error(
+            `${String(error)} (steps seen: ${[...seenSteps].join(" | ")})`,
+            { cause: error },
+        );
     });
 }
 
