@@ -14,6 +14,6 @@ minimumReleaseAgeExclude:
   - '@cloudflare/oxlint-config@0.1.0'
 # The local picomatch patch blocks repeated wildcard branches. Registry audits
 # cannot recognize patched contents; remove this exception with a fixed release.
-auditConfig:
-  ignoreGhsas:
+audit:
+  ignore:
     - GHSA-fc5q-39xc-vjpf
