@@ -1,5 +1,19 @@
 # Changelog
 
+## v2.21.0
+
+_2026-12-14_
+
+### Features
+
+- SSH-managed agents can now connect to the server directly over HTTP(S) instead of through an SSH reverse tunnel, using the new optional `callback_url` setting. SSH is still used to install and supervise the agent. In the UI, turning on the direct connection pre-fills the current browser address.
+- SQL files are now syntax highlighted in the editor, diffs and Markdown code blocks.
+
+### Fixes
+
+- Starting a managed agent daemon no longer fails when the server runs as a system service and `systemd-run` refuses to create a scope; it now falls back to a plain session.
+- Server and agents now use serde_json 1.0.157, fixing RUSTSEC-2026-0649 and RUSTSEC-2026-0650, where crafted JSON could skip validation or overflow the stack.
+
 ## v2.20.0
 
 _2026-12-05_
