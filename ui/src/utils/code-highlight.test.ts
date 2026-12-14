@@ -75,7 +75,7 @@ test("resolves fence labels to the editor's grammars or the language data", () =
     expect(languageForName("bash")).toBe(languageForFileName("a.sh", ""));
     expect(languageForName("Python")).toBe(languageForFileName("a.py", ""));
     // Other known languages come from the language data instead.
-    expect(languageForName("sql")?.name).toBe("SQL");
+    expect(languageForName("haskell")?.name).toBe("Haskell");
     // Unknown labels get no grammar, so the fence stays plain.
     expect(languageForName("unknown-language")).toBeNull();
 });

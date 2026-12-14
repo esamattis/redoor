@@ -28,6 +28,7 @@ const LANGUAGES: Record<SupportedSyntaxLanguage, SupportedSyntaxLanguage> = {
     ruby: "ruby",
     rust: "rust",
     shell: "shell",
+    sql: "sql",
     systemd: "systemd",
     toml: "toml",
     tsx: "tsx",

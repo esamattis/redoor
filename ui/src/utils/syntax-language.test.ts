@@ -72,6 +72,15 @@ print('hello')`,
         },
     );
 
+    test("highlights SQL scripts", () => {
+        // Migrations and dumps are named by extension and should not show as plain text.
+        expect(syntaxLanguageFromFileName("migrations/001_init.SQL")).toBe(
+            "sql",
+        );
+        // Markdown fences label SQL by its extension.
+        expect(syntaxLanguageFromName("sql")).toBe("sql");
+    });
+
     test.each([
         "/etc/systemd/system/nginx.service",
         "redoor.socket",

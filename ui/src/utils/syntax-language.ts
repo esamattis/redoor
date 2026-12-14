@@ -22,6 +22,7 @@ export type SupportedSyntaxLanguage =
     | "ruby"
     | "rust"
     | "shell"
+    | "sql"
     | "systemd"
     | "toml"
     | "tsx"
@@ -199,6 +200,8 @@ export function syntaxLanguageFromFileName(
             return "cpp";
         case "cs":
             return "csharp";
+        case "sql":
+            return "sql";
         default:
             return undefined;
     }

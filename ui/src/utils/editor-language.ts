@@ -124,6 +124,9 @@ async function importSyntaxLanguage(
                 (await import("@codemirror/legacy-modes/mode/properties"))
                     .properties,
             );
+        case "sql":
+            // The standard dialect, because a file name does not say which database it is for.
+            return (await import("@codemirror/lang-sql")).sql();
         case "systemd":
             // Static, because the file name detection already needs this module.
             return StreamLanguage.define(systemd);
