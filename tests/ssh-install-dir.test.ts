@@ -174,6 +174,7 @@ port = ${VITEST_SERVER_PORT}
                 ssh_port: null,
                 name: agentName,
                 install_dir: remoteRoot,
+                callback_url: null,
                 password: null,
                 clear_password: null,
             });

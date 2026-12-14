@@ -97,6 +97,12 @@ pub struct SshBackedAgentConfig {
     /// systems, such as TrueNAS, mount the home directory `noexec`, so nothing installed
     /// below it can run; this moves the installs to a filesystem that allows running them.
     pub install_dir: Option<String>,
+    /// Optional HTTP(S)/WS(S) server address the remote daemon connects to directly instead
+    /// of going back through an SSH reverse tunnel. When `None`, the server creates a Unix
+    /// socket reverse forward over SSH; when `Some`, SSH only provisions and supervises the
+    /// daemon while WebSocket traffic goes straight to this address (e.g. a reverse proxy).
+    #[serde(default)]
+    pub callback_url: Option<String>,
     /// Remote ssh target in `user@host` form.
     pub target: String,
     /// Relay log file, which the relay forwards its ssh process's stdout and stderr into,
@@ -131,6 +137,7 @@ impl std::fmt::Debug for SshBackedAgentConfig {
             .field("ssh_port", &self.ssh_port)
             .field("name", &self.name)
             .field("install_dir", &self.install_dir)
+            .field("callback_url", &self.callback_url)
             .field("target", &self.target)
             .field("log", &self.log)
             .field("password", &self.password.as_ref().map(|_| "***"))
@@ -552,6 +559,26 @@ pub fn validate_install_dir(dir: &str) -> std::result::Result<(), String> {
     Ok(())
 }
 
+/// Checks an SSH device's direct `callback_url` before it is saved or launched. Refuses
+/// control characters before URL parsing (WHATWG URL parsing silently strips tabs/newlines)
+/// and delegates scheme, host, port and userinfo checks to [`crate::server_address::ServerAddress`].
+pub fn validate_callback_url(
+    url: &str,
+) -> std::result::Result<crate::server_address::ServerAddress, String> {
+    if url.trim().is_empty() {
+        return Err(
+            "callback_url must be a non-empty http(s):// or ws(s):// URL when set".to_string(),
+        );
+    }
+    if url.chars().any(char::is_control) {
+        return Err(
+            "callback_url must not contain control characters such as newlines".to_string(),
+        );
+    }
+    crate::server_address::ServerAddress::parse(url)
+        .map_err(|error| format!("invalid callback_url: {error}"))
+}
+
 /// Returns the named relay or an actionable error listing the missing identity.
 pub fn require_relay<'a>(config: &'a RedoorConfig, id: &str) -> Result<&'a RelayConfig> {
     config
@@ -644,6 +671,7 @@ impl From<SshBackedAgentConfig>
             ssh_port: config.ssh_port,
             name: config.name,
             install_dir: config.install_dir,
+            callback_url: config.callback_url,
             password: None,
             has_password: config.password.is_some(),
             has_managed_ssh_key: config.managed_ssh_key,
@@ -965,7 +993,13 @@ target = "host"
     /// field rather than a single vague "config error".
     #[tokio::test]
     async fn test_parse_config_file_rejects_local_with_ssh_fields() {
-        for field in ["username", "ssh_port", "install_dir", "password"] {
+        for field in [
+            "username",
+            "ssh_port",
+            "install_dir",
+            "callback_url",
+            "password",
+        ] {
             let (_directory, temp) = test_config_path();
             write_test_config(
                 &temp,
@@ -1040,6 +1074,63 @@ local = true
             // The error names the key so the operator knows which value to fix.
             assert!(error.contains("install_dir"), "{error}");
         }
+    }
+
+    /// `callback_url` accepts valid HTTP(S)/WS(S) URLs, rejects malformed or control-character
+    /// values at load time, and survives formatting-preserving edits.
+    #[tokio::test]
+    async fn test_parse_config_file_validates_and_round_trips_callback_url() {
+        for invalid in [
+            "\"  \"",
+            "\"ftp://redoor.example.com\"",
+            "\"redoor.example.com:7666\"",
+            "\"https://user:pass@redoor.example.com\"",
+            "\"https://redoor.example.com\\nfoo\"",
+        ] {
+            let (_directory, temp) = test_config_path();
+            let content = format!("[[agents]]\ntarget = \"prod-db\"\ncallback_url = {invalid}\n");
+            write_test_config(&temp, &content).unwrap();
+
+            let error = format!("{:#}", parse_config_file(&temp).await.unwrap_err());
+            // The error names the key so the operator knows which value to fix.
+            assert!(error.contains("callback_url"), "{error}");
+        }
+
+        let (_directory, temp) = test_config_path();
+        write_test_config(
+            &temp,
+            r#"[[agents]]
+id = "dev_abcdefghijklmnopqrst"
+target = "prod-db"
+callback_url = "https://redoor.example.com"
+"#,
+        )
+        .unwrap();
+        let config = parse_config_file(&temp).await.unwrap();
+        let AgentConfig::SshBacked(agent) = &config.agents[0] else {
+            panic!("the entry is SSH-backed");
+        };
+        assert_eq!(
+            agent.callback_url.as_deref(),
+            Some("https://redoor.example.com")
+        );
+
+        let updated = SshBackedAgentConfig {
+            callback_url: Some("http://192.168.1.10:7666".to_string()),
+            ..agent.clone()
+        };
+        edit_ssh_agent(&temp, agent.id.as_ref().unwrap(), Some(&updated))
+            .await
+            .unwrap();
+        let reloaded = parse_config_file(&temp).await.unwrap();
+        let AgentConfig::SshBacked(reloaded_agent) = &reloaded.agents[0] else {
+            panic!("the entry is SSH-backed");
+        };
+        // Rewriting the entry must preserve the updated direct callback URL.
+        assert_eq!(
+            reloaded_agent.callback_url.as_deref(),
+            Some("http://192.168.1.10:7666")
+        );
     }
 
     /// Stores the SSH password as written so OpenSSH askpass can replay it later.

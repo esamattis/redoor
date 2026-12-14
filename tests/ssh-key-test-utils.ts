@@ -158,6 +158,7 @@ export function updateRequest(
     return {
         ssh_port: null,
         install_dir: null,
+        callback_url: null,
         password: null,
         clear_password: null,
         ...overrides,
@@ -190,6 +191,7 @@ export async function createDevice(
         ssh_port: null,
         name: options.name,
         install_dir: null,
+        callback_url: null,
         password: options.password ?? null,
         clear_password: null,
     });

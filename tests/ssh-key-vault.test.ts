@@ -589,6 +589,7 @@ describe("managed SSH key vault access", () => {
             ssh_port: null,
             name: `ssh-vault-token-${fixture.suffix}`,
             install_dir: null,
+            callback_url: null,
             password: null,
             clear_password: null,
         });

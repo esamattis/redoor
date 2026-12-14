@@ -67,6 +67,7 @@ function sshRequest(
         ssh_port: null,
         name: null,
         install_dir: null,
+        callback_url: null,
         password: null,
         clear_password: null,
         ...overrides,

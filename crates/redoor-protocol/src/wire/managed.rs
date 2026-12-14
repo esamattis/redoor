@@ -55,7 +55,8 @@ pub enum ManagedConnect {
     /// port, because the daemon outlives the SSH session and must find the next session's
     /// forward at the same address.
     Unix(String),
-    /// `host:port` of the server's own listener, for managed agents on the server host.
+    /// `host:port` of a server listener, for local managed agents and SSH agents connecting
+    /// directly over HTTP(S)/WS(S) without an SSH tunnel.
     Tcp(String),
 }
 

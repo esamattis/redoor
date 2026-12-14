@@ -26,6 +26,11 @@ name: string | null,
  */
 install_dir: string | null, 
 /**
+ * Optional HTTP(S)/WS(S) server address the remote agent connects to directly instead
+ * of returning through an SSH reverse tunnel.
+ */
+callback_url: string | null, 
+/**
  * Always null on GET so the stored SSH password is never sent to the browser.
  */
 password: string | null, 

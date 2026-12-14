@@ -254,6 +254,7 @@ fn ssh_agent_table(config: &SshBackedAgentConfig) -> Table {
     }
     insert_optional_string(&mut table, "name", &config.name);
     insert_optional_string(&mut table, "install_dir", &config.install_dir);
+    insert_optional_string(&mut table, "callback_url", &config.callback_url);
     insert_optional_string(&mut table, "password", &config.password);
     // Omitted when false, so devices without a managed key keep their entry unchanged.
     if config.managed_ssh_key {

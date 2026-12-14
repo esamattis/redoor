@@ -183,28 +183,38 @@ impl PreparedSshBackedAgent {
         Ok((remote_port, child))
     }
 
-    /// Arguments of `redoor agent managed` in this agent's own namespace, naming the socket
-    /// of this session's forward; the settings travel in the payload.
-    fn managed_argv(&self, session_socket: &str) -> Vec<String> {
-        vec![
+    /// Arguments of `redoor agent managed` in this agent's own namespace. Tunnel sessions pass
+    /// the forward's socket path; direct HTTP(S) sessions omit it because there is no forward.
+    fn managed_argv(&self, session_socket: Option<&str>) -> Vec<String> {
+        let mut argv = vec![
             "--app-name".to_string(),
             self.app_name.clone(),
             "agent".to_string(),
             "managed".to_string(),
-            "--session-socket".to_string(),
-            session_socket.to_string(),
-        ]
+        ];
+        if let Some(session_socket) = session_socket {
+            argv.push("--session-socket".to_string());
+            argv.push(session_socket.to_string());
+        }
+        argv
     }
 
-    /// SSH options of a managed session: the Unix socket forward to the server's listener,
-    /// stdin kept for the payload and as the liveness signal, and stderr piped for the
-    /// watchdog's diagnostics.
-    fn managed_session_options(&self, socket: &str) -> SshRunOptions {
-        SshRunOptions::default()
-            .with_stream_forward(socket, self.destination.host.clone(), self.destination.port)
+    /// SSH options of a managed session: stdin kept for the payload and as the liveness
+    /// signal, stderr piped for the watchdog's diagnostics, and an optional Unix socket
+    /// forward to the server's listener when not connecting directly over HTTP(S).
+    fn managed_session_options(&self, socket: Option<&str>) -> SshRunOptions {
+        let options = SshRunOptions::default()
             .with_managed_agent()
             .with_piped_stdin()
-            .with_piped_stderr()
+            .with_piped_stderr();
+        match socket {
+            Some(socket) => options.with_stream_forward(
+                socket,
+                self.destination.host.clone(),
+                self.destination.port,
+            ),
+            None => options,
+        }
     }
 
     /// Appends `--home` to the agent's arguments inside the launch script, so a
@@ -310,10 +320,12 @@ impl Preparation<'_> {
         Ok(prepared)
     }
 
-    /// Starts a server-managed agent's session: `redoor agent managed` behind a Unix socket
-    /// forward, with `launch` on its stdin. The binary at the managed install path is probed
-    /// in the same SSH session that starts it, so a device with a current binary needs one
-    /// session; only a missing or stale binary costs an upload and a second start.
+    /// Starts a server-managed agent's session: `redoor agent managed` with `launch` on its
+    /// stdin. Without `callback_url`, the session carries a Unix socket reverse forward; with
+    /// `callback_url`, no tunnel is opened and the daemon connects directly over HTTP(S). The
+    /// binary at the managed install path is probed in the same SSH session that starts it, so
+    /// a device with a current binary needs one session; only a missing or stale binary costs
+    /// an upload and a second start.
     ///
     /// A failed forward means sshd refuses stream-local forwarding or the directory went
     /// away, so the socket directory is resolved again on the next cycle.
@@ -325,11 +337,19 @@ impl Preparation<'_> {
     ) -> Result<ManagedSession, ProvisionError> {
         let started = Instant::now();
         let prepared = self.assemble().await?;
-        let sockets = device
-            .sockets(&prepared.host, &prepared.app_name, self.status)
-            .await?;
+        let transport = match self.config.callback_url.as_deref() {
+            Some(url) => ManagedTransport::Direct(
+                redoor_core::config::validate_callback_url(url)
+                    .map_err(ProvisionError::Configuration)?,
+            ),
+            None => ManagedTransport::Tunnel(
+                device
+                    .sockets(&prepared.host, &prepared.app_name, self.status)
+                    .await?,
+            ),
+        };
         let result = self
-            .start_session(&prepared, launch, &sockets, device, daemon_may_run)
+            .start_session(&prepared, launch, &transport, device, daemon_may_run)
             .await;
         if is_stream_forward_failure(&result) {
             device.forget_socket_dir();
@@ -363,11 +383,11 @@ impl Preparation<'_> {
         &self,
         prepared: &PreparedSshBackedAgent,
         mut launch: ManagedLaunch,
-        sockets: &SessionSockets,
+        transport: &ManagedTransport,
         device: &ManagedSshDevice,
         daemon_may_run: &crate::watchdog::DaemonMayRun,
     ) -> Result<ManagedSession, ProvisionError> {
-        launch.connect = ManagedConnect::Unix(sockets.stable());
+        transport.apply(&mut launch);
         let (mut child, remote_bin) = Installer {
             host: &prepared.host,
             layout: &self.layout(),
@@ -376,7 +396,7 @@ impl Preparation<'_> {
         }
         .ensure(&mut LaunchCheck {
             prepared,
-            sockets,
+            sockets: transport.sockets(),
             status: self.status,
         })
         .await?;
@@ -544,14 +564,47 @@ impl Preparation<'_> {
     }
 }
 
+/// How a managed SSH agent's daemon reaches the server.
+enum ManagedTransport {
+    /// Through an SSH Unix-socket reverse forward; the daemon connects to the stable symlink.
+    Tunnel(SessionSockets),
+    /// Directly over HTTP(S)/WS(S) to a configured callback address without an SSH tunnel.
+    Direct(redoor_core::server_address::ServerAddress),
+}
+
+impl ManagedTransport {
+    /// Applies the chosen transport to the daemon's launch payload. Direct connections verify
+    /// TLS certificates normally instead of inheriting the server's loopback `insecure_tls`.
+    fn apply(&self, launch: &mut ManagedLaunch) {
+        match self {
+            Self::Tunnel(sockets) => {
+                launch.connect = ManagedConnect::Unix(sockets.stable());
+            }
+            Self::Direct(address) => {
+                launch.server_url = address.websocket_url();
+                launch.insecure_tls = false;
+                launch.connect = ManagedConnect::Tcp(address.authority());
+            }
+        }
+    }
+
+    /// Returns the tunnel socket paths when SSH forwarding is used.
+    fn sockets(&self) -> Option<&SessionSockets> {
+        match self {
+            Self::Tunnel(sockets) => Some(sockets),
+            Self::Direct(_) => None,
+        }
+    }
+}
+
 /// Checks a managed agent's binary by starting its session with the launch script, which
 /// probes first and only `exec`s a matching binary; the ready value is the running ssh child
 /// and the expanded path of the binary it runs.
 struct LaunchCheck<'a> {
     /// The agent to start.
     prepared: &'a PreparedSshBackedAgent,
-    /// Where each session's Unix socket forward listens.
-    sockets: &'a SessionSockets,
+    /// Where each session's Unix socket forward listens; absent for direct HTTP(S) connections.
+    sockets: Option<&'a SessionSockets>,
     /// Progress lines for the lifecycle UI.
     status: &'a ProvisioningStatusSink,
 }
@@ -566,11 +619,11 @@ impl BinaryCheck for LaunchCheck<'_> {
     ) -> Result<BinaryCheckResult<Self::Ready>, ProvisionError> {
         let prepared = self.prepared;
         let target = prepared.host.target();
-        // Every session gets its own socket: sshd keeps a forward's socket file after the
-        // session ends, so the next session could not bind the same path.
-        let session_socket = self.sockets.next_session();
-        let options = prepared.managed_session_options(&session_socket);
-        let argv = prepared.managed_argv(&session_socket);
+        // Every tunnel session gets its own socket: sshd keeps a forward's socket file after
+        // the session ends, so the next session could not bind the same path.
+        let session_socket = self.sockets.map(SessionSockets::next_session);
+        let options = prepared.managed_session_options(session_socket.as_deref());
+        let argv = prepared.managed_argv(session_socket.as_deref());
         let argv_refs: Vec<&str> = argv.iter().map(String::as_str).collect();
         let script = expect.launch_script(remote_bin);
         log!(
@@ -752,5 +805,50 @@ mod tests {
         // The explicit insecure choice must be propagated without exposing the agent token.
         assert!(first_argv.iter().any(|value| value == "--insecure-tls"));
         assert!(!first_argv.iter().any(|value| value == "secret"));
+    }
+
+    /// Direct HTTP(S) mode skips the SSH reverse forward and `--session-socket` flag, while
+    /// pointing the managed launch payload straight at the callback address with verified TLS.
+    #[test]
+    fn direct_managed_transport_skips_tunnel_and_sets_callback_url() {
+        let prepared = prepared_agent(None);
+        let direct_argv = prepared.managed_argv(None);
+        let direct_options = prepared.managed_session_options(None);
+        // Without a tunnel socket, the remote session must not expect `--session-socket` or `-R`.
+        assert!(!direct_argv.iter().any(|arg| arg == "--session-socket"));
+        assert!(direct_options.reverse_forwards.is_empty());
+
+        let tunnel_argv = prepared.managed_argv(Some("/tmp/redoor-dev_x-12345678.sock"));
+        let tunnel_options =
+            prepared.managed_session_options(Some("/tmp/redoor-dev_x-12345678.sock"));
+        // Tunnel mode retains the per-session socket argument and stream-local forward.
+        assert!(tunnel_argv.iter().any(|arg| arg == "--session-socket"));
+        assert_eq!(tunnel_options.reverse_forwards.len(), 1);
+
+        let mut launch = ManagedLaunch {
+            token: "secret-token".to_string(),
+            agent_id: AgentId::generate(),
+            name: "remote".to_string(),
+            server_url: "wss://localhost:7666/api/v1/agent/ws".to_string(),
+            insecure_tls: true,
+            home: None,
+            connect: ManagedConnect::Tcp("localhost:7666".to_string()),
+            orphan_timeout: 86_400,
+            replace: false,
+            server_connected: false,
+        };
+        let address = redoor_core::config::validate_callback_url("https://redoor.example.com")
+            .expect("valid callback url");
+        ManagedTransport::Direct(address).apply(&mut launch);
+        // Direct connections target the reverse proxy URL and verify TLS certificates.
+        assert_eq!(
+            launch.server_url,
+            "wss://redoor.example.com/api/v1/agent/ws"
+        );
+        assert!(!launch.insecure_tls);
+        assert_eq!(
+            launch.connect,
+            ManagedConnect::Tcp("redoor.example.com:443".to_string())
+        );
     }
 }

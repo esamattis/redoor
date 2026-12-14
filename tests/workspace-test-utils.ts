@@ -19,6 +19,7 @@ export type SeededSshAgent = {
     target: string;
     name?: string | null;
     install_dir?: string | null;
+    callback_url?: string | null;
     log?: string | null;
     password?: string | null;
     managed_ssh_key?: boolean;

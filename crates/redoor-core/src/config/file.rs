@@ -123,6 +123,7 @@ struct RawAgentEntry {
     ssh_port: Option<u16>,
     name: Option<String>,
     install_dir: Option<String>,
+    callback_url: Option<String>,
     home: Option<String>,
     password: Option<String>,
     managed_ssh_key: Option<bool>,
@@ -609,6 +610,7 @@ impl RawAgentEntry {
             ("username", self.username.is_some()),
             ("ssh_port", self.ssh_port.is_some()),
             ("install_dir", self.install_dir.is_some()),
+            ("callback_url", self.callback_url.is_some()),
             ("password", self.password.is_some()),
             ("managed_ssh_key", self.managed_ssh_key.is_some()),
         ];
@@ -648,6 +650,10 @@ impl RawAgentEntry {
             crate::config::validate_install_dir(install_dir)
                 .map_err(|error| invalid(format!("agents entry #{index}: {error}")))?;
         }
+        if let Some(callback_url) = &self.callback_url {
+            crate::config::validate_callback_url(callback_url)
+                .map_err(|error| invalid(format!("agents entry #{index}: {error}")))?;
+        }
         let managed_ssh_key = self.managed_ssh_key.unwrap_or(false);
         if managed_ssh_key {
             // A managed key turns password logins off, so both together is a hand edit gone wrong.
@@ -669,6 +675,7 @@ impl RawAgentEntry {
             ssh_port: self.ssh_port,
             name: self.name,
             install_dir: self.install_dir,
+            callback_url: self.callback_url,
             target,
             log: None,
             password: self.password,
@@ -727,6 +734,8 @@ impl RawRelay {
                 name: non_blank(self.name, "name")?,
                 // Relays have `remote_bin` for operator-installed binaries instead.
                 install_dir: None,
+                // Relays always tunnel through SSH to their configured `server`.
+                callback_url: None,
                 target,
                 log: non_blank(self.log, "log")?,
                 password: non_blank(self.password, "password")?,

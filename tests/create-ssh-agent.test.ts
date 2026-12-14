@@ -47,6 +47,7 @@ function sshRequest(
         ssh_port: null,
         name: null,
         install_dir: null,
+        callback_url: null,
         password: null,
         clear_password: null,
         ...overrides,
@@ -63,6 +64,7 @@ function sshUpdateRequest(
         ssh_port: null,
         name: null,
         install_dir: null,
+        callback_url: null,
         password: null,
         clear_password: null,
         ...overrides,
@@ -133,6 +135,7 @@ describe("SSH agent configuration API", () => {
             ssh_port: 2222,
             name: AGENT_NAME,
             install_dir: "/mnt/tank/apps",
+            callback_url: "https://redoor.example.com",
             password: "ssh-secret",
             clear_password: null,
         });
@@ -175,6 +178,9 @@ describe("SSH agent configuration API", () => {
         expect(persisted).toContain('"ssh_port": 2222');
         expect(persisted).toContain(`"name": "${AGENT_NAME}"`);
         expect(persisted).toContain('"install_dir": "/mnt/tank/apps"');
+        expect(persisted).toContain(
+            '"callback_url": "https://redoor.example.com"',
+        );
         expect(persisted).toContain('"password": "ssh-secret"');
         // The id is created on add and stored with the entry, so it survives restarts.
         expect(persisted).toContain(`"id": "${response.agent.id}"`);
@@ -206,6 +212,7 @@ describe("SSH agent configuration API", () => {
                 ssh_port: null,
                 name: null,
                 install_dir: null,
+                callback_url: null,
                 password: null,
                 clear_password: null,
             }),
@@ -220,6 +227,7 @@ describe("SSH agent configuration API", () => {
                 ssh_port: null,
                 name: AGENT_NAME,
                 install_dir: null,
+                callback_url: null,
                 password: null,
                 clear_password: null,
             }),
@@ -237,6 +245,17 @@ describe("SSH agent configuration API", () => {
             message:
                 "install_dir must not contain control characters such as newlines",
         } satisfies Partial<ApiError>);
+        // Direct callback addresses must be valid HTTP(S)/WS(S) URLs so the daemon can dial them.
+        await expect(
+            apiClient.createSshAgent(
+                sshRequest({
+                    target: "another-host",
+                    callback_url: "ftp://redoor.example.com",
+                }),
+            ),
+        ).rejects.toMatchObject({
+            status: 400,
+        } satisfies Partial<ApiError>);
         // Rejected submissions must not modify the durable source of truth.
         expect(readFileSync(agentsJsonPath, "utf8")).toBe(before);
     });
@@ -251,8 +270,9 @@ describe("SSH agent configuration API", () => {
             username: "deploy",
             ssh_port: 2222,
             name: AGENT_NAME,
-            // The edit form shows the saved install directory.
+            // The edit form shows the saved install directory and direct callback address.
             install_dir: "/mnt/tank/apps",
+            callback_url: "https://redoor.example.com",
             password: null,
             has_password: true,
         });
@@ -272,6 +292,7 @@ describe("SSH agent configuration API", () => {
             ssh_port: 2200,
             name: renamed,
             install_dir: null,
+            callback_url: null,
             password: "updated-secret",
             clear_password: false,
         };
@@ -295,8 +316,9 @@ describe("SSH agent configuration API", () => {
         );
         expect(inventory.some((agent) => agent.name === renamed)).toBe(true);
         const afterUpdate = await apiClient.getSshAgentConfiguration(renamed);
-        // Clearing optional paths on PUT must persist as omitted settings, not leftover values.
+        // Clearing optional paths and callback URL on PUT must persist as omitted settings.
         expect(afterUpdate.install_dir).toBeNull();
+        expect(afterUpdate.callback_url).toBeNull();
         // GET must keep omitting the secret after an update that replaces it.
         expect(afterUpdate.password).toBeNull();
         expect(afterUpdate.has_password).toBe(true);

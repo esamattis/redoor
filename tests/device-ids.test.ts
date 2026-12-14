@@ -490,6 +490,7 @@ describe("Renames, names and token scopes", () => {
                     ssh_port: null,
                     name,
                     install_dir: null,
+                    callback_url: null,
                     password: null,
                     clear_password: null,
                 }),

@@ -17,6 +17,7 @@ type FormState = Record<
     | "sshPort"
     | "name"
     | "installDir"
+    | "callbackUrl"
     | "home"
     | "password",
     string
@@ -85,6 +86,11 @@ function credentialEditImpact(
     };
 }
 
+/** Uses the current browser origin so deployments behind a reverse proxy fill its public address automatically. */
+function defaultCallbackUrl(): string {
+    return window.location.origin;
+}
+
 /** Converts persisted nullable settings into controlled inputs shared by add and edit views. */
 function initialForm(configuration?: ManagedAgentFormConfiguration): FormState {
     if (configuration?.kind === "local") {
@@ -94,6 +100,7 @@ function initialForm(configuration?: ManagedAgentFormConfiguration): FormState {
             sshPort: "",
             name: configuration.value.name ?? "",
             installDir: "",
+            callbackUrl: "",
             home: configuration.value.home ?? "",
             password: "",
         };
@@ -105,6 +112,7 @@ function initialForm(configuration?: ManagedAgentFormConfiguration): FormState {
         sshPort: configuration?.value.ssh_port?.toString() ?? "",
         name: configuration?.value.name ?? "",
         installDir: configuration?.value.install_dir ?? "",
+        callbackUrl: configuration?.value.callback_url ?? "",
         home: "",
         password: "",
     };
@@ -173,20 +181,57 @@ function localSubmitRequest(form: FormState): ManagedAgentSubmitRequest {
 type SshSubmitResult =
     { ok: true; request: CreateSshAgentRequest } | { ok: false; error: string };
 
+/** Mirrors the server's callback URL rules so an invalid scheme or address is caught before submission. */
+function validateCallbackUrl(value: string): string | null {
+    const trimmed = value.trim();
+
+    if (!trimmed) {
+        return "Callback address is required when connecting directly via HTTP";
+    }
+
+    let parsed: URL;
+
+    try {
+        parsed = new URL(trimmed);
+    } catch {
+        return "Callback address must be a valid http(s):// or ws(s):// URL";
+    }
+
+    if (
+        parsed.protocol !== "http:" &&
+        parsed.protocol !== "https:" &&
+        parsed.protocol !== "ws:" &&
+        parsed.protocol !== "wss:"
+    ) {
+        return "Callback address must use http://, https://, ws://, or wss://";
+    }
+
+    if (parsed.username || parsed.password) {
+        return "Callback address must not include a username or password";
+    }
+
+    if (parsed.search || parsed.hash) {
+        return "Callback address must not include a query string or fragment";
+    }
+
+    return null;
+}
+
 /** Validates SSH-only fields and returns the matching request or a form-level error. */
-function sshSubmitRequest(
-    form: FormState,
-    authMode: SshAuthMode,
-    hasStoredPassword: boolean,
-): SshSubmitResult {
+function sshSubmitRequest(args: {
+    form: FormState;
+    authMode: SshAuthMode;
+    hasStoredPassword: boolean;
+    directConnect: boolean;
+}): SshSubmitResult {
     const optional = (value: string) => value.trim() || null;
-    const target = form.target.trim();
+    const target = args.form.target.trim();
 
     if (!target) {
         return { ok: false, error: "SSH target is required" };
     }
 
-    const sshPort = form.sshPort ? Number(form.sshPort) : null;
+    const sshPort = args.form.sshPort ? Number(args.form.sshPort) : null;
 
     if (
         sshPort !== null &&
@@ -195,20 +240,38 @@ function sshSubmitRequest(
         return { ok: false, error: "SSH port must be between 1 and 65535" };
     }
 
-    if (authMode === "password" && !form.password && !hasStoredPassword) {
+    if (
+        args.authMode === "password" &&
+        !args.form.password &&
+        !args.hasStoredPassword
+    ) {
         return { ok: false, error: "SSH password is required" };
+    }
+
+    if (args.directConnect) {
+        const callbackError = validateCallbackUrl(args.form.callbackUrl);
+
+        if (callbackError !== null) {
+            return { ok: false, error: callbackError };
+        }
     }
 
     return {
         ok: true,
         request: {
             target,
-            username: optional(form.username),
+            username: optional(args.form.username),
             ssh_port: sshPort,
-            name: optional(form.name),
-            install_dir: optional(form.installDir),
-            password: authMode === "password" ? form.password || null : null,
-            clear_password: authMode === "key",
+            name: optional(args.form.name),
+            install_dir: optional(args.form.installDir),
+            callback_url: args.directConnect
+                ? args.form.callbackUrl.trim()
+                : null,
+            password:
+                args.authMode === "password"
+                    ? args.form.password || null
+                    : null,
+            clear_password: args.authMode === "key",
         },
     };
 }
@@ -285,6 +348,12 @@ export function ManagedAgentForm(props: {
 
     const [removeKeyFirst, setRemoveKeyFirst] = React.useState(true);
 
+    const [directConnect, setDirectConnect] = React.useState(
+        () =>
+            props.configuration?.kind === "ssh" &&
+            props.configuration.value.callback_url !== null,
+    );
+
     const hasStoredPassword =
         props.configuration?.kind === "ssh" &&
         props.configuration.value.has_password === true;
@@ -333,6 +402,21 @@ export function ManagedAgentForm(props: {
         props.onChange();
     };
 
+    /** Toggles direct HTTP(S) connection, pre-filling the current browser origin when no address is set yet. */
+    const updateDirectConnect = (checked: boolean) => {
+        setDirectConnect(checked);
+
+        if (checked && !form.callbackUrl.trim()) {
+            setForm((current) => ({
+                ...current,
+                callbackUrl: defaultCallbackUrl(),
+            }));
+        }
+
+        setValidationError(null);
+        props.onChange();
+    };
+
     /** Converts blank optional inputs to null so TOML only receives explicit settings. */
     const submit = (event: React.FormEvent<HTMLFormElement>) => {
         event.preventDefault();
@@ -352,11 +436,12 @@ export function ManagedAgentForm(props: {
         }
 
         // A managed key replaces password storage, so the request never carries a password.
-        const result = sshSubmitRequest(
+        const result = sshSubmitRequest({
             form,
-            createManagedKey || hasManagedKey ? "key" : authMode,
+            authMode: createManagedKey || hasManagedKey ? "key" : authMode,
             hasStoredPassword,
-        );
+            directConnect,
+        });
 
         if (!result.ok) {
             setValidationError(result.error);
@@ -432,8 +517,10 @@ export function ManagedAgentForm(props: {
                             />
                             <AdvancedFields
                                 form={form}
+                                directConnect={directConnect}
                                 disabled={isDisabled}
                                 onChange={update}
+                                onDirectConnectChange={updateDirectConnect}
                             />
                         </>
                     )}
@@ -913,21 +1000,63 @@ function AuthModeFields(props: {
 }
 
 /**
- * Groups rarely needed device settings beneath the primary connection fields. The install
- * directory exists for systems such as TrueNAS that mount the home directory noexec, where
- * the default install location can hold the binary but never run it.
+ * Groups optional transport and deployment overrides beneath the primary connection fields:
+ * direct HTTP(S) callback (skipping the SSH tunnel, e.g. behind a reverse proxy) and the
+ * install directory (for systems such as TrueNAS that mount the home directory noexec).
  */
 function AdvancedFields(props: {
     form: FormState;
+    directConnect: boolean;
     disabled: boolean;
     onChange: (field: keyof FormState, value: string) => void;
+    onDirectConnectChange: (checked: boolean) => void;
 }) {
+    const directConnectDescriptionId = React.useId();
+
     return (
         <section className="border-t border-slate-800 pt-6">
             <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-300">
                 Advanced
             </h2>
-            <div className="mt-4">
+            <div className="mt-4 space-y-5">
+                <div>
+                    <Checkbox
+                        role="checkbox"
+                        label="Connect directly via HTTP"
+                        title={false}
+                        aria-describedby={directConnectDescriptionId}
+                        checked={props.directConnect}
+                        disabled={props.disabled}
+                        onCheckedChange={props.onDirectConnectChange}
+                        className="-ml-1 font-medium text-slate-200"
+                    >
+                        Connect directly via HTTP
+                    </Checkbox>
+                    <p
+                        id={directConnectDescriptionId}
+                        className="mt-1 text-xs text-slate-500"
+                    >
+                        Connect the remote agent directly to this server over
+                        HTTP(S) instead of through an SSH reverse tunnel. Avoids
+                        SSH encryption overhead for a more responsive
+                        connection.
+                    </p>
+                    {props.directConnect ? (
+                        <TextField
+                            label="Callback address"
+                            value={props.form.callbackUrl}
+                            placeholder="https://redoor.example.com"
+                            description="HTTP(S) or WS(S) address the remote agent connects back to."
+                            required
+                            codeMode
+                            className="mt-4"
+                            disabled={props.disabled}
+                            onChange={(value) =>
+                                props.onChange("callbackUrl", value)
+                            }
+                        />
+                    ) : null}
+                </div>
                 <TextField
                     label="Install directory"
                     value={props.form.installDir}

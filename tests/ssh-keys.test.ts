@@ -1185,6 +1185,7 @@ describe("managed SSH key access", () => {
             ssh_port: null,
             name: `ssh-keys-options-${fixture.suffix}`,
             install_dir: null,
+            callback_url: null,
             password: null,
             clear_password: null,
         });
@@ -1208,6 +1209,7 @@ describe("managed SSH key access", () => {
             ssh_port: null,
             name: `ssh-keys-token-${fixture.suffix}`,
             install_dir: null,
+            callback_url: null,
             password: null,
             clear_password: null,
         });

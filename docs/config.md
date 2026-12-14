@@ -234,6 +234,7 @@ Default when `local` is omitted or `false`. The server SSHes to the host, ensure
 | `ssh_port`    | integer (u16) | no       | SSH port. When omitted, OpenSSH host config / default applies (not forced to 22).                                                                                |
 | `name`        | string        | no       | Device name. Defaults to the host portion of `target`.                                                                                                           |
 | `install_dir` | string        | no       | Directory on the device under which the server installs the redoor binary, as `<install_dir>/<app-name>/binaries/<version>/redoor`. Defaults to `${XDG_DATA_HOME:-$HOME/.local/share}`. |
+| `callback_url` | string       | no       | Optional `http(s)://` or `ws(s)://` server URL the remote daemon connects to directly instead of through an SSH reverse forward, avoiding SSH encryption overhead. Any URL path is ignored (the agent always uses `/api/v1/agent/ws`). `https://` and `wss://` connections verify the server's TLS certificate, so the remote host must trust it. |
 | `password`    | string        | no       | Plaintext SSH login password. When set, the server answers OpenSSH via `SSH_ASKPASS`. Prefer keys or `ssh-agent` when possible.                                  |
 | `terminal_env` | table        | no       | Extra environment variables for the device's terminals. See [Terminal environment](#terminal-environment).                                                      |
 
@@ -263,7 +264,7 @@ Runs on the same machine as the server. The server reuses its own binary (`std::
 | `home`  | string | no       | Home directory opened in the UI. Defaults to the spawned process user's home directory.              |
 | `terminal_env` | table | no | Extra environment variables for the device's terminals. See [Terminal environment](#terminal-environment). |
 
-SSH-only keys (`target`, `username`, `ssh_port`, `install_dir`, `password`) are rejected on local entries, and `home` is rejected on SSH entries.
+SSH-only keys (`target`, `username`, `ssh_port`, `install_dir`, `callback_url`, `password`) are rejected on local entries, and `home` is rejected on SSH entries.
 
 Legacy `config.toml` migration format:
 

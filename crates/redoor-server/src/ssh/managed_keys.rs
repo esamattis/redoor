@@ -1200,6 +1200,7 @@ ssh-ed25519 AAAAlong redoor:dev_abcd:{fingerprint}
                 ssh_port: None,
                 name: None,
                 install_dir: None,
+                callback_url: None,
                 target: "device.invalid".to_string(),
                 log: None,
                 password: None,

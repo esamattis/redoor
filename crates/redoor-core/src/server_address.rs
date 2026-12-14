@@ -20,6 +20,12 @@ pub struct ServerAddress {
 }
 
 impl ServerAddress {
+    /// Parses a server URL without printing path-rewrite warnings, for config and API validation.
+    pub fn parse(value: &str) -> Result<Self, String> {
+        let (address, _) = parse_server_address(value)?;
+        Ok(address)
+    }
+
     /// Parses a server URL and emits a warning when an unknown path is rewritten.
     pub fn parse_with_warning(value: &str) -> Result<Self, String> {
         let (address, warning) = parse_server_address(value)?;

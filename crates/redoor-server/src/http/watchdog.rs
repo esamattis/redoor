@@ -306,7 +306,7 @@ impl ManagedLauncher {
     fn ssh_backed_spawn_fn(&self, agent: &AgentKey, config: SshBackedAgentConfig) -> SpawnFn {
         log!(
             Level::Debug,
-            "Creating managed SSH session closure: agent={}, target={}, ssh_server_port={}, name={:?}, install_dir={:?}, username={:?}",
+            "Creating managed SSH session closure: agent={}, target={}, ssh_server_port={}, name={:?}, install_dir={:?}, callback_url={:?}, username={:?}",
             agent,
             config.target,
             config
@@ -315,6 +315,7 @@ impl ManagedLauncher {
                 .unwrap_or_else(|| "ssh-config".to_string()),
             config.name,
             config.install_dir,
+            config.callback_url,
             config.username
         );
         let config = Arc::new(config);

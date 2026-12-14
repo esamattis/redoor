@@ -718,6 +718,10 @@ fn validate_request(request: CreateSshAgentRequest) -> Result<SshBackedAgentConf
     if let Some(install_dir) = &install_dir {
         redoor_core::config::validate_install_dir(install_dir).map_err(ApiError::bad_request)?;
     }
+    let callback_url = optional_text(request.callback_url);
+    if let Some(callback_url) = &callback_url {
+        redoor_core::config::validate_callback_url(callback_url).map_err(ApiError::bad_request)?;
+    }
     let config = SshBackedAgentConfig {
         id: None,
         target,
@@ -725,6 +729,7 @@ fn validate_request(request: CreateSshAgentRequest) -> Result<SshBackedAgentConf
         ssh_port: request.ssh_port,
         name,
         install_dir,
+        callback_url,
         log: None,
         password: optional_password(request.password),
         // Never part of a request: only enrollment sets it and edits copy it over.
@@ -748,6 +753,7 @@ fn validate_update_request(
         ssh_port: request.ssh_port,
         name: request.name,
         install_dir: request.install_dir,
+        callback_url: request.callback_url,
         password: request.password,
         clear_password: request.clear_password,
     })

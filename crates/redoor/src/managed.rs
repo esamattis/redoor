@@ -471,8 +471,9 @@ enum Detach {
 
 /// The ways to try for a daemon of `launch`, best first.
 ///
-/// Only a local daemon of a server running as a systemd service needs a scope; everything
-/// else, and a scope that cannot be created, falls back to a new session.
+/// Daemons using `Tcp` (local agents, or direct-connect SSH agents) try a systemd scope when
+/// launched inside a `.service` cgroup so a local daemon survives `systemctl restart` of the
+/// server; everything else, and any scope that cannot be created, falls back to a new session.
 fn detach_modes(launch: &ManagedLaunch) -> Vec<Detach> {
     let scope = match &launch.connect {
         ManagedConnect::Tcp(_) => systemd_service_manager(),

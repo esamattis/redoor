@@ -222,6 +222,9 @@ backoff (1 s doubling to 30 s, with jitter):
 Managed agents (local or SSH) run as daemons that outlive SSH sessions and server restarts,
 so their terminal sessions do too. The server's watchdog only runs the *session* to a
 daemon: a local child, or `ssh -R <socket>` running `redoor agent managed` on the device.
+An SSH device with a configured callback address skips the `-R` tunnel so its daemon
+connects directly over HTTP(S)/WS(S) instead (for example through a reverse proxy), while
+SSH still provisions and supervises the daemon.
 That session runs an **ensure step**: it keeps the running daemon if its binary and settings
 (a spec hash) match, otherwise replaces it, and reports back. A daemon whose `hello` does
 not match the latest report is rejected as superseded.
