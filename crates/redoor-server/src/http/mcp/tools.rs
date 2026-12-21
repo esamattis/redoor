@@ -1,13 +1,14 @@
 //! Schema-driven MCP device tool catalog and authorized dispatch.
 
 use crate::actors::router::{CopyOperation, OutputStreamTracking, RouterMsg};
+use crate::watchdog::WatchdogHandle;
 use crate::workspaces::AgentKey;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use redoor_protocol::wire::request::{self, LsResponse};
 use redoor_protocol::{
     api::{
         files::CreationOwnershipOptions,
-        search::{FindRequest, GrepRequest, MAX_GREP_CONTEXT_LINES},
+        search::{ContentGrepResponse, FindRequest, GrepRequest, MAX_GREP_CONTEXT_LINES},
         tokens::Permission::{
             self, AgentsManage, CommandsExecute, FilesDelete, FilesRead, FilesWrite,
         },
@@ -19,6 +20,7 @@ use redoor_protocol::{
         exec::{ExecEvent, ExecRequest},
     },
 };
+use serde::Serialize;
 use serde_json::{Map, Value, json};
 use std::sync::Arc;
 use tokio::sync::Mutex;
@@ -37,6 +39,12 @@ use super::{
     generated_schema,
     operations::{OperationRecord, OperationRegistry, Pipe, SpoolState},
     output_schema,
+    results::{
+        AdmittedState, CancelOperationResult, CreateDirectoryResult, DeletePathResult, Device,
+        GetDeviceResult, HelloResult, ListDevicesResult, ListDirectoryResult, ReadFileResult,
+        SearchPathsResult, StartManagedAgentResult, StatPathResult, StopManagedAgentResult,
+        TransferResult, WriteFileResult,
+    },
     schema::{WireProtocol, server_metadata},
 };
 use crate::http::{
@@ -79,7 +87,7 @@ const TOOLS: &[ToolDefinition] = &[
         destructive: false,
         permissions: &[],
         input: generated_schema::input::<HelloArgs>,
-        output: output_schema::hello,
+        output: generated_schema::output::<HelloResult>,
     },
     ToolDefinition {
         name: "list_devices",
@@ -88,7 +96,7 @@ const TOOLS: &[ToolDefinition] = &[
         destructive: false,
         permissions: &[],
         input: generated_schema::input::<NoArgs>,
-        output: output_schema::list_devices,
+        output: generated_schema::output::<ListDevicesResult>,
     },
     ToolDefinition {
         name: "get_device",
@@ -97,7 +105,7 @@ const TOOLS: &[ToolDefinition] = &[
         destructive: false,
         permissions: &[],
         input: generated_schema::input::<DeviceArgs>,
-        output: output_schema::get_device,
+        output: generated_schema::output::<GetDeviceResult>,
     },
     ToolDefinition {
         name: "run_command",
@@ -133,7 +141,7 @@ const TOOLS: &[ToolDefinition] = &[
         destructive: true,
         permissions: &[],
         input: generated_schema::input::<OperationArgs>,
-        output: output_schema::cancel_operation,
+        output: generated_schema::output::<CancelOperationResult>,
     },
     ToolDefinition {
         name: "list_directory",
@@ -142,7 +150,7 @@ const TOOLS: &[ToolDefinition] = &[
         destructive: false,
         permissions: &[FilesRead],
         input: generated_schema::input::<PathArgs>,
-        output: output_schema::list_directory,
+        output: generated_schema::output::<ListDirectoryResult>,
     },
     ToolDefinition {
         name: "stat_path",
@@ -151,7 +159,7 @@ const TOOLS: &[ToolDefinition] = &[
         destructive: false,
         permissions: &[FilesRead],
         input: generated_schema::input::<PathArgs>,
-        output: output_schema::stat_path,
+        output: generated_schema::output::<StatPathResult>,
     },
     ToolDefinition {
         name: "read_file",
@@ -160,7 +168,7 @@ const TOOLS: &[ToolDefinition] = &[
         destructive: false,
         permissions: &[FilesRead],
         input: generated_schema::input::<ReadFileArgs>,
-        output: output_schema::read_file,
+        output: generated_schema::output::<ReadFileResult>,
     },
     ToolDefinition {
         name: "write_file",
@@ -169,7 +177,7 @@ const TOOLS: &[ToolDefinition] = &[
         destructive: true,
         permissions: &[FilesWrite],
         input: generated_schema::input::<WriteFileArgs>,
-        output: output_schema::write_file,
+        output: generated_schema::output::<WriteFileResult>,
     },
     ToolDefinition {
         name: "copy_path",
@@ -178,7 +186,7 @@ const TOOLS: &[ToolDefinition] = &[
         destructive: false,
         permissions: &[FilesRead, FilesWrite],
         input: generated_schema::input::<TransferArgs>,
-        output: output_schema::transfer,
+        output: generated_schema::output::<TransferResult>,
     },
     ToolDefinition {
         name: "move_path",
@@ -187,7 +195,7 @@ const TOOLS: &[ToolDefinition] = &[
         destructive: true,
         permissions: &[FilesRead, FilesWrite, FilesDelete],
         input: generated_schema::input::<TransferArgs>,
-        output: output_schema::transfer,
+        output: generated_schema::output::<TransferResult>,
     },
     ToolDefinition {
         name: "delete_path",
@@ -196,7 +204,7 @@ const TOOLS: &[ToolDefinition] = &[
         destructive: true,
         permissions: &[FilesDelete],
         input: generated_schema::input::<DeletePathArgs>,
-        output: output_schema::delete_path,
+        output: generated_schema::output::<DeletePathResult>,
     },
     ToolDefinition {
         name: "create_directory",
@@ -205,7 +213,7 @@ const TOOLS: &[ToolDefinition] = &[
         destructive: false,
         permissions: &[FilesWrite],
         input: generated_schema::input::<PathArgs>,
-        output: output_schema::create_directory,
+        output: generated_schema::output::<CreateDirectoryResult>,
     },
     ToolDefinition {
         name: "search_paths",
@@ -214,7 +222,7 @@ const TOOLS: &[ToolDefinition] = &[
         destructive: false,
         permissions: &[FilesRead],
         input: generated_schema::input::<SearchPathsArgs>,
-        output: output_schema::search_paths,
+        output: generated_schema::output::<SearchPathsResult>,
     },
     ToolDefinition {
         name: "search_contents",
@@ -223,7 +231,7 @@ const TOOLS: &[ToolDefinition] = &[
         destructive: false,
         permissions: &[FilesRead],
         input: generated_schema::input::<SearchContentsArgs>,
-        output: output_schema::search_contents,
+        output: generated_schema::output::<ContentGrepResponse>,
     },
     ToolDefinition {
         name: "start_managed_agent",
@@ -232,7 +240,7 @@ const TOOLS: &[ToolDefinition] = &[
         destructive: false,
         permissions: &[AgentsManage],
         input: generated_schema::input::<DeviceArgs>,
-        output: output_schema::start_managed_agent,
+        output: generated_schema::output::<StartManagedAgentResult>,
     },
     ToolDefinition {
         name: "stop_managed_agent",
@@ -241,7 +249,7 @@ const TOOLS: &[ToolDefinition] = &[
         destructive: true,
         permissions: &[AgentsManage],
         input: generated_schema::input::<DeviceArgs>,
-        output: output_schema::stop_managed_agent,
+        output: generated_schema::output::<StopManagedAgentResult>,
     },
 ];
 
@@ -266,7 +274,7 @@ pub(super) fn list_result(
     };
     let tools = TOOLS.iter().filter(|tool| tool.permissions.iter().all(|permission| principal.holds(*permission))).map(|tool| json!({
         "name": tool.name, "description": tool.description,
-        "inputSchema": with_dialect((tool.input)()),
+        "inputSchema": (tool.input)(),
         "outputSchema": with_dialect((tool.output)()),
         "annotations": {"readOnlyHint":tool.read_only,"destructiveHint":tool.destructive,"idempotentHint":tool.read_only,"openWorldHint":tool.name == "run_command"}
     })).collect::<Vec<_>>();
@@ -302,37 +310,68 @@ pub(super) async fn call_result(
         id,
     )?;
     let result = match name {
-        "hello" => hello(parse(args, id)?, id)?,
+        "hello" => json_result(hello(parse(args, id)?, id)?, id)?,
         "list_devices" => {
             let NoArgs {} = parse(args, id)?;
-            list_devices(state, principal, id).await?
+            json_result(list_devices(state, principal, id).await?, id)?
         }
-        "get_device" => get_device(state, principal, parse(args, id)?, id).await?,
+        "get_device" => json_result(
+            get_device(state, principal, parse(args, id)?, id).await?,
+            id,
+        )?,
         "run_command" => run_command(state, principal, parse(args, id)?, id).await?,
         "get_operation" => get_operation(state, principal, parse(args, id)?, id).await?,
         "read_command_output" => {
             read_command_output(state, principal, parse(args, id)?, id).await?
         }
-        "cancel_operation" => cancel_operation(state, principal, parse(args, id)?, id).await?,
-        "list_directory" => list_directory(state, principal, parse(args, id)?, id).await?,
-        "stat_path" => stat_path(state, principal, parse(args, id)?, id).await?,
-        "read_file" => read_file(state, principal, parse(args, id)?, id).await?,
-        "write_file" => write_file(state, principal, parse(args, id)?, id).await?,
+        "cancel_operation" => json_result(
+            cancel_operation(state, principal, parse(args, id)?, id).await?,
+            id,
+        )?,
+        "list_directory" => json_result(
+            list_directory(state, principal, parse(args, id)?, id).await?,
+            id,
+        )?,
+        "stat_path" => json_result(stat_path(state, principal, parse(args, id)?, id).await?, id)?,
+        "read_file" => json_result(read_file(state, principal, parse(args, id)?, id).await?, id)?,
+        "write_file" => json_result(
+            write_file(state, principal, parse(args, id)?, id).await?,
+            id,
+        )?,
         "copy_path" => transfer(state, principal, args, id, false).await?,
         "move_path" => transfer(state, principal, args, id, true).await?,
-        "delete_path" => delete_path(state, principal, parse(args, id)?, id).await?,
-        "create_directory" => create_directory(state, principal, parse(args, id)?, id).await?,
-        "search_paths" => search_paths(state, principal, parse(args, id)?, id).await?,
-        "search_contents" => search_contents(state, principal, parse(args, id)?, id).await?,
-        "start_managed_agent" => {
-            managed_agent(state, principal, parse(args, id)?, id, true).await?
-        }
-        "stop_managed_agent" => {
-            managed_agent(state, principal, parse(args, id)?, id, false).await?
-        }
+        "delete_path" => json_result(
+            delete_path(state, principal, parse(args, id)?, id).await?,
+            id,
+        )?,
+        "create_directory" => json_result(
+            create_directory(state, principal, parse(args, id)?, id).await?,
+            id,
+        )?,
+        "search_paths" => json_result(
+            search_paths(state, principal, parse(args, id)?, id).await?,
+            id,
+        )?,
+        "search_contents" => json_result(
+            search_contents(state, principal, parse(args, id)?, id).await?,
+            id,
+        )?,
+        "start_managed_agent" => json_result(
+            start_managed_agent(state, principal, parse(args, id)?, id).await?,
+            id,
+        )?,
+        "stop_managed_agent" => json_result(
+            stop_managed_agent(state, principal, parse(args, id)?, id).await?,
+            id,
+        )?,
         _ => unreachable!(),
     };
     Ok(complete(name, result, protocol))
+}
+
+/// Serializes a typed tool result into `structuredContent`.
+fn json_result(result: impl Serialize, id: &Value) -> Result<Value, McpError> {
+    serde_json::to_value(result).map_err(|error| op(error.to_string(), id))
 }
 
 /// Wraps structured tool output with a text block carrying the same result.
@@ -369,7 +408,7 @@ fn complete(name: &str, value: Value, protocol: WireProtocol) -> Value {
     }
 }
 /// Keeps the protocol smoke test harmless and independently bounded.
-fn hello(args: HelloArgs, id: &Value) -> Result<Value, McpError> {
+fn hello(args: HelloArgs, id: &Value) -> Result<HelloResult, McpError> {
     let greeting = match args.name {
         None => "Hello from Redoor!".to_string(),
         Some(name) if !name.is_empty() && name.chars().count() <= MAX_NAME_LENGTH => {
@@ -377,7 +416,7 @@ fn hello(args: HelloArgs, id: &Value) -> Result<Value, McpError> {
         }
         Some(_) => return Err(invalid("hello name must contain 1 to 64 characters", id)),
     };
-    Ok(json!({"greeting":greeting}))
+    Ok(HelloResult { greeting })
 }
 
 /// Filters retained inventory before serialization so disallowed IDs are never disclosed.
@@ -385,15 +424,15 @@ async fn list_devices(
     state: &ServerState,
     principal: &Principal,
     id: &Value,
-) -> Result<Value, McpError> {
+) -> Result<ListDevicesResult, McpError> {
     let devices = crate::http::agents::list_agent_snapshots(state, principal.owner())
         .await
         .map_err(|error| op(error.to_string(), id))?
         .into_iter()
         .filter(|agent| principal.can_see(&agent.id))
-        .map(device_json)
-        .collect::<Vec<_>>();
-    Ok(json!({"devices":devices}))
+        .map(Device::from)
+        .collect();
+    Ok(ListDevicesResult { devices })
 }
 /// Returns one in-scope device without exposing connection configuration.
 async fn get_device(
@@ -401,7 +440,7 @@ async fn get_device(
     principal: &Principal,
     args: DeviceArgs,
     id: &Value,
-) -> Result<Value, McpError> {
+) -> Result<GetDeviceResult, McpError> {
     let agent_id = authorize_device(state, principal, &[], &args.device_id, id).await?;
     let agent = crate::http::agents::list_agent_snapshots(state, principal.owner())
         .await
@@ -409,13 +448,10 @@ async fn get_device(
         .into_iter()
         .find(|agent| agent.id == agent_id.id)
         .ok_or_else(|| op("Device not found", id))?;
-    Ok(json!({"device":device_json(agent)}))
+    Ok(GetDeviceResult {
+        device: agent.into(),
+    })
 }
-/// Reduces the REST inventory model to the safe MCP device contract.
-fn device_json(agent: redoor_protocol::api::agents::AgentInfoResponse) -> Value {
-    json!({"device_id":agent.id,"display_name":agent.name,"status":agent.status,"managed":agent.managed,"default_working_directory":agent.cwd,"supported_features":{"trash":agent.supports_move_to_trash,"trash_restore":agent.supports_trash}})
-}
-
 /// Admits foreground or independently owned background non-PTY execution.
 async fn run_command(
     state: &ServerState,
@@ -854,7 +890,7 @@ async fn cancel_operation(
     principal: &Principal,
     args: OperationArgs,
     id: &Value,
-) -> Result<Value, McpError> {
+) -> Result<CancelOperationResult, McpError> {
     let record = owned_operation(state, principal, args.operation_id, id).await?;
     let mut current = record.lock().await;
     recheck_operation_access(principal, &current, id)?;
@@ -862,11 +898,11 @@ async fn cancel_operation(
         current.state.as_str(),
         "admitted" | "running" | "canceling" | "unknown"
     ) {
-        return Ok(json!({
-            "operation_id": current.id,
-            "cancellation_accepted": false,
-            "termination_acknowledged": true
-        }));
+        return Ok(CancelOperationResult {
+            operation_id: current.id,
+            cancellation_accepted: false,
+            termination_acknowledged: true,
+        });
     }
     current.cancel_requested = true;
     let operation_id = current.id;
@@ -901,9 +937,14 @@ async fn cancel_operation(
         _ => false,
     };
     let current = record.lock().await;
-    Ok(
-        json!({"operation_id":operation_id,"cancellation_accepted":accepted,"termination_acknowledged":matches!(current.state.as_str(),"canceled"|"completed"|"failed"|"timed_out"|"interrupted")}),
-    )
+    Ok(CancelOperationResult {
+        operation_id,
+        cancellation_accepted: accepted,
+        termination_acknowledged: matches!(
+            current.state.as_str(),
+            "canceled" | "completed" | "failed" | "timed_out" | "interrupted"
+        ),
+    })
 }
 
 /// Bounds remote directory serialization independently of agent result size.
@@ -912,7 +953,7 @@ async fn list_directory(
     principal: &Principal,
     args: PathArgs,
     id: &Value,
-) -> Result<Value, McpError> {
+) -> Result<ListDirectoryResult, McpError> {
     let agent_id = authorize_device(state, principal, &[FilesRead], &args.device_id, id).await?;
     let path = args.path.0;
     let call = Ls {
@@ -927,7 +968,11 @@ async fn list_directory(
         LsResponse::Directory(mut result) => {
             let truncated = result.files.len() > MAX_DIRECTORY_ENTRIES;
             result.files.truncate(MAX_DIRECTORY_ENTRIES);
-            Ok(json!({"path":result.path,"entries":result.files,"truncated":truncated}))
+            Ok(ListDirectoryResult {
+                path: result.path,
+                entries: result.files,
+                truncated,
+            })
         }
         LsResponse::File(_) => Err(op("Path is not a directory", id)),
     }
@@ -938,7 +983,7 @@ async fn stat_path(
     principal: &Principal,
     args: PathArgs,
     id: &Value,
-) -> Result<Value, McpError> {
+) -> Result<StatPathResult, McpError> {
     let agent_id = authorize_device(state, principal, &[FilesRead], &args.device_id, id).await?;
     let path = args.path.0;
     let result = state
@@ -946,9 +991,13 @@ async fn stat_path(
         .call(&agent_id, Metadata { path: path.clone() })
         .await
         .map_err(|error| op(error.to_string(), id))?;
-    Ok(
-        json!({"path":result.path,"size":result.file_size,"is_file":result.is_file,"is_directory":result.is_dir,"mime_type":result.mime_type}),
-    )
+    Ok(StatPathResult {
+        path: result.path,
+        size: result.file_size,
+        is_file: result.is_file,
+        is_directory: result.is_dir,
+        mime_type: result.mime_type,
+    })
 }
 /// Reads one inline file page and preserves an exact byte continuation offset.
 async fn read_file(
@@ -956,7 +1005,7 @@ async fn read_file(
     principal: &Principal,
     args: ReadFileArgs,
     id: &Value,
-) -> Result<Value, McpError> {
+) -> Result<ReadFileResult, McpError> {
     let agent_id = authorize_device(state, principal, &[FilesRead], &args.device_id, id).await?;
     let path = args.path.0;
     let offset = args.offset;
@@ -993,9 +1042,14 @@ async fn read_file(
         ContentEncoding::Text => String::from_utf8(bytes)
             .map_err(|_| invalid("Requested range is not valid UTF-8; use base64", id))?,
     };
-    Ok(
-        json!({"path":path,"offset":offset,"next_offset":next_offset,"more":more,"encoding":args.encoding,"content":content}),
-    )
+    Ok(ReadFileResult {
+        path,
+        offset,
+        next_offset,
+        more,
+        encoding: args.encoding,
+        content,
+    })
 }
 /// Sends bounded inline content through the shared streamed upload service.
 async fn write_file(
@@ -1003,7 +1057,7 @@ async fn write_file(
     principal: &Principal,
     args: WriteFileArgs,
     id: &Value,
-) -> Result<Value, McpError> {
+) -> Result<WriteFileResult, McpError> {
     let agent_id = authorize_device(state, principal, &[FilesWrite], &args.device_id, id).await?;
     let path = args.path.0;
     let content = args.content.0;
@@ -1030,7 +1084,10 @@ async fn write_file(
     let written = write_inline(state, agent_id, &path, command, &bytes)
         .await
         .map_err(|error| op(error.to_string(), id))?;
-    Ok(json!({"path":path,"bytes_written":written}))
+    Ok(WriteFileResult {
+        path,
+        bytes_written: written,
+    })
 }
 
 /// Writes bounded inline bytes through the shared streamed upload and returns the bytes written.
@@ -1128,7 +1185,13 @@ async fn transfer(
                 id,
             )
         })?;
-    let result = json!({"operation_id":record.lock().await.id,"state":"running"});
+    let result = json_result(
+        TransferResult {
+            operation_id: record.lock().await.id,
+            state: AdmittedState::Running,
+        },
+        id,
+    )?;
     // Persist the reservation before remote work so an ambiguous admission cannot be repeated.
     if let Some(key) = key {
         state
@@ -1208,7 +1271,7 @@ async fn delete_path(
     principal: &Principal,
     args: DeletePathArgs,
     id: &Value,
-) -> Result<Value, McpError> {
+) -> Result<DeletePathResult, McpError> {
     let agent_id = authorize_device(state, principal, &[FilesDelete], &args.device_id, id).await?;
     let path = args.path.0;
     if !args.recursive {
@@ -1232,7 +1295,10 @@ async fn delete_path(
         state.agents.call(&agent_id, call).await
     };
     deleted.map_err(|error| op(error.to_string(), id))?;
-    Ok(json!({"path":path,"deleted":true}))
+    Ok(DeletePathResult {
+        path,
+        deleted: true,
+    })
 }
 /// Creates one absolute directory through the same agent command used by REST.
 async fn create_directory(
@@ -1240,7 +1306,7 @@ async fn create_directory(
     principal: &Principal,
     args: PathArgs,
     id: &Value,
-) -> Result<Value, McpError> {
+) -> Result<CreateDirectoryResult, McpError> {
     let agent_id = authorize_device(state, principal, &[FilesWrite], &args.device_id, id).await?;
     let path = args.path.0;
     let call = CreateDirectory {
@@ -1252,7 +1318,10 @@ async fn create_directory(
         .call(&agent_id, call)
         .await
         .map_err(|error| op(error.to_string(), id))?;
-    Ok(json!({"path":path,"created":true}))
+    Ok(CreateDirectoryResult {
+        path,
+        created: true,
+    })
 }
 /// Runs the existing bounded platform-aware path search implementation.
 async fn search_paths(
@@ -1260,7 +1329,7 @@ async fn search_paths(
     principal: &Principal,
     args: SearchPathsArgs,
     id: &Value,
-) -> Result<Value, McpError> {
+) -> Result<SearchPathsResult, McpError> {
     let agent_id = authorize_device(state, principal, &[FilesRead], &args.device_id, id).await?;
     let search = AgentSearch::files(
         &state.router_ref,
@@ -1283,9 +1352,13 @@ async fn search_paths(
         .map_err(|error| op(error.to_string(), id))?;
     let omitted = result.results.len().saturating_sub(2000);
     result.results.truncate(2000);
-    Ok(
-        json!({"matches":result.results,"timed_out":result.timed_out,"truncated":omitted>0,"omitted":omitted,"matching":"substring path/name matching using the connected agent's platform rules"}),
-    )
+    Ok(SearchPathsResult {
+        matches: result.results,
+        timed_out: result.timed_out,
+        truncated: omitted > 0,
+        omitted: omitted as u64,
+        matching: "substring path/name matching using the connected agent's platform rules",
+    })
 }
 /// Runs bounded grep while preserving regex, ignore, case, and context controls.
 async fn search_contents(
@@ -1293,7 +1366,7 @@ async fn search_contents(
     principal: &Principal,
     args: SearchContentsArgs,
     id: &Value,
-) -> Result<Value, McpError> {
+) -> Result<ContentGrepResponse, McpError> {
     let agent_id = authorize_device(state, principal, &[FilesRead], &args.device_id, id).await?;
     let request = GrepRequest {
         query: args.query.0,
@@ -1305,22 +1378,64 @@ async fn search_contents(
         before_context: args.before_context.min(MAX_GREP_CONTEXT_LINES),
         after_context: args.after_context.min(MAX_GREP_CONTEXT_LINES),
     };
-    let result = AgentSearch::contents(&state.router_ref, agent_id, args.root.0, request)
+    AgentSearch::contents(&state.router_ref, agent_id, args.root.0, request)
         .await
         .map_err(|error| op(error.to_string(), id))?
         .collect()
         .await
-        .map_err(|error| op(error.to_string(), id))?;
-    serde_json::to_value(result).map_err(|error| op(error.to_string(), id))
+        .map_err(|error| op(error.to_string(), id))
 }
-/// Applies existing watchdog desired-state semantics only to configured managed devices.
-async fn managed_agent(
+
+/// Sets a managed device's desired state to running; the watchdog connects it later.
+async fn start_managed_agent(
     state: &ServerState,
     principal: &Principal,
     args: DeviceArgs,
     id: &Value,
-    start: bool,
-) -> Result<Value, McpError> {
+) -> Result<StartManagedAgentResult, McpError> {
+    let (agent_id, watchdog) = managed_agent(state, principal, &args, id).await?;
+    watchdog
+        .start()
+        .await
+        .map_err(|error| op(error.to_string(), id))?;
+    crate::http::agents::apply_managed_snapshot(state, agent_id.clone(), watchdog.snapshot())
+        .await
+        .map_err(|error| op(error.to_string(), id))?;
+    Ok(StartManagedAgentResult {
+        device_id: agent_id.id,
+        accepted: true,
+        poll_device: true,
+    })
+}
+
+/// Stops a managed device and returns only after its cleanup finished.
+async fn stop_managed_agent(
+    state: &ServerState,
+    principal: &Principal,
+    args: DeviceArgs,
+    id: &Value,
+) -> Result<StopManagedAgentResult, McpError> {
+    let (agent_id, watchdog) = managed_agent(state, principal, &args, id).await?;
+    crate::http::agents::stop_managed_device(state, &agent_id, &watchdog)
+        .await
+        .map_err(|error| op(error.to_string(), id))?;
+    crate::http::agents::apply_managed_snapshot(state, agent_id.clone(), watchdog.snapshot())
+        .await
+        .map_err(|error| op(error.to_string(), id))?;
+    Ok(StopManagedAgentResult {
+        device_id: agent_id.id,
+        cleanup_complete: true,
+    })
+}
+
+/// Resolves the supervisor of a managed device, rejecting devices whose agent runs elsewhere
+/// and cannot be started or stopped from here.
+async fn managed_agent(
+    state: &ServerState,
+    principal: &Principal,
+    args: &DeviceArgs,
+    id: &Value,
+) -> Result<(AgentKey, WatchdogHandle), McpError> {
     let agent_id = authorize_device(state, principal, &[AgentsManage], &args.device_id, id).await?;
     let _snapshot = crate::http::agents::managed_agent_snapshot(state, &agent_id)
         .await
@@ -1329,24 +1444,7 @@ async fn managed_agent(
         .watchdog_registry
         .lookup(&agent_id.watchdog_key())
         .ok_or_else(|| op("Managed supervisor unavailable", id))?;
-    if start {
-        watchdog
-            .start()
-            .await
-            .map_err(|error| op(error.to_string(), id))?;
-        crate::http::agents::apply_managed_snapshot(state, agent_id.clone(), watchdog.snapshot())
-            .await
-            .map_err(|error| op(error.to_string(), id))?;
-        Ok(json!({"device_id":agent_id.id,"accepted":true,"poll_device":true}))
-    } else {
-        crate::http::agents::stop_managed_device(state, &agent_id, &watchdog)
-            .await
-            .map_err(|error| op(error.to_string(), id))?;
-        crate::http::agents::apply_managed_snapshot(state, agent_id.clone(), watchdog.snapshot())
-            .await
-            .map_err(|error| op(error.to_string(), id))?;
-        Ok(json!({"device_id":agent_id.id,"cleanup_complete":true}))
-    }
+    Ok((agent_id, watchdog))
 }
 /// Rechecks the token's current permissions and scope rather than trusting admission-time
 /// authority, so editing a token also limits access to the work it already started.

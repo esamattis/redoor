@@ -1,14 +1,12 @@
-//! Output schemas of the MCP tools, so clients know the shape of `structuredContent` before
-//! calling a tool.
+//! Handwritten output schemas of the tools that report commands and operations. Their fields
+//! depend on the mode, the requested pipes and the kind of operation, and `termination` is
+//! stored as raw JSON, so no Rust type describes them; `results` covers all other tools.
 //!
 //! Clients may refuse a result that does not match its schema, so every field a tool returns
 //! must be declared here with all the values it can have. The MCP test client in
 //! `tests/mcp-client.ts` checks each result against the published schema. The schemas are kept
 //! small, because clients load the whole catalog and some limit its size.
 
-use redoor_protocol::api::agents::AgentConnectionStatus::{
-    Connected, Disconnected, Starting, Stopped, Stopping,
-};
 use serde_json::{Map, Value, json};
 
 /// Builds an object schema where every property is required except the `optional` ones, so a
@@ -41,19 +39,9 @@ fn boolean() -> Value {
     json!({"type":"boolean"})
 }
 
-/// Schema of a list with one kind of item.
-fn array(items: Value) -> Value {
-    json!({"type":"array","items":items})
-}
-
 /// Schema of a string limited to known values.
 fn one_of(values: Value) -> Value {
     json!({"type":"string","enum":values})
-}
-
-/// Kind of a listed or found path; agents report symlinks as what they point to.
-fn entry_type() -> Value {
-    one_of(json!(["directory", "file"]))
 }
 
 /// Every state an operation record can have.
@@ -142,39 +130,6 @@ fn per_pipe(optional: &[&str]) -> Value {
     object(json!({"stdout":integer(),"stderr":integer()}), optional)
 }
 
-/// A device as `device_json` reduces it.
-fn device() -> Value {
-    object(
-        json!({
-            "device_id": text(),
-            "display_name": text(),
-            "status": one_of(json!([Stopped, Stopping, Starting, Connected, Disconnected])),
-            "managed": boolean(),
-            "default_working_directory": {"type":["string","null"]},
-            "supported_features": object(
-                json!({"trash":boolean(),"trash_restore":boolean()}),
-                &[],
-            ),
-        }),
-        &[],
-    )
-}
-
-/// Output of `hello`.
-pub(super) fn hello() -> Value {
-    object(json!({"greeting":text()}), &[])
-}
-
-/// Output of `list_devices`.
-pub(super) fn list_devices() -> Value {
-    object(json!({"devices":array(device())}), &[])
-}
-
-/// Output of `get_device`.
-pub(super) fn get_device() -> Value {
-    object(json!({"device":device()}), &[])
-}
-
 /// Output of `run_command`. One flat object covers both modes, because tool output schemas
 /// must have an object at the root and many clients do not read a union there.
 pub(super) fn run_command() -> Value {
@@ -257,178 +212,10 @@ pub(super) fn read_command_output() -> Value {
     schema
 }
 
-/// Output of `cancel_operation`.
-pub(super) fn cancel_operation() -> Value {
-    object(
-        json!({
-            "operation_id": text(),
-            "cancellation_accepted": boolean(),
-            "termination_acknowledged": boolean(),
-        }),
-        &[],
-    )
-}
-
-/// Output of `list_directory`; the entries are serialized `LsEntry` values.
-pub(super) fn list_directory() -> Value {
-    object(
-        json!({
-            "path": text(),
-            "entries": array(object(
-                json!({
-                    "name": text(),
-                    "type": entry_type(),
-                    "size": integer(),
-                    "owner": {"type":["string","null"]},
-                    "group": {"type":["string","null"]},
-                    "uid": integer(),
-                    "gid": integer(),
-                    "modified_at": {"type":"integer","description":"Unix seconds"},
-                }),
-                &[],
-            )),
-            "truncated": boolean(),
-        }),
-        &[],
-    )
-}
-
-/// Output of `stat_path`.
-pub(super) fn stat_path() -> Value {
-    object(
-        json!({
-            "path": text(),
-            "size": integer(),
-            "is_file": boolean(),
-            "is_directory": boolean(),
-            "mime_type": text(),
-        }),
-        &[],
-    )
-}
-
-/// Output of `read_file`.
-pub(super) fn read_file() -> Value {
-    object(
-        json!({
-            "path": text(),
-            "offset": integer(),
-            "next_offset": integer(),
-            "more": boolean(),
-            "encoding": one_of(json!(["text", "base64"])),
-            "content": text(),
-        }),
-        &[],
-    )
-}
-
-/// Output of `write_file`.
-pub(super) fn write_file() -> Value {
-    object(json!({"path":text(),"bytes_written":integer()}), &[])
-}
-
-/// Output of `copy_path` and `move_path`, which only admit the work.
-pub(super) fn transfer() -> Value {
-    object(
-        json!({"operation_id":text(),"state":one_of(json!(["running"]))}),
-        &[],
-    )
-}
-
-/// Output of `delete_path`.
-pub(super) fn delete_path() -> Value {
-    object(json!({"path":text(),"deleted":boolean()}), &[])
-}
-
-/// Output of `create_directory`.
-pub(super) fn create_directory() -> Value {
-    object(json!({"path":text(),"created":boolean()}), &[])
-}
-
-/// Output of `search_paths`; the matches are serialized `FileSearchEntry` values.
-pub(super) fn search_paths() -> Value {
-    object(
-        json!({
-            "matches": array(object(
-                json!({
-                    "name": text(),
-                    "path": text(),
-                    "type": entry_type(),
-                    "score": {"type":"integer","description":"Higher is better"},
-                }),
-                &[],
-            )),
-            "timed_out": boolean(),
-            "truncated": boolean(),
-            "omitted": integer(),
-            "matching": text(),
-        }),
-        &[],
-    )
-}
-
-/// Output of `search_contents`, a serialized `ContentGrepResponse`.
-pub(super) fn search_contents() -> Value {
-    let context = array(object(
-        json!({"line_number":integer(),"line":text(),"line_truncated":boolean()}),
-        &[],
-    ));
-    object(
-        json!({
-            "results": array(object(
-                json!({
-                    "path": text(),
-                    "line_number": integer(),
-                    "line": text(),
-                    "line_truncated": boolean(),
-                    "before_context": context,
-                    "after_context": context,
-                }),
-                &[],
-            )),
-            "timed_out": boolean(),
-            "cancelled": boolean(),
-            "truncated": boolean(),
-            "omitted_long_lines": integer(),
-            "duration_ms": integer(),
-        }),
-        &[],
-    )
-}
-
-/// Output of `start_managed_agent`.
-pub(super) fn start_managed_agent() -> Value {
-    object(
-        json!({"device_id":text(),"accepted":boolean(),"poll_device":boolean()}),
-        &[],
-    )
-}
-
-/// Output of `stop_managed_agent`.
-pub(super) fn stop_managed_agent() -> Value {
-    object(
-        json!({"device_id":text(),"cleanup_complete":boolean()}),
-        &[],
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use redoor_protocol::{api::agents::AgentConnectionStatus, wire::exec::ExecEvent};
-
-    /// A new device status must be added to the schema, or clients reject such devices. The
-    /// match has no wildcard, so a new variant stops this test from compiling.
-    #[test]
-    fn device_status_lists_every_connection_status() {
-        let count = match AgentConnectionStatus::Stopped {
-            Stopped | Stopping | Starting | Connected | Disconnected => 5,
-        };
-        let schema = device();
-        let values = schema["properties"]["status"]["enum"].as_array().unwrap();
-        // The schema offers as many values as the enum has variants.
-        assert_eq!(values.len(), count);
-    }
+    use redoor_protocol::wire::exec::ExecEvent;
 
     /// The rare agent outcomes are hard to cause in integration tests, so their serialized
     /// fields are compared with the schema here.

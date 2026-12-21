@@ -22,6 +22,16 @@ pub(super) fn input<T: JsonSchema>() -> Value {
         .to_value()
 }
 
+/// Schema of what a tool returns. It describes what serde writes, so nullable fields that are
+/// always sent are listed as required.
+pub(super) fn output<T: JsonSchema>() -> Value {
+    settings()
+        .for_serialize()
+        .into_generator()
+        .into_root_schema_for::<T>()
+        .to_value()
+}
+
 /// Removes what callers do not need from one schema.
 fn compact(schema: &mut Schema) {
     // Rust type names, and integer widths that are not standard JSON Schema formats.

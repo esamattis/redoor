@@ -1,6 +1,7 @@
 //! Filesystem listing, metadata, and mutation bodies.
 
 use crate::ids::UnixTimestampSeconds;
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -90,11 +91,14 @@ pub struct CreateOneTimeTokenResponse {
 }
 
 /// Describes one directory entry completely enough to render and sort a file list.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
 #[ts(export)]
 pub struct LsEntry {
     pub name: String,
     #[serde(rename = "type")]
+    // Only the published MCP schema lists the values; the wire type stays an open string, so a
+    // new kind from a newer agent does not make the whole response unreadable.
+    #[schemars(extend("enum" = ["directory", "file"]))]
     pub file_type: String,
     #[ts(type = "number")]
     pub size: u64,
@@ -102,6 +106,7 @@ pub struct LsEntry {
     pub group: Option<String>,
     pub uid: u32,
     pub gid: u32,
+    #[schemars(with = "i64", description = "Unix seconds")]
     pub modified_at: UnixTimestampSeconds,
 }
 

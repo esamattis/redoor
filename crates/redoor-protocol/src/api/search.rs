@@ -37,15 +37,19 @@ fn default_true() -> bool {
 }
 
 /// Describes one matching remote path without requiring additional metadata calls.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
 #[ts(export)]
 pub struct FileSearchEntry {
     pub name: String,
     pub path: String,
     #[serde(rename = "type")]
+    // Only the published MCP schema lists the values; the wire type stays an open string, so a
+    // new kind from a newer agent does not make the whole response unreadable.
+    #[schemars(extend("enum" = ["directory", "file"]))]
     pub file_type: String,
     /// Fuzzy match score, higher is better. Streamed matches arrive in walk order, so clients
     /// need the score to rank them the way the agent does.
+    #[schemars(description = "Higher is better")]
     pub score: u32,
 }
 
@@ -139,7 +143,7 @@ pub struct FileSearchResponse {
 }
 
 /// Identifies one bounded context line adjacent to a grep match.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
 #[ts(export)]
 pub struct ContentGrepContextLine {
     #[ts(type = "number")]
@@ -149,7 +153,7 @@ pub struct ContentGrepContextLine {
 }
 
 /// Identifies one matching physical line and its independently retained context.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
 #[ts(export)]
 pub struct ContentGrepMatch {
     pub path: String,
@@ -186,7 +190,7 @@ pub struct GrepRequest {
 }
 
 /// Returns matches completed before the grep deadline or supersession signal.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
 #[ts(export)]
 pub struct ContentGrepResponse {
     pub results: Vec<ContentGrepMatch>,

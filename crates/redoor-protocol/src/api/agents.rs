@@ -2,6 +2,7 @@
 
 use crate::identity::BinaryIdentity;
 use crate::ids::{AgentId, SocketId, UnixTimestampMillis, UnixTimestampSeconds};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use ts_rs::TS;
@@ -249,7 +250,7 @@ pub struct DeleteManagedAgentResponse {
 }
 
 /// Identifies the user-visible connection lifecycle independently from ownership.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
 #[ts(export)]
 #[serde(rename_all = "snake_case")]
 pub enum AgentConnectionStatus {
