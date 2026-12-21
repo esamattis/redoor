@@ -195,6 +195,13 @@ Background commands (`mode: "background"`) return only the operation id;
 
 Every other tool's text block is the JSON of its `structuredContent`.
 
+### Output schemas
+
+`tools/list` publishes an `outputSchema` (JSON Schema 2020-12) for every tool. It
+declares all fields of `structuredContent`, which of them are always present,
+nullable fields and the possible values of fields such as `state`, `status` and
+entry `type`. Later versions may add fields, so clients should ignore unknown ones.
+
 Responses are bounded JSON. This initial server does not emit SSE, advertise
 subscriptions/resources/prompts, or initiate calls into a client.
 

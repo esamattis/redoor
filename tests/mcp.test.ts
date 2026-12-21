@@ -272,6 +272,92 @@ describe("stateless authenticated MCP", () => {
         expect(operatorNames).not.toContain("prepare_file_upload");
     });
 
+    it("publishes concise output schemas that describe the results", async () => {
+        const client = createMcpTestClient({
+            endpoint,
+            token: await createOperatorToken("schema operator"),
+        });
+
+        const { tools } = (await client.listTools()).result;
+
+        for (const { name, outputSchema } of tools) {
+            // Clients build typed calls from the declared fields, so no tool may omit them.
+            expect(outputSchema, name).toMatchObject({
+                $schema: "https://json-schema.org/draft/2020-12/schema",
+                type: "object",
+                properties: expect.any(Object),
+                required: expect.arrayContaining([expect.any(String)]),
+            });
+            // Clients limit schema sizes, so each one has to stay small.
+            expect(
+                JSON.stringify(outputSchema).length,
+                name,
+            ).toBeLessThan(2048);
+        }
+
+        const listDirectory = tools.find(
+            (tool) => tool.name === "list_directory",
+        );
+
+        // Nested items carry their enum values, nullable fields and required names.
+        expect(listDirectory?.outputSchema).toMatchObject({
+            required: expect.arrayContaining(["path", "entries", "truncated"]),
+            properties: {
+                entries: {
+                    type: "array",
+                    items: {
+                        required: expect.arrayContaining(["name", "type"]),
+                        properties: {
+                            type: { enum: ["directory", "file"] },
+                            owner: { type: ["string", "null"] },
+                        },
+                    },
+                },
+            },
+        });
+
+        const path = join(agentRoot, "schema-context.txt");
+        await client.callTool("write_file", {
+            device_id: testDeviceName,
+            path,
+            content: `before
+schema needle
+after
+`,
+            on_existing: "error",
+        });
+
+        // The client validates results against the schemas; context lines appear only on request.
+        const search = await client.callTool("search_contents", {
+            device_id: testDeviceName,
+            root: agentRoot,
+            query: "schema needle",
+            before_context: 1,
+            after_context: 1,
+        });
+
+        // Both context lists have an item, so their item schemas really were checked.
+        expect(search.result.structuredContent?.results).toEqual([
+            expect.objectContaining({
+                before_context: [expect.objectContaining({ line: "before" })],
+                after_context: [expect.objectContaining({ line: "after" })],
+            }),
+        ]);
+
+        // A timed out command covers a termination no other test produces.
+        const timedOut = await client.callTool("run_command", {
+            device_id: testDeviceName,
+            argv: ["tail", "-f", "/dev/null"],
+            cwd: agentRoot,
+            deadline_ms: 1,
+        });
+
+        expect(timedOut.result.structuredContent).toMatchObject({
+            state: "timed_out",
+            termination: { type: "timed_out" },
+        });
+    });
+
     it("enforces device grants and performs file, search, command, and transfer workflows", async () => {
         const client = createMcpTestClient({ endpoint, token: deviceToken });
         const limited = createMcpTestClient({ endpoint, token: activeToken });

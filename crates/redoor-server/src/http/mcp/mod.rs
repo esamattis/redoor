@@ -6,6 +6,7 @@ mod discovery;
 mod dispatch;
 mod error;
 mod operations;
+mod output_schema;
 mod schema;
 mod tools;
 mod transport;

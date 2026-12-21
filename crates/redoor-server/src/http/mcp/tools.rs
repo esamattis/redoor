@@ -28,6 +28,7 @@ use super::{
     command_output::{self, LineAssembler},
     error::McpError,
     operations::{OperationRecord, OperationRegistry, Pipe, SpoolState},
+    output_schema,
     schema::{WireProtocol, server_metadata},
 };
 use crate::http::{
@@ -67,6 +68,8 @@ struct ToolDefinition {
     /// What a token must hold (on some device) to use the tool at all; `tools/list` hides the
     /// rest. Each call still checks the permissions on the devices it actually touches.
     permissions: &'static [Permission],
+    /// Schema of the tool's `structuredContent`; mandatory, so no tool ships without one.
+    output: fn() -> Value,
 }
 
 /// Single source for the advertised tool catalog and the names accepted by dispatch.
@@ -78,6 +81,7 @@ const TOOLS: &[ToolDefinition] = &[
         destructive: false,
         required: &[],
         permissions: &[],
+        output: output_schema::hello,
     },
     ToolDefinition {
         name: "list_devices",
@@ -86,6 +90,7 @@ const TOOLS: &[ToolDefinition] = &[
         destructive: false,
         required: &[],
         permissions: &[],
+        output: output_schema::list_devices,
     },
     ToolDefinition {
         name: "get_device",
@@ -94,6 +99,7 @@ const TOOLS: &[ToolDefinition] = &[
         destructive: false,
         required: &["device_id"],
         permissions: &[],
+        output: output_schema::get_device,
     },
     ToolDefinition {
         name: "run_command",
@@ -102,6 +108,7 @@ const TOOLS: &[ToolDefinition] = &[
         destructive: true,
         required: &["device_id", "argv", "cwd"],
         permissions: &[CommandsExecute],
+        output: output_schema::run_command,
     },
     ToolDefinition {
         name: "get_operation",
@@ -110,6 +117,7 @@ const TOOLS: &[ToolDefinition] = &[
         destructive: false,
         required: &["operation_id"],
         permissions: &[],
+        output: output_schema::get_operation,
     },
     ToolDefinition {
         name: "read_command_output",
@@ -118,6 +126,7 @@ const TOOLS: &[ToolDefinition] = &[
         destructive: false,
         required: &["operation_id"],
         permissions: &[CommandsExecute],
+        output: output_schema::read_command_output,
     },
     ToolDefinition {
         name: "cancel_operation",
@@ -126,6 +135,7 @@ const TOOLS: &[ToolDefinition] = &[
         destructive: true,
         required: &["operation_id"],
         permissions: &[],
+        output: output_schema::cancel_operation,
     },
     ToolDefinition {
         name: "list_directory",
@@ -134,6 +144,7 @@ const TOOLS: &[ToolDefinition] = &[
         destructive: false,
         required: &["device_id", "path"],
         permissions: &[FilesRead],
+        output: output_schema::list_directory,
     },
     ToolDefinition {
         name: "stat_path",
@@ -142,6 +153,7 @@ const TOOLS: &[ToolDefinition] = &[
         destructive: false,
         required: &["device_id", "path"],
         permissions: &[FilesRead],
+        output: output_schema::stat_path,
     },
     ToolDefinition {
         name: "read_file",
@@ -150,6 +162,7 @@ const TOOLS: &[ToolDefinition] = &[
         destructive: false,
         required: &["device_id", "path"],
         permissions: &[FilesRead],
+        output: output_schema::read_file,
     },
     ToolDefinition {
         name: "write_file",
@@ -158,6 +171,7 @@ const TOOLS: &[ToolDefinition] = &[
         destructive: true,
         required: &["device_id", "path", "content", "on_existing"],
         permissions: &[FilesWrite],
+        output: output_schema::write_file,
     },
     ToolDefinition {
         name: "copy_path",
@@ -166,6 +180,7 @@ const TOOLS: &[ToolDefinition] = &[
         destructive: false,
         required: &["source", "destination", "on_existing"],
         permissions: &[FilesRead, FilesWrite],
+        output: output_schema::transfer,
     },
     ToolDefinition {
         name: "move_path",
@@ -174,6 +189,7 @@ const TOOLS: &[ToolDefinition] = &[
         destructive: true,
         required: &["source", "destination", "on_existing"],
         permissions: &[FilesRead, FilesWrite, FilesDelete],
+        output: output_schema::transfer,
     },
     ToolDefinition {
         name: "delete_path",
@@ -182,6 +198,7 @@ const TOOLS: &[ToolDefinition] = &[
         destructive: true,
         required: &["device_id", "path", "mode", "recursive"],
         permissions: &[FilesDelete],
+        output: output_schema::delete_path,
     },
     ToolDefinition {
         name: "create_directory",
@@ -190,6 +207,7 @@ const TOOLS: &[ToolDefinition] = &[
         destructive: false,
         required: &["device_id", "path"],
         permissions: &[FilesWrite],
+        output: output_schema::create_directory,
     },
     ToolDefinition {
         name: "search_paths",
@@ -198,6 +216,7 @@ const TOOLS: &[ToolDefinition] = &[
         destructive: false,
         required: &["device_id", "root", "query"],
         permissions: &[FilesRead],
+        output: output_schema::search_paths,
     },
     ToolDefinition {
         name: "search_contents",
@@ -206,6 +225,7 @@ const TOOLS: &[ToolDefinition] = &[
         destructive: false,
         required: &["device_id", "root", "query"],
         permissions: &[FilesRead],
+        output: output_schema::search_contents,
     },
     ToolDefinition {
         name: "start_managed_agent",
@@ -214,6 +234,7 @@ const TOOLS: &[ToolDefinition] = &[
         destructive: false,
         required: &["device_id"],
         permissions: &[AgentsManage],
+        output: output_schema::start_managed_agent,
     },
     ToolDefinition {
         name: "stop_managed_agent",
@@ -222,6 +243,7 @@ const TOOLS: &[ToolDefinition] = &[
         destructive: true,
         required: &["device_id"],
         permissions: &[AgentsManage],
+        output: output_schema::stop_managed_agent,
     },
 ];
 
@@ -237,10 +259,18 @@ pub(super) fn list_result(
     if object.get("cursor").is_some_and(|cursor| !cursor.is_null()) {
         return Err(invalid("The tool catalog has one page", id));
     }
+    let output_schema = |tool: &ToolDefinition| {
+        let mut schema = (tool.output)();
+        merge(
+            &mut schema,
+            json!({"$schema":"https://json-schema.org/draft/2020-12/schema"}),
+        );
+        schema
+    };
     let tools = TOOLS.iter().filter(|tool| tool.permissions.iter().all(|permission| principal.holds(*permission))).map(|tool| json!({
         "name": tool.name, "description": tool.description,
         "inputSchema": {"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":input_properties(tool.name),"required":tool.required,"additionalProperties":true},
-        "outputSchema": {"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object"},
+        "outputSchema": output_schema(tool),
         "annotations": {"readOnlyHint":tool.read_only,"destructiveHint":tool.destructive,"idempotentHint":tool.read_only,"openWorldHint":tool.name == "run_command"}
     })).collect::<Vec<_>>();
     Ok(match protocol {

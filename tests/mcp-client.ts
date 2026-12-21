@@ -1,4 +1,5 @@
 import { onTestFinished } from "vitest";
+import { z } from "zod";
 import { decodeJsonResponse } from "#ui/api-transport";
 
 export const MCP_PROTOCOL_VERSION = "2026-07-28";
@@ -25,8 +26,11 @@ export type McpResponse<TResult = JsonObject> = {
     result: TResult;
 };
 
+type JsonSchema = z.core.JSONSchema.JSONSchema;
+
 export type McpTool = {
     name: string;
+    outputSchema: JsonSchema;
     annotations?: {
         readOnlyHint?: boolean;
         destructiveHint?: boolean;
@@ -53,6 +57,41 @@ function encodeHeaderValue(value: string): string {
         ? `=?base64?${Buffer.from(value).toString("base64")}?=`
         : value;
 }
+
+/** Forbids undeclared properties, so a field missing from a published schema fails the test. */
+function strictSchema(schema: JsonSchema): JsonSchema {
+    /** Applies the same rule to a nested schema; boolean schemas have nothing to tighten. */
+    const nested = (child: JsonSchema | boolean) =>
+        typeof child === "boolean" ? child : strictSchema(child);
+
+    const strict: JsonSchema = { ...schema };
+
+    if (schema.properties !== undefined) {
+        strict.properties = Object.fromEntries(
+            Object.entries(schema.properties).map(([name, child]) => [
+                name,
+                nested(child),
+            ]),
+        );
+        strict.additionalProperties = false;
+    }
+
+    if (schema.items !== undefined && !Array.isArray(schema.items)) {
+        strict.items = nested(schema.items);
+    }
+
+    if (schema.anyOf !== undefined) {
+        strict.anyOf = schema.anyOf.map(strictSchema);
+    }
+
+    return strict;
+}
+
+/**
+ * Validators for the published output schemas, by endpoint and tool name. They are shared by
+ * all clients of a test file because listing tools spends the per-token request budget.
+ */
+const outputValidators = new Map<string, z.ZodType>();
 
 /** Thin revision-specific client is used because the current SDK targets initialization-era MCP. */
 export class McpTestClient {
@@ -82,13 +121,17 @@ export class McpTestClient {
         }>("tools/list", {}, { metadata });
     }
 
-    /** Calls one tool with all authorization and metadata repeated on this request. */
+    /**
+     * Calls one tool with all authorization and metadata repeated on this request. Every
+     * successful result is checked against the tool's published output schema, so all MCP
+     * tests keep the schemas in sync with the actual results.
+     */
     public async callTool<TStructured extends JsonObject = JsonObject>(
         name: string,
         arguments_: JsonObject = {},
         metadata?: Partial<McpRequestMetadata>,
     ) {
-        return this.request<{
+        const response = await this.request<{
             resultType: string;
             content: JsonObject[];
             structuredContent?: TStructured;
@@ -101,6 +144,39 @@ export class McpTestClient {
                 mirroredName: name,
             },
         );
+
+        const validator = await this.outputValidator(name);
+        const parsed = validator.safeParse(response.result.structuredContent);
+
+        if (!parsed.success) {
+            throw new Error(
+                `${name} result does not match its outputSchema: ${parsed.error.message}`,
+            );
+        }
+
+        return response;
+    }
+
+    /** Returns the validator of one tool, listing the catalog only when it is not known yet. */
+    private async outputValidator(name: string): Promise<z.ZodType> {
+        const key = (tool: string) => `${this.endpoint} ${tool}`;
+        const known = outputValidators.get(key(name));
+
+        if (known !== undefined) return known;
+
+        for (const tool of (await this.listTools()).result.tools) {
+            outputValidators.set(
+                key(tool.name),
+                z.fromJSONSchema(strictSchema(tool.outputSchema)),
+            );
+        }
+
+        const listed = outputValidators.get(key(name));
+
+        if (listed === undefined)
+            throw new Error(`${name} is missing from tools/list`);
+
+        return listed;
     }
 
     /** Reads one principal-owned operation without relying on transport session state. */
