@@ -833,15 +833,17 @@ test.describe.serial("File Browser Navigation", () => {
     test("should scroll long breadcrumbs sideways with the mouse wheel", async ({
         page,
     }) => {
+        // The test directory sits inside the checkout, so its depth depends on where the repo
+        // is cloned and may overflow even a desktop column. `/tmp` always fits.
         await page.goto(
-            `${WEB_BASE_URL}/agents/${ctx.agentName}/browser/${ctx.testDirUrlPath}`,
+            `${WEB_BASE_URL}/agents/${ctx.agentName}/browser/${encodeFilesystemPath("/tmp")}`,
         );
 
         const breadcrumbs = page.getByRole("navigation", {
             name: "Breadcrumbs",
         });
 
-        await expect(breadcrumbs).toContainText(ctx.testDirName);
+        await expect(breadcrumbs).toContainText("tmp");
 
         const wheelIsCaptured = () =>
             breadcrumbs.evaluate((element) => {
