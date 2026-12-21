@@ -1,8 +1,8 @@
-// Parallel: these tests only write the editor buffers of their own uniquely named files. The
-// edits also add the files to the shared open files list, which no parallel spec asserts on.
+// Serial: the server deletes the stored buffers of files missing from the shared open files
+// list, so another spec saving its older copy of that list would delete the ones tested here.
 import fs from "node:fs/promises";
 import path from "node:path";
-import { expect, signedInStorageState, test } from "./fixtures";
+import { expect, signedInStorageState, test } from "../fixtures";
 
 import { ApiClient } from "#ui/api-client";
 import { parseStoredBuffer } from "#ui/editor/stored-buffer";
@@ -13,8 +13,8 @@ import {
     simulateTabRefocus,
     setupTestDir,
     teardownTestDir,
-} from "./helpers";
-import type { TestContext } from "./helpers";
+} from "../helpers";
+import type { TestContext } from "../helpers";
 
 test.describe.serial("Unsaved editor buffers", () => {
     let ctx: TestContext;

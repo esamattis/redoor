@@ -11,7 +11,8 @@ import { testPorts } from "#test-ports";
  *
  * Every other spec runs in parallel, so it may only touch its own `setupTestDir` directory
  * and uniquely named files. Editing a file auto-pins it and deleting a path unpins it; those
- * incidental settings writes are fine because no parallel spec asserts on pins. Parallel
+ * incidental settings writes are fine because no parallel spec asserts on pins or on stored
+ * editor buffers, which the server deletes once a write drops their file's pin. Parallel
  * specs that count requests use `ignoreServerEvents`, since other specs' uploads and edits
  * make every open page refetch. To keep most of a file parallel, move only its shared-state
  * tests to a spec in `e2e/serial/`.
