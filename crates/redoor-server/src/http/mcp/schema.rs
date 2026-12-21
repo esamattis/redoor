@@ -7,6 +7,29 @@ use super::error::McpError;
 
 /// Published stateless MCP revision implemented by this server.
 pub(crate) const PROTOCOL_VERSION: &str = "2026-07-28";
+/// Primary Streamable HTTP MCP revision supported alongside `2026-07-28`.
+pub(crate) const STREAMABLE_PROTOCOL_VERSION: &str = "2025-11-25";
+/// Streamable HTTP revisions accepted by the stateless `2025-*` wire path.
+pub(crate) const COMPATIBLE_STREAMABLE_VERSIONS: &[&str] =
+    &[STREAMABLE_PROTOCOL_VERSION, "2025-06-18", "2025-03-26"];
+
+/// Distinguishes the two MCP HTTP wire contracts served by `POST /mcp`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum WireProtocol {
+    /// Stateless Streamable HTTP (`2025-11-25`, plus compatible `2025-06-18` and `2025-03-26`).
+    Streamable2025,
+    /// Stateless per-request metadata and mirrored headers (`2026-07-28`).
+    Stateless2026,
+}
+
+/// Decoded JSON-RPC message for the Streamable HTTP (`2025-*`) path.
+#[derive(Debug)]
+pub(super) enum StreamableMessage {
+    /// A JSON-RPC request expecting a JSON-RPC response with a matching ID.
+    Request(JsonRpcRequest),
+    /// A JSON-RPC notification (no ID) acknowledged with HTTP 202 and an empty body.
+    Notification { method: String },
+}
 
 /// A decoded JSON-RPC request keeps method parameters schema-neutral for future tool modules.
 #[derive(Debug, Deserialize)]
@@ -14,7 +37,13 @@ pub(super) struct JsonRpcRequest {
     pub(super) jsonrpc: String,
     pub(super) id: Value,
     pub(super) method: String,
+    #[serde(default = "empty_object")]
     pub(super) params: Value,
+}
+
+/// Defaults omitted JSON-RPC `params` to an empty object for `2025-*` clients.
+fn empty_object() -> Value {
+    Value::Object(Map::new())
 }
 
 /// Required stateless metadata is validated structurally on every independent request.
@@ -95,12 +124,63 @@ impl JsonRpcRequest {
     }
 }
 
-/// Reused on every result so direct first-request tool calls still identify the server.
+impl StreamableMessage {
+    /// Parses one Streamable HTTP (`2025-*`) JSON-RPC request or notification without requiring `_meta`.
+    pub(super) fn validate(value: Value) -> Result<Self, McpError> {
+        let Some(object) = value.as_object() else {
+            return Err(McpError::invalid_request("Invalid JSON-RPC request", None));
+        };
+        let is_v2 = object.get("jsonrpc").and_then(Value::as_str) == Some("2.0");
+        let method = object
+            .get("method")
+            .and_then(Value::as_str)
+            .filter(|method| !method.is_empty());
+        let Some(method) = method.filter(|_| is_v2) else {
+            let id = object
+                .get("id")
+                .cloned()
+                .filter(|id| id.is_string() || id.is_i64() || id.is_u64());
+            return Err(McpError::invalid_request("Invalid JSON-RPC request", id));
+        };
+        let params = match object.get("params") {
+            None | Some(Value::Null) => Value::Object(Map::new()),
+            Some(Value::Object(map)) => Value::Object(map.clone()),
+            Some(_) => {
+                let id = object
+                    .get("id")
+                    .cloned()
+                    .filter(|id| id.is_string() || id.is_i64() || id.is_u64());
+                return Err(McpError::invalid_request("Invalid JSON-RPC request", id));
+            }
+        };
+        let Some(id) = object.get("id") else {
+            return Ok(Self::Notification {
+                method: method.to_string(),
+            });
+        };
+        if id.is_null() || !(id.is_string() || id.is_i64() || id.is_u64()) {
+            return Err(McpError::invalid_request("Invalid JSON-RPC request", None));
+        }
+        Ok(Self::Request(JsonRpcRequest {
+            jsonrpc: "2.0".to_string(),
+            id: id.clone(),
+            method: method.to_string(),
+            params,
+        }))
+    }
+}
+
+/// Shared server identity reported by both `initialize` (`2025-*`) and `2026-07-28` `_meta`.
+pub(super) fn server_info() -> Value {
+    serde_json::json!({
+        "name": "redoor",
+        "version": env!("CARGO_PKG_VERSION")
+    })
+}
+
+/// Reused on every `2026-07-28` result so direct first-request tool calls still identify the server.
 pub(super) fn server_metadata() -> Value {
     serde_json::json!({
-        "io.modelcontextprotocol/serverInfo": {
-            "name": "redoor",
-            "version": env!("CARGO_PKG_VERSION")
-        }
+        "io.modelcontextprotocol/serverInfo": server_info()
     })
 }

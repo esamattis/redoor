@@ -1,11 +1,10 @@
 # MCP
 
-Redoor exposes an authenticated, stateless MCP endpoint at `POST /mcp`. The
-implementation targets only the published `2026-07-28` protocol and provides
-`server/discover`, `tools/list`, and authenticated device tools. Every
-request is independent: there is no `initialize` handshake, MCP session ID,
-standalone GET event stream, resumable SSE, or client capability remembered
-from an earlier request.
+Redoor exposes an authenticated, stateless MCP endpoint at `POST /mcp`. It
+supports both **Streamable HTTP `2025-11-25`** (plus compatible `2025-06-18`
+and `2025-03-26` clients) and **`2026-07-28`**. Every request is independent:
+there is no MCP session ID, standalone GET event stream, resumable SSE, or
+client capability remembered from an earlier request.
 
 ## Create an access token
 
@@ -80,8 +79,19 @@ Configure an HTTP MCP client with the endpoint and bearer header:
 }
 ```
 
-This generic shape applies only to clients that implement MCP `2026-07-28`.
-Each POST must include:
+### Streamable HTTP (`2025-11-25`)
+
+Standard MCP Streamable HTTP clients connect with `initialize`, send
+`notifications/initialized` (which receives `202 Accepted`), and then call
+`tools/list`, `tools/call`, and `ping` with `MCP-Protocol-Version: 2025-11-25`
+(or `2025-06-18` / `2025-03-26`). Redoor runs statelessly: it does not issue
+an `Mcp-Session-Id`, and `GET`/`DELETE` on `/mcp` return `405 Method Not
+Allowed`.
+
+### Stateless `2026-07-28`
+
+Clients speaking MCP `2026-07-28` may call `server/discover`, `tools/list`, or
+`tools/call` directly without `initialize`. Each POST must include:
 
 - `MCP-Protocol-Version: 2026-07-28`
 - `Mcp-Method` matching the JSON-RPC method
@@ -95,13 +105,9 @@ Client identity in `_meta` is optional diagnostic information and never
 changes authorization. A direct first request may be `tools/call`; discovery
 is optional.
 
-The official TypeScript and Rust MCP SDK releases reviewed for this work do
-not yet expose the final `2026-07-28` stateless wire contract. In particular,
-their older "stateless HTTP" modes still use initialization-era messages and
-do not establish support for per-request metadata or `Mcp-Method`/`Mcp-Name`.
-The integration tests therefore use a small revision-specific HTTP helper in
-`tests/mcp-client.ts`. Initialization-era clients, including clients that open
-MCP with GET or require an `Mcp-Session-Id`, are not compatible.
+The integration tests cover both contracts, including a small `2026-07-28`
+helper in `tests/mcp-client.ts`. Clients that require an `Mcp-Session-Id` or a
+standalone `GET` SSE stream are not supported.
 
 ## Network and Origin security
 

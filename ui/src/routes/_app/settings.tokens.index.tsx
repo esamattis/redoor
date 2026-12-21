@@ -682,7 +682,7 @@ function agentSetupPrompt(token: string, origin: string): string {
 
 Server name: redoor
 URL: ${origin}/mcp
-Transport: Streamable HTTP (stateless, POST only, MCP protocol version 2026-07-28)
+Transport: Streamable HTTP (stateless, POST only, MCP protocol versions 2025-11-25 and 2026-07-28)
 Authentication: send the header "Authorization: Bearer ${token}" with every request
 
 Add the server to your own MCP client configuration, then verify the connection by listing its tools. Treat the token as a password: store it as a secret or environment variable where your client supports that, and never commit it to version control or print it in logs.`;
@@ -731,6 +731,7 @@ function SecretDialog(props: {
                         Authorization: Bearer &lt;token&gt;
                     </code>{" "}
                     and protocol version{" "}
+                    <code className="text-slate-200">2025-11-25</code> or{" "}
                     <code className="text-slate-200">2026-07-28</code>.
                 </p>
                 <p className="text-sm text-slate-400">

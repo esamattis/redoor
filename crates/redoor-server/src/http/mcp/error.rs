@@ -88,16 +88,27 @@ impl McpError {
         Self::new(StatusCode::BAD_REQUEST, -32020, message, id)
     }
 
-    /// Unsupported versions identify the only revision this intentionally narrow server speaks.
-    pub(super) fn unsupported_version(requested: &str, supported: &str, id: Option<Value>) -> Self {
+    /// Unsupported versions identify the revisions accepted on this wire path.
+    pub(super) fn unsupported_version(
+        requested: &str,
+        supported: &[&str],
+        id: Option<Value>,
+    ) -> Self {
         let mut error = Self::new(
             StatusCode::BAD_REQUEST,
             -32022,
             "Unsupported protocol version",
             id,
         );
-        error.data = Some(serde_json::json!({ "supported": [supported], "requested": requested }));
+        error.data = Some(serde_json::json!({ "supported": supported, "requested": requested }));
         error
+    }
+
+    /// Overrides the HTTP status so Streamable HTTP (`2025-*`) dispatch errors return JSON-RPC
+    /// over HTTP 200 rather than being treated as transport failures by MCP SDK clients.
+    pub(super) fn with_status(mut self, status: StatusCode) -> Self {
+        self.status = status;
+        self
     }
 
     /// Keeps response construction uniform across validation layers.

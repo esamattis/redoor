@@ -30,6 +30,7 @@ import { MCP_PROTOCOL_VERSION, createMcpTestClient } from './mcp-client';
 import type { JsonObject } from './mcp-client';
 
 import { registerMcpCommandOutputTests } from "./mcp-command-output";
+import { registerMcpStreamable2025Tests } from "./mcp-streamable-2025";
 import { registerMcpTransferRegressionTests } from "./mcp-transfer-regressions";
 
 const processManager = new ProcessManager();
@@ -1110,9 +1111,21 @@ describe("stateless authenticated MCP", () => {
                 headers: { "Mcp-Session-Id": "legacy-session" },
             });
 
-            // This revision has neither a standalone event stream nor DELETE session endpoint.
+            // Neither protocol offers a standalone event stream or DELETE session endpoint.
             expect(response.status).toBe(405);
             expect(response.headers.get("mcp-session-id")).toBeNull();
         }
+    });
+
+    registerMcpStreamable2025Tests({
+        createReadOnlyToken: async () =>
+            (
+                await createToken({
+                    name: "streamable-2025-client",
+                    permissions: ["files:read"],
+                    devices: [testDeviceName],
+                })
+            ).token,
+        rawMcp,
     });
 });

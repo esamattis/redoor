@@ -1,4 +1,5 @@
-//! Authenticated, stateless MCP 2026-07-28 HTTP endpoint.
+//! Authenticated, stateless MCP HTTP endpoint supporting `2025-11-25` (Streamable HTTP)
+//! and `2026-07-28`.
 
 mod command_output;
 mod discovery;
@@ -37,7 +38,7 @@ use super::{
 };
 use redoor_core::log;
 use redoor_protocol::wire::log::Level;
-use schema::{JsonRpcRequest, JsonRpcResponse};
+use schema::{JsonRpcRequest, JsonRpcResponse, StreamableMessage, WireProtocol};
 
 /// Inline JSON request cap; MCP carries no big file transfers, which belong to the remote CLI.
 const REQUEST_LIMIT: usize = 256 * 1024;
@@ -214,7 +215,7 @@ async fn validate_origin(State(state): State<McpState>, request: Request, next: 
     next.run(request).await
 }
 
-/// Parses one bounded request, validates mirrored metadata, dispatches, and audits the outcome.
+/// Parses one bounded request, selects the wire protocol, dispatches, and audits the outcome.
 async fn handler(
     State(state): State<ServerState>,
     Extension(principal): Extension<Principal>,
@@ -237,6 +238,26 @@ async fn handler(
             );
         }
     };
+    let protocol = transport::detect_protocol(&headers, &value);
+    match protocol {
+        WireProtocol::Stateless2026 => {
+            handle_stateless_2026(&state, &principal, token_id, &headers, value, started).await
+        }
+        WireProtocol::Streamable2025 => {
+            handle_streamable_2025(&state, &principal, token_id, &headers, value, started).await
+        }
+    }
+}
+
+/// Handles one strict `2026-07-28` request with required `params._meta` and mirrored headers.
+async fn handle_stateless_2026(
+    state: &ServerState,
+    principal: &Principal,
+    token_id: uuid::Uuid,
+    headers: &HeaderMap,
+    value: serde_json::Value,
+    started: Instant,
+) -> Response {
     let (request, version) = match JsonRpcRequest::validate(value) {
         Ok(request) => request,
         Err(error) => return audit_error(token_id, None, None, started, error),
@@ -246,7 +267,7 @@ async fn handler(
         .get("name")
         .and_then(serde_json::Value::as_str)
         .map(str::to_string);
-    if let Err(error) = transport::validate_headers(&headers, &request, &version) {
+    if let Err(error) = transport::validate_headers(headers, &request, &version) {
         return audit_error(
             token_id,
             Some(&request.method),
@@ -255,7 +276,7 @@ async fn handler(
             error,
         );
     }
-    match dispatch::request(&state, &principal, &request).await {
+    match dispatch::request(state, principal, &request, WireProtocol::Stateless2026).await {
         Ok(result) => {
             audit(
                 token_id,
@@ -276,6 +297,63 @@ async fn handler(
             tool.as_deref(),
             started,
             error,
+        ),
+    }
+}
+
+/// Handles one stateless Streamable HTTP (`2025-*`) JSON-RPC request or notification.
+async fn handle_streamable_2025(
+    state: &ServerState,
+    principal: &Principal,
+    token_id: uuid::Uuid,
+    headers: &HeaderMap,
+    value: serde_json::Value,
+    started: Instant,
+) -> Response {
+    let message = match StreamableMessage::validate(value) {
+        Ok(message) => message,
+        Err(error) => return audit_error(token_id, None, None, started, error),
+    };
+    let (method, id) = match &message {
+        StreamableMessage::Notification { method } => (method.as_str(), None),
+        StreamableMessage::Request(request) => (request.method.as_str(), Some(request.id.clone())),
+    };
+    if let Err(error) = transport::validate_streamable_headers(headers, id) {
+        return audit_error(token_id, Some(method), None, started, error);
+    }
+    let request = match message {
+        StreamableMessage::Notification { method } => {
+            audit(token_id, &method, None, started, "accepted");
+            return StatusCode::ACCEPTED.into_response();
+        }
+        StreamableMessage::Request(request) => request,
+    };
+    let tool = request
+        .params
+        .get("name")
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_string);
+    match dispatch::request(state, principal, &request, WireProtocol::Streamable2025).await {
+        Ok(result) => {
+            audit(
+                token_id,
+                &request.method,
+                tool.as_deref(),
+                started,
+                "success",
+            );
+            (
+                StatusCode::OK,
+                Json(JsonRpcResponse::complete(request.id, result)),
+            )
+                .into_response()
+        }
+        Err(error) => audit_error(
+            token_id,
+            Some(&request.method),
+            tool.as_deref(),
+            started,
+            error.with_status(StatusCode::OK),
         ),
     }
 }

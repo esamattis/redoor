@@ -6,8 +6,58 @@ use serde_json::Value;
 
 use super::{
     error::McpError,
-    schema::{JsonRpcRequest, PROTOCOL_VERSION},
+    schema::{COMPATIBLE_STREAMABLE_VERSIONS, JsonRpcRequest, PROTOCOL_VERSION, WireProtocol},
 };
+
+/// Selects the wire contract from explicit `2026-07-28` markers so both protocols share `/mcp`.
+pub(super) fn detect_protocol(headers: &HeaderMap, body: &Value) -> WireProtocol {
+    if headers
+        .get("mcp-protocol-version")
+        .and_then(|value| value.to_str().ok())
+        == Some(PROTOCOL_VERSION)
+    {
+        return WireProtocol::Stateless2026;
+    }
+    if headers.contains_key("mcp-method") || headers.contains_key("mcp-name") {
+        return WireProtocol::Stateless2026;
+    }
+    if body.get("method").and_then(Value::as_str) == Some("server/discover") {
+        return WireProtocol::Stateless2026;
+    }
+    if body
+        .get("params")
+        .and_then(|params| params.get("_meta"))
+        .and_then(|meta| meta.get("io.modelcontextprotocol/protocolVersion"))
+        .is_some()
+    {
+        return WireProtocol::Stateless2026;
+    }
+    WireProtocol::Streamable2025
+}
+
+/// Validates the optional `MCP-Protocol-Version` header on Streamable HTTP (`2025-*`) requests.
+pub(super) fn validate_streamable_headers(
+    headers: &HeaderMap,
+    id: Option<Value>,
+) -> Result<(), McpError> {
+    let Some(raw) = headers.get("mcp-protocol-version") else {
+        return Ok(());
+    };
+    let Ok(version) = raw.to_str() else {
+        return Err(McpError::invalid_request(
+            "MCP-Protocol-Version header is malformed",
+            id,
+        ));
+    };
+    if !COMPATIBLE_STREAMABLE_VERSIONS.contains(&version) {
+        return Err(McpError::unsupported_version(
+            version,
+            COMPATIBLE_STREAMABLE_VERSIONS,
+            id,
+        ));
+    }
+    Ok(())
+}
 
 /// Validates all mirrored headers before dispatch so intermediaries and the body share one truth.
 pub(super) fn validate_headers(
@@ -26,7 +76,7 @@ pub(super) fn validate_headers(
     if body_version != PROTOCOL_VERSION {
         return Err(McpError::unsupported_version(
             body_version,
-            PROTOCOL_VERSION,
+            &[PROTOCOL_VERSION],
             Some(request.id.clone()),
         ));
     }

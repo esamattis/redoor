@@ -28,7 +28,7 @@ use super::{
     command_output::{self, LineAssembler},
     error::McpError,
     operations::{OperationRecord, OperationRegistry, Pipe, SpoolState},
-    schema::server_metadata,
+    schema::{WireProtocol, server_metadata},
 };
 use crate::http::{
     access::Principal,
@@ -231,6 +231,7 @@ pub(super) fn list_result(
     principal: &Principal,
     params: &Value,
     id: &Value,
+    protocol: WireProtocol,
 ) -> Result<Value, McpError> {
     let object = object(params, "params", id)?;
     if object.get("cursor").is_some_and(|cursor| !cursor.is_null()) {
@@ -242,9 +243,16 @@ pub(super) fn list_result(
         "outputSchema": {"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object"},
         "annotations": {"readOnlyHint":tool.read_only,"destructiveHint":tool.destructive,"idempotentHint":tool.read_only,"openWorldHint":tool.name == "run_command"}
     })).collect::<Vec<_>>();
-    Ok(
-        json!({"resultType":"complete","tools":tools,"ttlMs":300000,"cacheScope":"private","_meta":server_metadata()}),
-    )
+    Ok(match protocol {
+        WireProtocol::Stateless2026 => json!({
+            "resultType": "complete",
+            "tools": tools,
+            "ttlMs": 300000,
+            "cacheScope": "private",
+            "_meta": server_metadata()
+        }),
+        WireProtocol::Streamable2025 => json!({ "tools": tools }),
+    })
 }
 
 /// Dispatches one authorized tool without loopback HTTP or retained client session state.
@@ -253,6 +261,7 @@ pub(super) async fn call_result(
     principal: &Principal,
     params: &Value,
     id: &Value,
+    protocol: WireProtocol,
 ) -> Result<Value, McpError> {
     let request = object(params, "params", id)?;
     let name = string(request, "name", id)?;
@@ -287,7 +296,7 @@ pub(super) async fn call_result(
         "stop_managed_agent" => managed_agent(state, principal, args, id, false).await?,
         _ => unreachable!(),
     };
-    Ok(complete(name, result))
+    Ok(complete(name, result, protocol))
 }
 
 /// Builds the required property subset while keeping optional arguments forward-compatible.
@@ -360,7 +369,7 @@ fn input_properties(name: &str) -> Value {
 /// Many MCP clients show the model only the text block, so it must hold the real result: the
 /// serialized structured content, or for command output a plain-text rendering the model can
 /// read without unescaping.
-fn complete(name: &str, value: Value) -> Value {
+fn complete(name: &str, value: Value, protocol: WireProtocol) -> Value {
     let text = match name {
         "hello" => value
             .get("greeting")
@@ -373,7 +382,20 @@ fn complete(name: &str, value: Value) -> Value {
         }
         _ => value.to_string(),
     };
-    json!({"resultType":"complete","content":[{"type":"text","text":text}],"structuredContent":value,"isError":false,"_meta":server_metadata()})
+    match protocol {
+        WireProtocol::Stateless2026 => json!({
+            "resultType": "complete",
+            "content": [{"type": "text", "text": text}],
+            "structuredContent": value,
+            "isError": false,
+            "_meta": server_metadata()
+        }),
+        WireProtocol::Streamable2025 => json!({
+            "content": [{"type": "text", "text": text}],
+            "structuredContent": value,
+            "isError": false
+        }),
+    }
 }
 /// Keeps the protocol smoke test harmless and independently bounded.
 fn hello(args: &Map<String, Value>, id: &Value) -> Result<Value, McpError> {
