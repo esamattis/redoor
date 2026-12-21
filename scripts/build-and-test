@@ -87,8 +87,9 @@ silent_unless_error pn format
 silent_unless_error pn build
 silent_unless_error cargo nextest run --locked
 
-# Install fresh debug binary and restart local dev service so it picks it up
-if [ "$(uname -s)" = "Linux" ] && systemctl --user cat redoor-dev &>/dev/null; then
+# Install fresh debug binary and restart local dev service so it picks it up.
+# The nightly maintenance run opts out: it must not replace the build the developer left running.
+if [ -z "${REDOOR_TEST_SKIP_DEV_SERVICE:-}" ] && [ "$(uname -s)" = "Linux" ] && systemctl --user cat redoor-dev &>/dev/null; then
     # If the execution goes here and it fails. Do not skip this. Repair the service.
     echo "Restarting the redoor-dev.service"
     silent_unless_error ./scripts/install-and-restart-redoor-dev
