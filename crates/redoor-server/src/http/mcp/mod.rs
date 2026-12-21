@@ -1,10 +1,12 @@
 //! Authenticated, stateless MCP HTTP endpoint supporting `2025-11-25` (Streamable HTTP)
 //! and `2026-07-28`.
 
+mod args;
 mod command_output;
 mod discovery;
 mod dispatch;
 mod error;
+mod generated_schema;
 mod operations;
 mod output_schema;
 mod schema;

@@ -39,6 +39,10 @@ serde_json = "1.0.151"
 uuid = { version = "1.24.0", features = ["serde", "v4"] }
 jiff = { version = "0.2.35", features = ["serde"] }
 ts-rs = "12.0.1"
+# Generates the published MCP tool schemas from the types that parse and build the messages.
+schemars = "1.2.3"
+# Names the offending argument in MCP errors; serde's own message leaves it out.
+serde_path_to_error = "0.1.20"
 sysinfo = "0.39.6"
 tower-http = { version = "0.6.11", features = ["cors", "limit"] }
 nix = { version = "0.31.3", features = ["fs", "user", "signal", "process", "event", "hostname", "term", "time"] }

@@ -195,6 +195,15 @@ Background commands (`mode: "background"`) return only the operation id;
 
 Every other tool's text block is the JSON of its `structuredContent`.
 
+### Input schemas
+
+`tools/list` publishes an `inputSchema` for every tool with all accepted arguments,
+their defaults, limits and possible values. A wrong type or value is rejected with
+`-32602` and a message naming the argument, for example
+`limit: invalid type: string "10", expected u64`. Numbers above a published limit are
+lowered to it, `null` for an optional argument counts as leaving it out, and unknown
+arguments are ignored (except by `hello`).
+
 ### Output schemas
 
 `tools/list` publishes an `outputSchema` (JSON Schema 2020-12) for every tool. It

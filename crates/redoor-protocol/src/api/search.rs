@@ -1,5 +1,6 @@
 //! Filename and content search bodies shared by REST and the agent protocol.
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 use ts_rs::TS;
@@ -11,7 +12,7 @@ pub const MAX_GREP_CONTEXT_LINES: u64 = 20;
 pub const FILE_SEARCH_RESULT_LIMIT: usize = 100;
 
 /// Controls how letter case affects path and content search matching.
-#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, TS, JsonSchema)]
 #[ts(export)]
 #[ts(rename_all = "snake_case")]
 #[serde(rename_all = "snake_case")]

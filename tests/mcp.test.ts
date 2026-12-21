@@ -29,6 +29,7 @@ import {
 import { MCP_PROTOCOL_VERSION, createMcpTestClient } from './mcp-client';
 import type { JsonObject } from './mcp-client';
 
+import { registerMcpArgumentTests } from "./mcp-arguments";
 import { registerMcpCommandOutputTests } from "./mcp-command-output";
 import { registerMcpStreamable2025Tests } from "./mcp-streamable-2025";
 import { registerMcpTransferRegressionTests } from "./mcp-transfer-regressions";
@@ -356,6 +357,13 @@ after
             state: "timed_out",
             termination: { type: "timed_out" },
         });
+    });
+
+    registerMcpArgumentTests({
+        endpoint,
+        createToken: () => createOperatorToken("argument operator"),
+        device: testDeviceName,
+        cwd: agentRoot,
     });
 
     it("enforces device grants and performs file, search, command, and transfer workflows", async () => {

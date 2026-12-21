@@ -1,6 +1,7 @@
 //! Copy, move, upload, and transfer-progress bodies.
 
 use crate::ids::{AgentId, TransferId, UnixTimestampSeconds};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -194,7 +195,7 @@ pub struct CancelTransferResponse {
 }
 
 /// Explicit restart preserves the user's ability to reject an existing partial.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
 #[ts(export)]
 #[serde(rename_all = "snake_case")]
 #[ts(rename_all = "snake_case")]

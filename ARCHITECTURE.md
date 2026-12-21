@@ -294,6 +294,10 @@ router limits concurrent uploads per connection.
   them instead (reassembling lines split across frames, with the buffer capped at the
   longest line an agent sends) and spools each pipe's raw bytes separately, so models
   read plain text.
+- **MCP tool arguments** are one Rust struct per argument shape, which both parses a call and
+  generates the published input schema, so an option cannot be accepted without being
+  advertised. Generated schemas are inlined and trimmed, because clients load the whole
+  catalog and not all of them resolve references.
 - **MCP command output** is kept per pipe as a head plus a rolling tail: the spool file
   holds the first bytes, then a ring of the newest bytes, so truncation drops the middle
   and keeps the end, where errors are, in constant memory and bounded disk. Per-operation

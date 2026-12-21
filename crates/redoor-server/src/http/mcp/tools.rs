@@ -7,11 +7,11 @@ use redoor_protocol::wire::request::{self, LsResponse};
 use redoor_protocol::{
     api::{
         files::CreationOwnershipOptions,
-        search::{CaseSensitivity, FindRequest, GrepRequest},
+        search::{FindRequest, GrepRequest, MAX_GREP_CONTEXT_LINES},
         tokens::Permission::{
             self, AgentsManage, CommandsExecute, FilesDelete, FilesRead, FilesWrite,
         },
-        transfers::{CopyEndpoint, CopyExistingMode, ResumeMode},
+        transfers::CopyEndpoint,
     },
     ids::{AgentId, RequestId, TransferId},
     wire::{
@@ -25,8 +25,16 @@ use tokio::sync::Mutex;
 use uuid::Uuid;
 
 use super::{
+    args::{
+        ContentEncoding, DeleteMode, DeletePathArgs, DeviceArgs, HelloArgs, INLINE_FILE_LIMIT,
+        INLINE_OUTPUT_LIMIT, MAX_NAME_LENGTH, MIN_PAGE_LIMIT, NoArgs, NonemptyString,
+        OperationArgs, OutputSelection, PathArgs, ReadCommandOutputArgs, ReadFileArgs,
+        RunCommandArgs, RunMode, SearchContentsArgs, SearchPathsArgs, TransferArgs, WriteFileArgs,
+        parse, search_seconds,
+    },
     command_output::{self, LineAssembler},
     error::McpError,
+    generated_schema,
     operations::{OperationRecord, OperationRegistry, Pipe, SpoolState},
     output_schema,
     schema::{WireProtocol, server_metadata},
@@ -44,17 +52,6 @@ use crate::http::{
     state::ServerState,
 };
 
-/// Bounds the `hello` tool's echoed name so the greeting stays small.
-const MAX_NAME_LENGTH: usize = 64;
-/// Keeps inline MCP reads and writes small; large local transfers belong to the remote CLI.
-const INLINE_FILE_LIMIT: usize = 64 * 1024;
-/// Bounds the command output one response carries, so a model's context is not flooded.
-const INLINE_OUTPUT_LIMIT: u64 = 64 * 1024;
-/// Smallest output page per pipe, so a page always has room for a whole UTF-8 character.
-const MIN_PAGE_LIMIT: u64 = 4;
-/// Default retention per command; it fits one inline response, so foreground output is
-/// complete in the first result unless the caller asks to retain more.
-const DEFAULT_OUTPUT_LIMIT: u64 = 64 * 1024;
 /// Truncates directory listings so one large directory cannot blow up an MCP response.
 const MAX_DIRECTORY_ENTRIES: usize = 2_000;
 
@@ -64,10 +61,11 @@ struct ToolDefinition {
     description: &'static str,
     read_only: bool,
     destructive: bool,
-    required: &'static [&'static str],
     /// What a token must hold (on some device) to use the tool at all; `tools/list` hides the
     /// rest. Each call still checks the permissions on the devices it actually touches.
     permissions: &'static [Permission],
+    /// Schema of the arguments, generated from the struct that `call_result` parses them into.
+    input: fn() -> Value,
     /// Schema of the tool's `structuredContent`; mandatory, so no tool ships without one.
     output: fn() -> Value,
 }
@@ -79,8 +77,8 @@ const TOOLS: &[ToolDefinition] = &[
         description: "Return a bounded greeting without accessing devices.",
         read_only: true,
         destructive: false,
-        required: &[],
         permissions: &[],
+        input: generated_schema::input::<HelloArgs>,
         output: output_schema::hello,
     },
     ToolDefinition {
@@ -88,8 +86,8 @@ const TOOLS: &[ToolDefinition] = &[
         description: "List devices visible to this token.",
         read_only: true,
         destructive: false,
-        required: &[],
         permissions: &[],
+        input: generated_schema::input::<NoArgs>,
         output: output_schema::list_devices,
     },
     ToolDefinition {
@@ -97,8 +95,8 @@ const TOOLS: &[ToolDefinition] = &[
         description: "Get one visible device.",
         read_only: true,
         destructive: false,
-        required: &["device_id"],
         permissions: &[],
+        input: generated_schema::input::<DeviceArgs>,
         output: output_schema::get_device,
     },
     ToolDefinition {
@@ -106,8 +104,8 @@ const TOOLS: &[ToolDefinition] = &[
         description: "Run an argv-based non-PTY command. In the default foreground mode the result carries the exit status and the output as text (`stdout`, `stderr`); long output keeps its head and tail with an omitted-bytes marker between them. With `mode: \"background\"` it returns an operation id to poll with get_operation and page with read_command_output.",
         read_only: false,
         destructive: true,
-        required: &["device_id", "argv", "cwd"],
         permissions: &[CommandsExecute],
+        input: generated_schema::input::<RunCommandArgs>,
         output: output_schema::run_command,
     },
     ToolDefinition {
@@ -115,8 +113,8 @@ const TOOLS: &[ToolDefinition] = &[
         description: "Read the state of an operation this token started.",
         read_only: true,
         destructive: false,
-        required: &["operation_id"],
         permissions: &[],
+        input: generated_schema::input::<OperationArgs>,
         output: output_schema::get_operation,
     },
     ToolDefinition {
@@ -124,8 +122,8 @@ const TOOLS: &[ToolDefinition] = &[
         description: "Page a command's retained output as text. Each pipe pages separately: pass `stdout_offset`/`stderr_offset` from the previous result's `next_offsets`, and `stream` to read only `stdout` or `stderr`. Pages never split a UTF-8 character; `binary` is true when invalid UTF-8 was replaced.",
         read_only: true,
         destructive: false,
-        required: &["operation_id"],
         permissions: &[CommandsExecute],
+        input: generated_schema::input::<ReadCommandOutputArgs>,
         output: output_schema::read_command_output,
     },
     ToolDefinition {
@@ -133,8 +131,8 @@ const TOOLS: &[ToolDefinition] = &[
         description: "Request cancellation of owned work.",
         read_only: false,
         destructive: true,
-        required: &["operation_id"],
         permissions: &[],
+        input: generated_schema::input::<OperationArgs>,
         output: output_schema::cancel_operation,
     },
     ToolDefinition {
@@ -142,8 +140,8 @@ const TOOLS: &[ToolDefinition] = &[
         description: "List a bounded remote directory.",
         read_only: true,
         destructive: false,
-        required: &["device_id", "path"],
         permissions: &[FilesRead],
+        input: generated_schema::input::<PathArgs>,
         output: output_schema::list_directory,
     },
     ToolDefinition {
@@ -151,8 +149,8 @@ const TOOLS: &[ToolDefinition] = &[
         description: "Read remote path metadata.",
         read_only: true,
         destructive: false,
-        required: &["device_id", "path"],
         permissions: &[FilesRead],
+        input: generated_schema::input::<PathArgs>,
         output: output_schema::stat_path,
     },
     ToolDefinition {
@@ -160,8 +158,8 @@ const TOOLS: &[ToolDefinition] = &[
         description: "Read a bounded remote file range.",
         read_only: true,
         destructive: false,
-        required: &["device_id", "path"],
         permissions: &[FilesRead],
+        input: generated_schema::input::<ReadFileArgs>,
         output: output_schema::read_file,
     },
     ToolDefinition {
@@ -169,8 +167,8 @@ const TOOLS: &[ToolDefinition] = &[
         description: "Write bounded content using explicit conflict policy.",
         read_only: false,
         destructive: true,
-        required: &["device_id", "path", "content", "on_existing"],
         permissions: &[FilesWrite],
+        input: generated_schema::input::<WriteFileArgs>,
         output: output_schema::write_file,
     },
     ToolDefinition {
@@ -178,8 +176,8 @@ const TOOLS: &[ToolDefinition] = &[
         description: "Copy a file or directory through the streaming pipeline.",
         read_only: false,
         destructive: false,
-        required: &["source", "destination", "on_existing"],
         permissions: &[FilesRead, FilesWrite],
+        input: generated_schema::input::<TransferArgs>,
         output: output_schema::transfer,
     },
     ToolDefinition {
@@ -187,8 +185,8 @@ const TOOLS: &[ToolDefinition] = &[
         description: "Atomically rename or copy then delete a path.",
         read_only: false,
         destructive: true,
-        required: &["source", "destination", "on_existing"],
         permissions: &[FilesRead, FilesWrite, FilesDelete],
+        input: generated_schema::input::<TransferArgs>,
         output: output_schema::transfer,
     },
     ToolDefinition {
@@ -196,8 +194,8 @@ const TOOLS: &[ToolDefinition] = &[
         description: "Trash or permanently delete an explicit path.",
         read_only: false,
         destructive: true,
-        required: &["device_id", "path", "mode", "recursive"],
         permissions: &[FilesDelete],
+        input: generated_schema::input::<DeletePathArgs>,
         output: output_schema::delete_path,
     },
     ToolDefinition {
@@ -205,8 +203,8 @@ const TOOLS: &[ToolDefinition] = &[
         description: "Create a remote directory.",
         read_only: false,
         destructive: false,
-        required: &["device_id", "path"],
         permissions: &[FilesWrite],
+        input: generated_schema::input::<PathArgs>,
         output: output_schema::create_directory,
     },
     ToolDefinition {
@@ -214,8 +212,8 @@ const TOOLS: &[ToolDefinition] = &[
         description: "Search names below one absolute root.",
         read_only: true,
         destructive: false,
-        required: &["device_id", "root", "query"],
         permissions: &[FilesRead],
+        input: generated_schema::input::<SearchPathsArgs>,
         output: output_schema::search_paths,
     },
     ToolDefinition {
@@ -223,8 +221,8 @@ const TOOLS: &[ToolDefinition] = &[
         description: "Search bounded text matches below one root.",
         read_only: true,
         destructive: false,
-        required: &["device_id", "root", "query"],
         permissions: &[FilesRead],
+        input: generated_schema::input::<SearchContentsArgs>,
         output: output_schema::search_contents,
     },
     ToolDefinition {
@@ -232,8 +230,8 @@ const TOOLS: &[ToolDefinition] = &[
         description: "Set a managed device's desired state to running.",
         read_only: false,
         destructive: false,
-        required: &["device_id"],
         permissions: &[AgentsManage],
+        input: generated_schema::input::<DeviceArgs>,
         output: output_schema::start_managed_agent,
     },
     ToolDefinition {
@@ -241,8 +239,8 @@ const TOOLS: &[ToolDefinition] = &[
         description: "Stop a managed device and wait for cleanup.",
         read_only: false,
         destructive: true,
-        required: &["device_id"],
         permissions: &[AgentsManage],
+        input: generated_schema::input::<DeviceArgs>,
         output: output_schema::stop_managed_agent,
     },
 ];
@@ -259,8 +257,7 @@ pub(super) fn list_result(
     if object.get("cursor").is_some_and(|cursor| !cursor.is_null()) {
         return Err(invalid("The tool catalog has one page", id));
     }
-    let output_schema = |tool: &ToolDefinition| {
-        let mut schema = (tool.output)();
+    let with_dialect = |mut schema: Value| {
         merge(
             &mut schema,
             json!({"$schema":"https://json-schema.org/draft/2020-12/schema"}),
@@ -269,8 +266,8 @@ pub(super) fn list_result(
     };
     let tools = TOOLS.iter().filter(|tool| tool.permissions.iter().all(|permission| principal.holds(*permission))).map(|tool| json!({
         "name": tool.name, "description": tool.description,
-        "inputSchema": {"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":input_properties(tool.name),"required":tool.required,"additionalProperties":true},
-        "outputSchema": output_schema(tool),
+        "inputSchema": with_dialect((tool.input)()),
+        "outputSchema": with_dialect((tool.output)()),
         "annotations": {"readOnlyHint":tool.read_only,"destructiveHint":tool.destructive,"idempotentHint":tool.read_only,"openWorldHint":tool.name == "run_command"}
     })).collect::<Vec<_>>();
     Ok(match protocol {
@@ -305,95 +302,39 @@ pub(super) async fn call_result(
         id,
     )?;
     let result = match name {
-        "hello" => hello(args, id)?,
-        "list_devices" => list_devices(state, principal, id).await?,
-        "get_device" => get_device(state, principal, args, id).await?,
-        "run_command" => run_command(state, principal, args, id).await?,
-        "get_operation" => get_operation(state, principal, args, id).await?,
-        "read_command_output" => read_command_output(state, principal, args, id).await?,
-        "cancel_operation" => cancel_operation(state, principal, args, id).await?,
-        "list_directory" => list_directory(state, principal, args, id).await?,
-        "stat_path" => stat_path(state, principal, args, id).await?,
-        "read_file" => read_file(state, principal, args, id).await?,
-        "write_file" => write_file(state, principal, args, id).await?,
+        "hello" => hello(parse(args, id)?, id)?,
+        "list_devices" => {
+            let NoArgs {} = parse(args, id)?;
+            list_devices(state, principal, id).await?
+        }
+        "get_device" => get_device(state, principal, parse(args, id)?, id).await?,
+        "run_command" => run_command(state, principal, parse(args, id)?, id).await?,
+        "get_operation" => get_operation(state, principal, parse(args, id)?, id).await?,
+        "read_command_output" => {
+            read_command_output(state, principal, parse(args, id)?, id).await?
+        }
+        "cancel_operation" => cancel_operation(state, principal, parse(args, id)?, id).await?,
+        "list_directory" => list_directory(state, principal, parse(args, id)?, id).await?,
+        "stat_path" => stat_path(state, principal, parse(args, id)?, id).await?,
+        "read_file" => read_file(state, principal, parse(args, id)?, id).await?,
+        "write_file" => write_file(state, principal, parse(args, id)?, id).await?,
         "copy_path" => transfer(state, principal, args, id, false).await?,
         "move_path" => transfer(state, principal, args, id, true).await?,
-        "delete_path" => delete_path(state, principal, args, id).await?,
-        "create_directory" => create_directory(state, principal, args, id).await?,
-        "search_paths" => search_paths(state, principal, args, id).await?,
-        "search_contents" => search_contents(state, principal, args, id).await?,
-        "start_managed_agent" => managed_agent(state, principal, args, id, true).await?,
-        "stop_managed_agent" => managed_agent(state, principal, args, id, false).await?,
+        "delete_path" => delete_path(state, principal, parse(args, id)?, id).await?,
+        "create_directory" => create_directory(state, principal, parse(args, id)?, id).await?,
+        "search_paths" => search_paths(state, principal, parse(args, id)?, id).await?,
+        "search_contents" => search_contents(state, principal, parse(args, id)?, id).await?,
+        "start_managed_agent" => {
+            managed_agent(state, principal, parse(args, id)?, id, true).await?
+        }
+        "stop_managed_agent" => {
+            managed_agent(state, principal, parse(args, id)?, id, false).await?
+        }
         _ => unreachable!(),
     };
     Ok(complete(name, result, protocol))
 }
 
-/// Builds the required property subset while keeping optional arguments forward-compatible.
-fn input_properties(name: &str) -> Value {
-    let mut result = Map::new();
-    for key in TOOLS
-        .iter()
-        .find(|tool| tool.name == name)
-        .into_iter()
-        .flat_map(|tool| tool.required)
-    {
-        result.insert(
-            (*key).to_string(),
-            match *key {
-                "argv" => json!({"type":"array","items":{"type":"string"},"minItems":1}),
-                "source" | "destination" => {
-                    json!({"type":"object","required":["device_id","path"]})
-                }
-                "recursive" => json!({"type":"boolean"}),
-                // Clients may pass a name for convenience; the id keeps working after renames.
-                "device_id" => json!({
-                    "type":"string",
-                    "description":"Device id (stable across renames) or current device name"
-                }),
-                _ => json!({"type":"string"}),
-            },
-        );
-    }
-    if matches!(name, "copy_path" | "move_path") {
-        result.insert(
-            "resume".into(),
-            json!({"type":"string", "enum":["auto", "restart"], "default":"auto"}),
-        );
-    }
-    // Optional arguments a model needs to know about to page and size command output.
-    if name == "run_command" {
-        result.insert(
-            "mode".into(),
-            json!({"type":"string","enum":["foreground","background"],"default":"foreground"}),
-        );
-        result.insert(
-            "output_limit".into(),
-            json!({"type":"integer","minimum":0,"default":DEFAULT_OUTPUT_LIMIT,"description":"Bytes of output to retain, split evenly between stdout and stderr and each into head and tail"}),
-        );
-        result.insert(
-            "deadline_ms".into(),
-            json!({"type":"integer","minimum":1,"default":30000}),
-        );
-    }
-    if name == "read_command_output" {
-        result.insert(
-            "stream".into(),
-            json!({"type":"string","enum":["stdout","stderr","both"],"default":"both"}),
-        );
-        for offset in ["stdout_offset", "stderr_offset"] {
-            result.insert(
-                offset.into(),
-                json!({"type":"integer","minimum":0,"default":0}),
-            );
-        }
-        result.insert(
-            "limit".into(),
-            json!({"type":"integer","minimum":MIN_PAGE_LIMIT,"maximum":INLINE_OUTPUT_LIMIT,"default":INLINE_OUTPUT_LIMIT,"description":"Bytes per call, shared by the requested pipes"}),
-        );
-    }
-    Value::Object(result)
-}
 /// Wraps structured tool output with a text block carrying the same result.
 ///
 /// Many MCP clients show the model only the text block, so it must hold the real result: the
@@ -428,18 +369,13 @@ fn complete(name: &str, value: Value, protocol: WireProtocol) -> Value {
     }
 }
 /// Keeps the protocol smoke test harmless and independently bounded.
-fn hello(args: &Map<String, Value>, id: &Value) -> Result<Value, McpError> {
-    if args.keys().any(|key| key != "name") {
-        return Err(invalid("hello accepts only the optional name argument", id));
-    }
-    let greeting = match args.get("name") {
+fn hello(args: HelloArgs, id: &Value) -> Result<Value, McpError> {
+    let greeting = match args.name {
         None => "Hello from Redoor!".to_string(),
-        Some(Value::String(name))
-            if !name.is_empty() && name.chars().count() <= MAX_NAME_LENGTH =>
-        {
+        Some(name) if !name.is_empty() && name.chars().count() <= MAX_NAME_LENGTH => {
             format!("Hello, {name}, from Redoor!")
         }
-        _ => return Err(invalid("hello name must contain 1 to 64 characters", id)),
+        Some(_) => return Err(invalid("hello name must contain 1 to 64 characters", id)),
     };
     Ok(json!({"greeting":greeting}))
 }
@@ -463,11 +399,10 @@ async fn list_devices(
 async fn get_device(
     state: &ServerState,
     principal: &Principal,
-    args: &Map<String, Value>,
+    args: DeviceArgs,
     id: &Value,
 ) -> Result<Value, McpError> {
-    let device = string(args, "device_id", id)?;
-    let agent_id = authorize_device(state, principal, &[], device, id).await?;
+    let agent_id = authorize_device(state, principal, &[], &args.device_id, id).await?;
     let agent = crate::http::agents::list_agent_snapshots(state, principal.owner())
         .await
         .map_err(|error| op(error.to_string(), id))?
@@ -485,58 +420,19 @@ fn device_json(agent: redoor_protocol::api::agents::AgentInfoResponse) -> Value 
 async fn run_command(
     state: &ServerState,
     principal: &Principal,
-    args: &Map<String, Value>,
+    args: RunCommandArgs,
     id: &Value,
 ) -> Result<Value, McpError> {
-    let device = string(args, "device_id", id)?.to_string();
-    let agent_id = authorize_device(state, principal, &[CommandsExecute], &device, id).await?;
-    let argv = args
-        .get("argv")
-        .and_then(Value::as_array)
-        .ok_or_else(|| invalid("argv must be an array", id))?
-        .iter()
-        .map(|item| {
-            item.as_str()
-                .map(str::to_string)
-                .ok_or_else(|| invalid("argv values must be strings", id))
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    let cwd = absolute(string(args, "cwd", id)?, id)?.to_string();
-    let env = args
-        .get("environment")
-        .and_then(Value::as_object)
-        .map(|values| {
-            values
-                .iter()
-                .map(|(key, value)| {
-                    value
-                        .as_str()
-                        .map(|value| (key.clone(), value.to_string()))
-                        .ok_or_else(|| invalid("environment values must be strings", id))
-                })
-                .collect()
-        })
-        .transpose()?
-        .unwrap_or_default();
-    let timeout_ms = args
-        .get("deadline_ms")
-        .and_then(Value::as_u64)
-        .unwrap_or(30_000);
+    let agent_id =
+        authorize_device(state, principal, &[CommandsExecute], &args.device_id, id).await?;
     let output_limit = args
-        .get("output_limit")
-        .and_then(Value::as_u64)
-        .unwrap_or(DEFAULT_OUTPUT_LIMIT)
+        .output_limit
         .min(state.mcp.operations.per_job_quota() as u64) as usize;
-    let background = args
-        .get("mode")
-        .and_then(Value::as_str)
-        .unwrap_or("foreground")
-        == "background";
     let request = ExecRequest {
-        argv,
-        cwd: Some(cwd),
-        env,
-        timeout_ms: Some(timeout_ms),
+        argv: args.argv,
+        cwd: Some(args.cwd.0),
+        env: args.environment,
+        timeout_ms: Some(args.deadline_ms),
     };
     request.validate().map_err(|error| invalid(error, id))?;
     let record = state
@@ -587,7 +483,7 @@ async fn run_command(
         terminal,
         output_limit,
     );
-    if background {
+    if args.mode == RunMode::Background {
         redoor_core::logging::spawn_in_user_scope(task);
         Ok(json!({"operation_id":operation_id,"state":"running"}))
     } else {
@@ -724,11 +620,9 @@ async fn finish_execution(
 async fn owned_operation(
     state: &ServerState,
     principal: &Principal,
-    args: &Map<String, Value>,
+    operation_id: Uuid,
     id: &Value,
 ) -> Result<Arc<Mutex<OperationRecord>>, McpError> {
-    let operation_id = Uuid::parse_str(string(args, "operation_id", id)?)
-        .map_err(|_| invalid("operation_id must be a UUID", id))?;
     let record = state
         .mcp
         .operations
@@ -748,10 +642,10 @@ async fn owned_operation(
 async fn get_operation(
     state: &ServerState,
     principal: &Principal,
-    args: &Map<String, Value>,
+    args: OperationArgs,
     id: &Value,
 ) -> Result<Value, McpError> {
-    let record = owned_operation(state, principal, args, id).await?;
+    let record = owned_operation(state, principal, args.operation_id, id).await?;
     {
         let current = record.lock().await;
         recheck_operation_access(principal, &current, id)?;
@@ -928,33 +822,22 @@ async fn output_fields(
 async fn read_command_output(
     state: &ServerState,
     principal: &Principal,
-    args: &Map<String, Value>,
+    args: ReadCommandOutputArgs,
     id: &Value,
 ) -> Result<Value, McpError> {
-    let record = owned_operation(state, principal, args, id).await?;
+    let record = owned_operation(state, principal, args.operation_id, id).await?;
     {
         let current = record.lock().await;
         recheck_operation_access(principal, &current, id)?;
     }
-    let offset = |pipe: Pipe| {
-        args.get(&format!("{}_offset", pipe.name()))
-            .and_then(Value::as_u64)
-            .unwrap_or(0)
+    let stdout = (Pipe::Stdout, args.stdout_offset);
+    let stderr = (Pipe::Stderr, args.stderr_offset);
+    let pipes = match args.stream {
+        OutputSelection::Both => vec![stdout, stderr],
+        OutputSelection::Stdout => vec![stdout],
+        OutputSelection::Stderr => vec![stderr],
     };
-    let pipes = match args.get("stream").and_then(Value::as_str).unwrap_or("both") {
-        "both" => vec![
-            (Pipe::Stdout, offset(Pipe::Stdout)),
-            (Pipe::Stderr, offset(Pipe::Stderr)),
-        ],
-        "stdout" => vec![(Pipe::Stdout, offset(Pipe::Stdout))],
-        "stderr" => vec![(Pipe::Stderr, offset(Pipe::Stderr))],
-        _ => return Err(invalid("stream must be stdout, stderr, or both", id)),
-    };
-    let limit = args
-        .get("limit")
-        .and_then(Value::as_u64)
-        .unwrap_or(INLINE_OUTPUT_LIMIT)
-        .clamp(MIN_PAGE_LIMIT, INLINE_OUTPUT_LIMIT);
+    let limit = args.limit.clamp(MIN_PAGE_LIMIT, INLINE_OUTPUT_LIMIT);
     let output = output_fields(&state.mcp.operations, &record, &pipes, limit, false)
         .await
         .map_err(|error| op(format!("Failed reading retained output: {error:#}"), id))?;
@@ -969,10 +852,10 @@ async fn read_command_output(
 async fn cancel_operation(
     state: &ServerState,
     principal: &Principal,
-    args: &Map<String, Value>,
+    args: OperationArgs,
     id: &Value,
 ) -> Result<Value, McpError> {
-    let record = owned_operation(state, principal, args, id).await?;
+    let record = owned_operation(state, principal, args.operation_id, id).await?;
     let mut current = record.lock().await;
     recheck_operation_access(principal, &current, id)?;
     if !matches!(
@@ -1027,11 +910,11 @@ async fn cancel_operation(
 async fn list_directory(
     state: &ServerState,
     principal: &Principal,
-    args: &Map<String, Value>,
+    args: PathArgs,
     id: &Value,
 ) -> Result<Value, McpError> {
-    let (device, path) = device_path(args, id)?;
-    let agent_id = authorize_device(state, principal, &[FilesRead], device, id).await?;
+    let agent_id = authorize_device(state, principal, &[FilesRead], &args.device_id, id).await?;
+    let path = args.path.0;
     let call = Ls {
         path: Some(path.to_string()),
     };
@@ -1053,19 +936,14 @@ async fn list_directory(
 async fn stat_path(
     state: &ServerState,
     principal: &Principal,
-    args: &Map<String, Value>,
+    args: PathArgs,
     id: &Value,
 ) -> Result<Value, McpError> {
-    let (device, path) = device_path(args, id)?;
-    let agent_id = authorize_device(state, principal, &[FilesRead], device, id).await?;
+    let agent_id = authorize_device(state, principal, &[FilesRead], &args.device_id, id).await?;
+    let path = args.path.0;
     let result = state
         .agents
-        .call(
-            &agent_id,
-            Metadata {
-                path: path.to_string(),
-            },
-        )
+        .call(&agent_id, Metadata { path: path.clone() })
         .await
         .map_err(|error| op(error.to_string(), id))?;
     Ok(
@@ -1076,33 +954,25 @@ async fn stat_path(
 async fn read_file(
     state: &ServerState,
     principal: &Principal,
-    args: &Map<String, Value>,
+    args: ReadFileArgs,
     id: &Value,
 ) -> Result<Value, McpError> {
-    let (device, path) = device_path(args, id)?;
-    let agent_id = authorize_device(state, principal, &[FilesRead], device, id).await?;
-    let offset = args.get("offset").and_then(Value::as_u64).unwrap_or(0);
-    let limit = args
-        .get("limit")
-        .and_then(Value::as_u64)
-        .unwrap_or(64 * 1024)
-        .min(64 * 1024) as usize;
-    let encoding = args
-        .get("encoding")
-        .and_then(Value::as_str)
-        .unwrap_or("text");
+    let agent_id = authorize_device(state, principal, &[FilesRead], &args.device_id, id).await?;
+    let path = args.path.0;
+    let offset = args.offset;
+    let limit = args.limit.min(INLINE_FILE_LIMIT) as usize;
     let mut stream = OutputStream::open(
         &state.router_ref,
         agent_id,
         Command::RawDownload(request::RawDownload {
             expected_identity: None,
-            path: path.to_string(),
+            path: path.clone(),
             range_start: Some(offset),
             // One byte past the page tells whether more content follows.
             range_end: Some(offset.saturating_add(limit as u64).saturating_add(1)),
         }),
         OutputStreamTracking::Download {
-            path: path.to_string(),
+            path: path.clone(),
             total_bytes: limit as u64 + 1,
             full_size: None,
             resume_offset: Some(offset),
@@ -1118,38 +988,32 @@ async fn read_file(
     drop(stream);
     let (bytes, more) = (page.data, page.overflowed);
     let next_offset = offset + bytes.len() as u64;
-    let content = match encoding {
-        "base64" => STANDARD.encode(&bytes),
-        "text" => String::from_utf8(bytes)
+    let content = match args.encoding {
+        ContentEncoding::Base64 => STANDARD.encode(&bytes),
+        ContentEncoding::Text => String::from_utf8(bytes)
             .map_err(|_| invalid("Requested range is not valid UTF-8; use base64", id))?,
-        _ => return Err(invalid("encoding must be text or base64", id)),
     };
     Ok(
-        json!({"path":path,"offset":offset,"next_offset":next_offset,"more":more,"encoding":encoding,"content":content}),
+        json!({"path":path,"offset":offset,"next_offset":next_offset,"more":more,"encoding":args.encoding,"content":content}),
     )
 }
 /// Sends bounded inline content through the shared streamed upload service.
 async fn write_file(
     state: &ServerState,
     principal: &Principal,
-    args: &Map<String, Value>,
+    args: WriteFileArgs,
     id: &Value,
 ) -> Result<Value, McpError> {
-    let (device, path) = device_path(args, id)?;
-    let agent_id = authorize_device(state, principal, &[FilesWrite], device, id).await?;
-    let encoding = args
-        .get("encoding")
-        .and_then(Value::as_str)
-        .unwrap_or("text");
-    let content = string(args, "content", id)?;
-    let bytes = if encoding == "base64" {
-        STANDARD
+    let agent_id = authorize_device(state, principal, &[FilesWrite], &args.device_id, id).await?;
+    let path = args.path.0;
+    let content = args.content.0;
+    let bytes = match args.encoding {
+        ContentEncoding::Base64 => STANDARD
             .decode(content)
-            .map_err(|_| invalid("content is not valid base64", id))?
-    } else {
-        content.as_bytes().to_vec()
+            .map_err(|_| invalid("content is not valid base64", id))?,
+        ContentEncoding::Text => content.into_bytes(),
     };
-    if bytes.len() > INLINE_FILE_LIMIT {
+    if bytes.len() as u64 > INLINE_FILE_LIMIT {
         return Err(invalid(
             "Inline writes are limited to 65536 bytes; use `redoor remote cp` for larger files",
             id,
@@ -1157,13 +1021,13 @@ async fn write_file(
     }
     let command = Command::RawUpload(request::RawUpload {
         partial: None,
-        path: path.to_string(),
-        on_existing: conflict_mode(string(args, "on_existing", id)?, id)?,
+        path: path.clone(),
+        on_existing: args.on_existing.into(),
         ownership: CreationOwnershipOptions::default(),
         executable: false,
         precondition: None,
     });
-    let written = write_inline(state, agent_id, path, command, &bytes)
+    let written = write_inline(state, agent_id, &path, command, &bytes)
         .await
         .map_err(|error| op(error.to_string(), id))?;
     Ok(json!({"path":path,"bytes_written":written}))
@@ -1193,53 +1057,40 @@ async fn write_inline(
 }
 
 /// Authorizes both endpoints before admitting copy or move work idempotently.
+///
+/// Takes the arguments as sent, because they identify a repeated call: retry keys are kept
+/// across upgrades, so the fingerprint must not depend on how the arguments are parsed.
 async fn transfer(
     state: &ServerState,
     principal: &Principal,
-    args: &Map<String, Value>,
+    raw_args: &Map<String, Value>,
     id: &Value,
     is_move: bool,
 ) -> Result<Value, McpError> {
-    let source = object(
-        args.get("source")
-            .ok_or_else(|| invalid("source is required", id))?,
-        "source",
-        id,
-    )?;
-    let destination = object(
-        args.get("destination")
-            .ok_or_else(|| invalid("destination is required", id))?,
-        "destination",
-        id,
-    )?;
-    let source_device = string(source, "device_id", id)?;
-    let source_path = absolute(string(source, "path", id)?, id)?;
-    let destination_device = string(destination, "device_id", id)?;
-    let destination_path = absolute(string(destination, "path", id)?, id)?;
+    // Parsed before the admission is recorded, because a rejected call must leave neither an
+    // operation that never ends nor a retry key that keeps returning it.
+    let args: TransferArgs = parse(raw_args, id)?;
     let (source_permissions, destination_permissions) = transfer_permissions(is_move);
-    let source_id =
-        authorize_device(state, principal, source_permissions, source_device, id).await?;
+    let source_id = authorize_device(
+        state,
+        principal,
+        source_permissions,
+        &args.source.device_id,
+        id,
+    )
+    .await?;
     let destination_id = authorize_device(
         state,
         principal,
         destination_permissions,
-        destination_device,
+        &args.destination.device_id,
         id,
     )
     .await?;
     let owner = owner(principal, id)?;
-    let mode = conflict_mode(string(args, "on_existing", id)?, id)?;
-    // Validated before the admission is recorded, because a rejected call must leave neither an
-    // operation that never ends nor a retry key that keeps returning it.
-    let resume = match args.get("resume") {
-        None => ResumeMode::Auto,
-        Some(Value::String(mode)) if mode == "auto" => ResumeMode::Auto,
-        Some(Value::String(mode)) if mode == "restart" => ResumeMode::Restart,
-        _ => return Err(invalid("resume must be auto or restart", id)),
-    };
     let kind = if is_move { "move" } else { "copy" };
-    let fingerprint = json!({"kind": kind, "arguments": args}).to_string();
-    let key = args.get("idempotency_key").and_then(Value::as_str);
+    let fingerprint = json!({"kind": kind, "arguments": raw_args}).to_string();
+    let key = args.idempotency_key.as_deref();
     let _admission = if let Some(key) = key {
         Some(state.mcp.operations.lock_admission(owner, key).await)
     } else {
@@ -1301,14 +1152,14 @@ async fn transfer(
         },
         source: CopyEndpoint {
             agent: source_id.id,
-            path: source_path.to_string(),
+            path: args.source.path.0,
         },
         dest: CopyEndpoint {
             agent: destination_id.id,
-            path: destination_path.to_string(),
+            path: args.destination.path.0,
         },
-        on_existing: mode,
-        resume,
+        on_existing: args.on_existing.into(),
+        resume: args.resume,
         observe_terminal: true,
     };
     let (remote_id, terminal) = match state.transfers.start_copy(spec).await {
@@ -1355,24 +1206,15 @@ async fn transfer(
 async fn delete_path(
     state: &ServerState,
     principal: &Principal,
-    args: &Map<String, Value>,
+    args: DeletePathArgs,
     id: &Value,
 ) -> Result<Value, McpError> {
-    let (device, path) = device_path(args, id)?;
-    let agent_id = authorize_device(state, principal, &[FilesDelete], device, id).await?;
-    let recursive = args
-        .get("recursive")
-        .and_then(Value::as_bool)
-        .ok_or_else(|| invalid("recursive must be an explicit boolean", id))?;
-    if !recursive {
+    let agent_id = authorize_device(state, principal, &[FilesDelete], &args.device_id, id).await?;
+    let path = args.path.0;
+    if !args.recursive {
         let metadata = state
             .agents
-            .call(
-                &agent_id,
-                Metadata {
-                    path: path.to_string(),
-                },
-            )
+            .call(&agent_id, Metadata { path: path.clone() })
             .await
             .map_err(|error| op(error.to_string(), id))?;
         if metadata.is_dir {
@@ -1382,20 +1224,11 @@ async fn delete_path(
             ));
         }
     }
-    let to_trash = match string(args, "mode", id)? {
-        "permanent" => false,
-        "trash" => true,
-        _ => return Err(invalid("mode must be trash or permanent", id)),
-    };
-    let deleted = if to_trash {
-        let call = Trash {
-            path: path.to_string(),
-        };
+    let deleted = if args.mode == DeleteMode::Trash {
+        let call = Trash { path: path.clone() };
         state.agents.call(&agent_id, call).await
     } else {
-        let call = RawDelete {
-            path: path.to_string(),
-        };
+        let call = RawDelete { path: path.clone() };
         state.agents.call(&agent_id, call).await
     };
     deleted.map_err(|error| op(error.to_string(), id))?;
@@ -1405,13 +1238,13 @@ async fn delete_path(
 async fn create_directory(
     state: &ServerState,
     principal: &Principal,
-    args: &Map<String, Value>,
+    args: PathArgs,
     id: &Value,
 ) -> Result<Value, McpError> {
-    let (device, path) = device_path(args, id)?;
-    let agent_id = authorize_device(state, principal, &[FilesWrite], device, id).await?;
+    let agent_id = authorize_device(state, principal, &[FilesWrite], &args.device_id, id).await?;
+    let path = args.path.0;
     let call = CreateDirectory {
-        path: path.to_string(),
+        path: path.clone(),
         ownership: CreationOwnershipOptions::default(),
     };
     state
@@ -1425,33 +1258,20 @@ async fn create_directory(
 async fn search_paths(
     state: &ServerState,
     principal: &Principal,
-    args: &Map<String, Value>,
+    args: SearchPathsArgs,
     id: &Value,
 ) -> Result<Value, McpError> {
-    let device = string(args, "device_id", id)?;
-    let root = absolute(string(args, "root", id)?, id)?;
-    let agent_id = authorize_device(state, principal, &[FilesRead], device, id).await?;
-    let timeout = args
-        .get("timeout_seconds")
-        .and_then(Value::as_u64)
-        .unwrap_or(10)
-        .clamp(1, 60);
+    let agent_id = authorize_device(state, principal, &[FilesRead], &args.device_id, id).await?;
     let search = AgentSearch::files(
         &state.router_ref,
         agent_id,
-        root.to_string(),
+        args.root.0,
         FindRequest {
-            query: string(args, "query", id)?.to_string(),
-            timeout,
-            include_hidden: args
-                .get("include_hidden")
-                .and_then(Value::as_bool)
-                .unwrap_or(false),
-            respect_gitignore: args
-                .get("respect_gitignore")
-                .and_then(Value::as_bool)
-                .unwrap_or(true),
-            case_sensitivity: case_sensitivity(args, id)?,
+            query: args.query.0,
+            timeout: search_seconds(args.timeout_seconds),
+            include_hidden: args.include_hidden,
+            respect_gitignore: args.respect_gitignore,
+            case_sensitivity: args.case_sensitivity,
             directories_only: false,
         },
     )
@@ -1471,45 +1291,21 @@ async fn search_paths(
 async fn search_contents(
     state: &ServerState,
     principal: &Principal,
-    args: &Map<String, Value>,
+    args: SearchContentsArgs,
     id: &Value,
 ) -> Result<Value, McpError> {
-    let device = string(args, "device_id", id)?;
-    let root = absolute(string(args, "root", id)?, id)?;
-    let agent_id = authorize_device(state, principal, &[FilesRead], device, id).await?;
-    let timeout = args
-        .get("timeout_seconds")
-        .and_then(Value::as_u64)
-        .unwrap_or(10)
-        .clamp(1, 60);
+    let agent_id = authorize_device(state, principal, &[FilesRead], &args.device_id, id).await?;
     let request = GrepRequest {
-        query: string(args, "query", id)?.to_string(),
-        timeout,
-        include_hidden: args
-            .get("include_hidden")
-            .and_then(Value::as_bool)
-            .unwrap_or(false),
-        respect_gitignore: args
-            .get("respect_gitignore")
-            .and_then(Value::as_bool)
-            .unwrap_or(true),
-        fixed_string: args
-            .get("fixed_string")
-            .and_then(Value::as_bool)
-            .unwrap_or(false),
-        case_sensitivity: case_sensitivity(args, id)?,
-        before_context: args
-            .get("before_context")
-            .and_then(Value::as_u64)
-            .unwrap_or(0)
-            .min(20),
-        after_context: args
-            .get("after_context")
-            .and_then(Value::as_u64)
-            .unwrap_or(0)
-            .min(20),
+        query: args.query.0,
+        timeout: search_seconds(args.timeout_seconds),
+        include_hidden: args.include_hidden,
+        respect_gitignore: args.respect_gitignore,
+        fixed_string: args.fixed_string,
+        case_sensitivity: args.case_sensitivity,
+        before_context: args.before_context.min(MAX_GREP_CONTEXT_LINES),
+        after_context: args.after_context.min(MAX_GREP_CONTEXT_LINES),
     };
-    let result = AgentSearch::contents(&state.router_ref, agent_id, root.to_string(), request)
+    let result = AgentSearch::contents(&state.router_ref, agent_id, args.root.0, request)
         .await
         .map_err(|error| op(error.to_string(), id))?
         .collect()
@@ -1521,12 +1317,11 @@ async fn search_contents(
 async fn managed_agent(
     state: &ServerState,
     principal: &Principal,
-    args: &Map<String, Value>,
+    args: DeviceArgs,
     id: &Value,
     start: bool,
 ) -> Result<Value, McpError> {
-    let device = string(args, "device_id", id)?;
-    let agent_id = authorize_device(state, principal, &[AgentsManage], device, id).await?;
+    let agent_id = authorize_device(state, principal, &[AgentsManage], &args.device_id, id).await?;
     let _snapshot = crate::http::agents::managed_agent_snapshot(state, &agent_id)
         .await
         .map_err(|error| op(error.to_string(), id))?;
@@ -1603,13 +1398,13 @@ async fn authorize_device(
     state: &ServerState,
     principal: &Principal,
     permissions: &[Permission],
-    device: &str,
+    device: &NonemptyString,
     id: &Value,
 ) -> Result<AgentKey, McpError> {
     let owner = principal.owner();
     let agent_id = state
         .agents
-        .resolve(owner, device)
+        .resolve(owner, &device.0)
         .await
         .map_err(|error| op(error.to_string(), id))?;
     principal
@@ -1625,49 +1420,6 @@ fn owner(principal: &Principal, id: &Value) -> Result<Uuid, McpError> {
         .ok_or_else(|| McpError::forbidden("MCP requires an access token", Some(id.clone())))
 }
 
-/// Parses the shared search case vocabulary without silent fallback for invalid values.
-fn case_sensitivity(args: &Map<String, Value>, id: &Value) -> Result<CaseSensitivity, McpError> {
-    match args
-        .get("case_sensitivity")
-        .and_then(Value::as_str)
-        .unwrap_or("smart")
-    {
-        "sensitive" => Ok(CaseSensitivity::Sensitive),
-        "insensitive" => Ok(CaseSensitivity::Insensitive),
-        "smart" => Ok(CaseSensitivity::Smart),
-        _ => Err(invalid(
-            "case_sensitivity must be smart, sensitive, or insensitive",
-            id,
-        )),
-    }
-}
-/// Converts explicit MCP conflict policy into the existing transfer policy.
-fn conflict_mode(value: &str, id: &Value) -> Result<CopyExistingMode, McpError> {
-    match value {
-        "error" | "create" => Ok(CopyExistingMode::Error),
-        "replace" | "override" => Ok(CopyExistingMode::Override),
-        "merge" => Ok(CopyExistingMode::Merge),
-        _ => Err(invalid("on_existing must be error, replace, or merge", id)),
-    }
-}
-/// Parses the repeated explicit device/absolute-path pair used by file tools.
-fn device_path<'a>(
-    args: &'a Map<String, Value>,
-    id: &Value,
-) -> Result<(&'a str, &'a str), McpError> {
-    Ok((
-        string(args, "device_id", id)?,
-        absolute(string(args, "path", id)?, id)?,
-    ))
-}
-/// Rejects cwd-dependent and NUL-containing remote path syntax.
-fn absolute<'a>(path: &'a str, id: &Value) -> Result<&'a str, McpError> {
-    if !path.starts_with('/') || path.contains('\0') {
-        Err(invalid("path must be absolute and contain no NUL", id))
-    } else {
-        Ok(path)
-    }
-}
 /// Provides uniform object validation for schema-driven dispatch.
 fn object<'a>(
     value: &'a Value,

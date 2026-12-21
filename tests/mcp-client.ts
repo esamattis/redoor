@@ -30,6 +30,7 @@ type JsonSchema = z.core.JSONSchema.JSONSchema;
 
 export type McpTool = {
     name: string;
+    inputSchema: JsonSchema;
     outputSchema: JsonSchema;
     annotations?: {
         readOnlyHint?: boolean;
@@ -73,6 +74,14 @@ function strictSchema(schema: JsonSchema): JsonSchema {
                 nested(child),
             ]),
         );
+    }
+
+    // Objects without properties are tools without arguments; a schema for the additional
+    // properties means a map with free keys, which stays as it is.
+    if (
+        schema.type === "object" &&
+        typeof schema.additionalProperties !== "object"
+    ) {
         strict.additionalProperties = false;
     }
 
@@ -87,11 +96,14 @@ function strictSchema(schema: JsonSchema): JsonSchema {
     return strict;
 }
 
+/** Strict validators for the two published schemas of one tool. */
+type ToolValidators = { input: z.ZodType; output: z.ZodType };
+
 /**
- * Validators for the published output schemas, by endpoint and tool name. They are shared by
- * all clients of a test file because listing tools spends the per-token request budget.
+ * Validators for the published schemas, by endpoint and tool name. They are shared by all
+ * clients of a test file because listing tools spends the per-token request budget.
  */
-const outputValidators = new Map<string, z.ZodType>();
+const toolValidators = new Map<string, ToolValidators>();
 
 /** Thin revision-specific client is used because the current SDK targets initialization-era MCP. */
 export class McpTestClient {
@@ -123,8 +135,8 @@ export class McpTestClient {
 
     /**
      * Calls one tool with all authorization and metadata repeated on this request. Every
-     * successful result is checked against the tool's published output schema, so all MCP
-     * tests keep the schemas in sync with the actual results.
+     * successful call is checked against the tool's published schemas, so all MCP tests keep
+     * them in sync with the accepted arguments and the actual results.
      */
     public async callTool<TStructured extends JsonObject = JsonObject>(
         name: string,
@@ -145,8 +157,19 @@ export class McpTestClient {
             },
         );
 
-        const validator = await this.outputValidator(name);
-        const parsed = validator.safeParse(response.result.structuredContent);
+        const validators = await this.validators(name);
+        // Only accepted calls get here, so an undeclared argument means the schema omits it.
+        const accepted = validators.input.safeParse(arguments_);
+
+        if (!accepted.success) {
+            throw new Error(
+                `${name} accepted arguments its inputSchema does not declare: ${accepted.error.message}`,
+            );
+        }
+
+        const parsed = validators.output.safeParse(
+            response.result.structuredContent,
+        );
 
         if (!parsed.success) {
             throw new Error(
@@ -157,21 +180,21 @@ export class McpTestClient {
         return response;
     }
 
-    /** Returns the validator of one tool, listing the catalog only when it is not known yet. */
-    private async outputValidator(name: string): Promise<z.ZodType> {
+    /** Returns the validators of one tool, listing the catalog only when it is not known yet. */
+    private async validators(name: string): Promise<ToolValidators> {
         const key = (tool: string) => `${this.endpoint} ${tool}`;
-        const known = outputValidators.get(key(name));
+        const known = toolValidators.get(key(name));
 
         if (known !== undefined) return known;
 
         for (const tool of (await this.listTools()).result.tools) {
-            outputValidators.set(
-                key(tool.name),
-                z.fromJSONSchema(strictSchema(tool.outputSchema)),
-            );
+            toolValidators.set(key(tool.name), {
+                input: z.fromJSONSchema(strictSchema(tool.inputSchema)),
+                output: z.fromJSONSchema(strictSchema(tool.outputSchema)),
+            });
         }
 
-        const listed = outputValidators.get(key(name));
+        const listed = toolValidators.get(key(name));
 
         if (listed === undefined)
             throw new Error(`${name} is missing from tools/list`);
