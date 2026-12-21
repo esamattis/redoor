@@ -11,7 +11,7 @@ use redoor_protocol::{
         tokens::Permission::{
             self, AgentsManage, CommandsExecute, FilesDelete, FilesRead, FilesWrite,
         },
-        transfers::{CopyEndpoint, CopyExistingMode},
+        transfers::{CopyEndpoint, CopyExistingMode, ResumeMode},
     },
     ids::{AgentId, RequestId, TransferId},
     wire::{
@@ -1229,6 +1229,14 @@ async fn transfer(
     .await?;
     let owner = owner(principal, id)?;
     let mode = conflict_mode(string(args, "on_existing", id)?, id)?;
+    // Validated before the admission is recorded, because a rejected call must leave neither an
+    // operation that never ends nor a retry key that keeps returning it.
+    let resume = match args.get("resume") {
+        None => ResumeMode::Auto,
+        Some(Value::String(mode)) if mode == "auto" => ResumeMode::Auto,
+        Some(Value::String(mode)) if mode == "restart" => ResumeMode::Restart,
+        _ => return Err(invalid("resume must be auto or restart", id)),
+    };
     let kind = if is_move { "move" } else { "copy" };
     let fingerprint = json!({"kind": kind, "arguments": args}).to_string();
     let key = args.get("idempotency_key").and_then(Value::as_str);
@@ -1300,16 +1308,7 @@ async fn transfer(
             path: destination_path.to_string(),
         },
         on_existing: mode,
-        resume: match args.get("resume") {
-            None => redoor_protocol::api::transfers::ResumeMode::Auto,
-            Some(Value::String(mode)) if mode == "auto" => {
-                redoor_protocol::api::transfers::ResumeMode::Auto
-            }
-            Some(Value::String(mode)) if mode == "restart" => {
-                redoor_protocol::api::transfers::ResumeMode::Restart
-            }
-            _ => return Err(invalid("resume must be auto or restart", id)),
-        },
+        resume,
         observe_terminal: true,
     };
     let (remote_id, terminal) = match state.transfers.start_copy(spec).await {

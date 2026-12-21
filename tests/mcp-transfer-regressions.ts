@@ -159,6 +159,51 @@ export function registerMcpTransferRegressionTests(
         });
     });
 
+    it("rejects an invalid resume mode without spending the idempotency key", async () => {
+        const client = createMcpTestClient({
+            endpoint: options.endpoint,
+            token: options.token(),
+        });
+
+        const sourcePath = join(options.sourceRoot, "resume-source.txt");
+        const destinationPath = join(options.sourceRoot, "resume-copy.txt");
+        writeFileSync(sourcePath, "resume mode");
+
+        /** Copies with one shared key, so only the resume mode differs between calls. */
+        const copy = (resume: string) =>
+            client.callTool<JsonObject & { operation_id: string }>(
+                "copy_path",
+                {
+                    source: {
+                        device_id: options.sourceDevice,
+                        path: sourcePath,
+                    },
+                    destination: {
+                        device_id: options.sourceDevice,
+                        path: destinationPath,
+                    },
+                    on_existing: "error",
+                    resume,
+                    idempotency_key: "invalid-resume",
+                },
+            );
+
+        await expect(copy("sometimes")).rejects.toThrow("resume");
+
+        // The rejected call recorded nothing under the key, so the corrected call is a new
+        // admission instead of "already used with different arguments".
+        const admitted = await copy("restart");
+        const operationId = admitted.result.structuredContent?.operation_id;
+
+        if (operationId === undefined)
+            throw new Error("Corrected copy operation missing");
+        expect(
+            (await client.waitForOperation(operationId)).result
+                .structuredContent?.state,
+        ).toBe("completed");
+        expect(readFileSync(destinationPath, "utf8")).toBe("resume mode");
+    });
+
     it("replaces inline files only with an explicit valid conflict policy", async () => {
         const client = createMcpTestClient({
             endpoint: options.endpoint,
