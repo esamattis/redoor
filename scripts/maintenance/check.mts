@@ -232,7 +232,11 @@ If you changed anything, run \`pn test\` (timeout of at least 1200 seconds). It 
 
 Finish with a short summary: datetime, toolchain versions upgraded, advisories fixed, flaky tests fixed or removed and why, commits pushed, and anything that could not be resolved.
 
-When you are done and any push has gone through, send the same summary to Telegram with the Kody MCP server's \`@me/telegram\` package. Read its agent notes with \`kody.packageGet\` first, and pass this thread's ID so the message links here. Keep it short, in plain text, and lead with the outcome. Send it exactly once, also when you stop early or could not fix something. If sending fails, say so in your final reply.
+Nobody watches this thread, so every stop must reach Telegram. Send messages with the Kody MCP server's \`@me/telegram\` package. Read its agent notes with \`kody.packageGet\` first, and pass this thread's ID so the message links here. Keep them short, in plain text, and lead with the outcome or the blocker.
+
+- Each time you stop or wait for the user, send a message first. That includes asking a question, waiting for a closed emsecrets secret (include the URL from its message), stopping early, or failing to fix something. Then wait or end your turn.
+- When you are done and any push has gone through, send the final summary.
+- Send each message only once. If sending fails, say so in your reply.
 
 # Failed checks
 
