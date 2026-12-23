@@ -270,7 +270,7 @@ if (failures.length > 0) {
         // The prompt goes through stdin because audit output can outgrow an argument.
         const started = await $({
             input: prompt,
-        })`t3 thread start --title ${title} --provider claudeAgent --model claude-opus-5-5 --option effort=medium . -`;
+        })`t3 thread start --title ${title} --provider claudeAgent --model claude-opus-5-6 --option effort=medium . -`;
         console.log(`Started thread ${started.stdout.trim()}`);
     }
 }
