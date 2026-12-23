@@ -987,11 +987,6 @@ test.describe.serial("File Operations", () => {
             deletableFilePath,
         );
 
-        const deleteConfirmation = deleteSelectedItemsDialog.getByRole(
-            "textbox",
-            { name: "Type DELETE to confirm" },
-        );
-
         const confirmDeleteButton = deleteSelectedItemsDialog.getByRole(
             "button",
             {
@@ -1001,10 +996,10 @@ test.describe.serial("File Operations", () => {
             },
         );
 
-        // Destructive confirmation is exact and case-sensitive.
-        await deleteConfirmation.fill("delete");
-        await expect(confirmDeleteButton).toBeDisabled();
-        await deleteConfirmation.fill("DELETE");
+        // A single item must be deletable without typing a confirmation.
+        await expect(
+            deleteSelectedItemsDialog.getByRole("textbox"),
+        ).toHaveCount(0);
         await expect(confirmDeleteButton).toBeEnabled();
 
         if (!supportsMoveToTrash) {

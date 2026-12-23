@@ -45,7 +45,11 @@ export function DeletePathsDialog(props: {
     targets: DeletePathTarget[];
     trashConfirmLabel: string;
     permanentConfirmLabel: string;
-    requiredConfirmationText?: string;
+    /**
+     * Text to type before permanently deleting several items. Trashing can be undone and a
+     * single item is easy to verify, so neither asks for it.
+     */
+    bulkPermanentConfirmationText?: string;
     children?: React.ReactNode;
     onClose: () => void;
     onDeleted: (targets: DeletePathTarget[]) => void | Promise<void>;
@@ -62,6 +66,11 @@ export function DeletePathsDialog(props: {
     const [chosePermanent, setChosePermanent] = React.useState(false);
     const deletePermanently = !canTrash || chosePermanent;
     const [confirmationText, setConfirmationText] = React.useState("");
+
+    const requiredConfirmationText =
+        deletePermanently && props.targets.length > 1
+            ? props.bulkPermanentConfirmationText
+            : undefined;
 
     const mutation = useMutation({
         mutationFn: async (targets: DeletePathTarget[]) => {
@@ -136,8 +145,8 @@ export function DeletePathsDialog(props: {
             busyLabel={`${operationLabel}...`}
             isBusy={mutation.isPending}
             confirmDisabled={
-                props.requiredConfirmationText !== undefined &&
-                confirmationText !== props.requiredConfirmationText
+                requiredConfirmationText !== undefined &&
+                confirmationText !== requiredConfirmationText
             }
             errorMessage={
                 mutation.isError
@@ -153,19 +162,6 @@ export function DeletePathsDialog(props: {
             onConfirm={() => mutation.mutate(props.targets)}
         >
             {props.children}
-            {props.requiredConfirmationText !== undefined ? (
-                <TextField
-                    label={`Type ${props.requiredConfirmationText} to confirm`}
-                    value={confirmationText}
-                    placeholder={props.requiredConfirmationText}
-                    description="This confirmation is case-sensitive."
-                    required
-                    autoComplete="off"
-                    disabled={mutation.isPending}
-                    onChange={setConfirmationText}
-                    className="mt-4"
-                />
-            ) : null}
             {canTrash ? (
                 <Checkbox
                     checked={deletePermanently}
@@ -180,6 +176,20 @@ export function DeletePathsDialog(props: {
                 >
                     Delete permanently
                 </Checkbox>
+            ) : null}
+            {/* Below the checkbox so that toggling it does not move it. */}
+            {requiredConfirmationText !== undefined ? (
+                <TextField
+                    label={`Type ${requiredConfirmationText} to confirm`}
+                    value={confirmationText}
+                    placeholder={requiredConfirmationText}
+                    description="This confirmation is case-sensitive."
+                    required
+                    autoComplete="off"
+                    disabled={mutation.isPending}
+                    onChange={setConfirmationText}
+                    className="mt-4"
+                />
             ) : null}
         </ConfirmationDialog>
     );

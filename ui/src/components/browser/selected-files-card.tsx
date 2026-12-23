@@ -811,7 +811,7 @@ export function SelectedFilesCard(props: {
                             ? "Delete selected item"
                             : `Delete ${selectedFiles.length} selected items`
                     }
-                    requiredConfirmationText="DELETE"
+                    bulkPermanentConfirmationText="DELETE"
                     onClose={() => setIsDeleteDialogOpen(false)}
                     onDeleted={async (targets) => {
                         targets.forEach((target) => {
