@@ -12,16 +12,21 @@ export function AgentStatusDot(props: {
     );
 }
 
-/** Red for a diagnostic, green only while connected, amber for every other lifecycle state. */
+/**
+ * Green while connected, red for a diagnostic, amber for every other lifecycle state.
+ *
+ * Connected wins because a live connection can carry an issue that does not affect it, such as
+ * a locked SSH key after a server restart adopted the still running daemon.
+ */
 function statusDotClass(
     agent: Pick<Agent, "status" | "connectionIssue">,
 ): string {
-    if (agent.connectionIssue) {
-        return "bg-red-500";
-    }
-
     if (agent.status === "connected") {
         return "bg-emerald-500";
+    }
+
+    if (agent.connectionIssue) {
+        return "bg-red-500";
     }
 
     return "bg-amber-400";
