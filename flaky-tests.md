@@ -1,7 +1,1 @@
 # Flaky tests
-
-All entries below failed in one `pn test` run on 2026-12-23 while another project ran its own browser tests on the same machine (load average 28 on 8 cores), so CPU contention is the likely trigger.
-
-## `ui/e2e/git-browser.spec.ts` > Git browser > loads diffs on expansion with sticky, collapsible file headers
-
-- 2026-12-23: the last of 129 diffs still showed "Loading Git diff..." after 5 s in `pn test`; passed in a rerun of the full Playwright suite.

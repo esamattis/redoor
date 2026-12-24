@@ -197,7 +197,14 @@ test.describe.serial("Git browser", () => {
         expect(stuckNameBox?.y).toBeGreaterThanOrEqual(contentTop);
         expect(stuckNameBox?.y).toBeLessThan(contentTop + 24);
 
+        const remainingDiffs = page.waitForResponse((response) =>
+            new URL(response.url()).pathname.endsWith("/git/diff"),
+        );
+
         await page.getByRole("button", { name: "Expand all" }).click();
+        // Reading 128 diffs is slow on a loaded machine, so the assertions below only have
+        // to outlast rendering them.
+        await remainingDiffs;
         // Expand all opens every file.
         await expect(
             page.getByRole("button", { name: /^Collapse diff for/ }),

@@ -166,6 +166,12 @@ describe("Git browser REST API", () => {
             type: "text",
             unified_diff: expect.stringContaining("+untracked"),
         });
+        await $({ cwd: repo })`git add --intent-to-add untracked.txt`;
+        // An intent-to-add index entry has no content yet, so the file still counts as
+        // untracked although the index names it.
+        expect(await gitContext(untracked)).toMatchObject({
+            tracking_state: "untracked",
+        });
 
         await rm(tracked);
         const deletedContext = await gitContext(tracked);

@@ -360,6 +360,9 @@ pub(super) fn classify_tracking(
     target: &[u8],
     interrupt: Arc<AtomicBool>,
 ) -> Result<GitTrackingState, GitFailure> {
+    if is_plainly_tracked(repository, target)? {
+        return Ok(GitTrackingState::Tracked);
+    }
     let mut pattern = b":(top,literal)".to_vec();
     pattern.extend_from_slice(target);
     let StatusCollection { changes, .. } = collect_status(
@@ -409,6 +412,35 @@ pub(super) fn classify_tracking(
     } else {
         Ok(GitTrackingState::Untracked)
     }
+}
+
+/// True for an index blob whose path still holds a regular file, which is always tracked.
+///
+/// A status walk compares the whole HEAD tree and index even for a single path, and a diff
+/// request classifies every file it names, so walking for each one made expanding all diffs of
+/// a large change set cost one full status per file. Conflicted, intent-to-add, missing and
+/// special entries still need the walk.
+fn is_plainly_tracked(repository: &RepositoryPath, target: &[u8]) -> Result<bool, GitFailure> {
+    let index = repository
+        .repo
+        .index_or_empty()
+        .map_err(|error| internal_failure("open Git index", error))?;
+    let Some(entry) =
+        index.entry_by_path_and_stage(target.as_bstr(), gix::index::entry::Stage::Unconflicted)
+    else {
+        return Ok(false);
+    };
+    let is_blob = entry
+        .mode
+        .to_tree_entry_mode()
+        .is_some_and(|mode| mode.is_blob());
+    let intent_to_add = entry
+        .flags
+        .contains(gix::index::entry::Flags::INTENT_TO_ADD);
+    Ok(is_blob
+        && !intent_to_add
+        && std::fs::symlink_metadata(&repository.requested)
+            .is_ok_and(|metadata| metadata.is_file()))
 }
 
 /// Walks both status comparisons with ignored files visible for direct context classification.
