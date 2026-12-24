@@ -2,7 +2,7 @@ allowBuilds:
   esbuild: true
 patchedDependencies:
   '@replit/codemirror-vim-core@0.1.0': patches/@replit__codemirror-vim-core@0.1.0.patch
-  '@wterm/dom@0.6.0': patches/@wterm__dom@0.6.0.patch
+  '@wterm/dom@0.6.1': patches/@wterm__dom@0.6.1.patch
   picomatch@4.0.7: patches/picomatch@4.0.7.patch
 overrides:
   # @tailwindcss/typography pins 6.0.10 exactly, which is vulnerable to
@@ -13,9 +13,6 @@ overrides:
   semver@>=6.0.0 <6.3.2: ^6.3.2
   semver@>=7.0.0 <7.8.6: ^7.8.6
 minimumReleaseAgeExclude:
-  - '@wterm/core@0.6.0'
-  - '@wterm/dom@0.6.0'
-  - '@wterm/ghostty@0.6.0'
   - '@cloudflare/oxlint-config@0.1.0'
   - node@26.15.1
 # The local picomatch patch blocks repeated wildcard branches. Registry audits

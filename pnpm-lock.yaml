@@ -188,7 +188,7 @@ overrides:
 
 patchedDependencies:
   '@replit/codemirror-vim-core@0.1.0': 6a8c2a0354c917476b2daaa57a46571e24aeebcee36189522fe56fe35f59f23e
-  '@wterm/dom@0.6.0': faaf5c59fc9f3aa5a904a5f8405100451f864f6511955106d1d8c14d415f5757
+  '@wterm/dom@0.6.1': faaf5c59fc9f3aa5a904a5f8405100451f864f6511955106d1d8c14d415f5757
   picomatch@4.0.7: a9dbcf37f6944d49611c39e409ebf3465101a6a41bdf8c96823ee718ca438c27
 
 importers:
@@ -313,11 +313,11 @@ importers:
         specifier: ^4.25.12
         version: 4.25.12(@codemirror/language@6.13.1)(@codemirror/state@6.7.6)(@codemirror/view@6.43.15)
       '@wterm/dom':
-        specifier: 0.6.0
-        version: 0.6.0(patch_hash=faaf5c59fc9f3aa5a904a5f8405100451f864f6511955106d1d8c14d415f5757)
+        specifier: 0.6.1
+        version: 0.6.1(patch_hash=faaf5c59fc9f3aa5a904a5f8405100451f864f6511955106d1d8c14d415f5757)
       '@wterm/ghostty':
-        specifier: 0.6.0
-        version: 0.6.0
+        specifier: 0.6.1
+        version: 0.6.1
       cn:
         specifier: ^0.5.0
         version: 0.5.0
@@ -2031,14 +2031,14 @@ packages:
   '@vitest/utils@4.1.12':
     resolution: {integrity: sha512-Q3awXrwOfEV+qc3WmO5ONyE0yO7Q1gQ9/oyHxGLZ/pl7N3NO/ZztqQwKLuwMkV+CA1JYSIeO3gkHnRDIo4AVaA==}
 
-  '@wterm/core@0.6.0':
-    resolution: {integrity: sha512-5sKuBbMAILn1PyC5AJvTfVo+80nEAoPY+YyN0SYg3KkCV/DyUqdDzFIZQYuJN1ijTWZ/XQLh7hsmZRQtb59IYw==}
+  '@wterm/core@0.6.1':
+    resolution: {integrity: sha512-eMA3w6mmkl1s37CdQ66Hw8Q86wbBtsOsnh+gfSD5nPkUZxegXL/5ewRZIjyyyE3BPnBsxCbPZfTVZSxEd7HxDw==}
 
-  '@wterm/dom@0.6.0':
-    resolution: {integrity: sha512-c638pHIx3nN0fXP8B/nERAEjBc3GsSbJmW1TN+/WaDLOU97Y/IYw35bargP6e8y8Paq0sF1AnWB9HgKIZR4QBw==}
+  '@wterm/dom@0.6.1':
+    resolution: {integrity: sha512-NjBEilwXt+UxdFmSRpbxTvtDZu7nhMiUWS03pOlB0c/TutPVzsos/eDEYpizmsgJ7pqR9DLDkduvLjPZL1lijA==}
 
-  '@wterm/ghostty@0.6.0':
-    resolution: {integrity: sha512-BmRMvea3/qYJY5C+CsjrGtd0dOYy3gyT26Bajiy/xOqyv6WILTKxPSEniLWz/mPBPoMWZpmzOS0QIQK15zHhUA==}
+  '@wterm/ghostty@0.6.1':
+    resolution: {integrity: sha512-cVettxrATTlL4yf/1d9dSoWYI1pLnCw8NjVW9jpDLEzCMFkOiOxNHvHTNr2jYVR8PkgibS0SPjRkh533cNvkKQ==}
 
   acorn-jsx@5.3.2:
     resolution: {integrity: sha512-rq9s+JNhf0IChjtDXxllJ7g41oZk5SlXtp0LHwyA5cejwn7vKmKp4pPri6YEePv2PU65sAsegbXtIinmDFDXgQ==}
@@ -5447,15 +5447,15 @@ snapshots:
       convert-source-map: 2.0.0
       tinyrainbow: 3.2.0
 
-  '@wterm/core@0.6.0': {}
+  '@wterm/core@0.6.1': {}
 
-  '@wterm/dom@0.6.0(patch_hash=faaf5c59fc9f3aa5a904a5f8405100451f864f6511955106d1d8c14d415f5757)':
+  '@wterm/dom@0.6.1(patch_hash=faaf5c59fc9f3aa5a904a5f8405100451f864f6511955106d1d8c14d415f5757)':
     dependencies:
-      '@wterm/core': 0.6.0
+      '@wterm/core': 0.6.1
 
-  '@wterm/ghostty@0.6.0':
+  '@wterm/ghostty@0.6.1':
     dependencies:
-      '@wterm/core': 0.6.0
+      '@wterm/core': 0.6.1
 
   acorn-jsx@5.3.2(acorn@8.19.0):
     dependencies:
