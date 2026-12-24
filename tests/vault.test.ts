@@ -6,8 +6,8 @@ import { ApiClient } from "#ui/api-client";
 import { ApiError } from "#ui/api-transport";
 import type { ApiErrorCode } from "#bindings/ApiErrorCode";
 import type { VaultUnlockMaterialResponse } from "#bindings/VaultUnlockMaterialResponse";
-import { buildDestroy, buildNewVault, buildRotation, currentProof, fileKeyForHeader, newPassphraseKek, newWriteKeys, openFreshSlots, openGenerations, openPassphraseSlot, proofFromRaw, rewrapKeys, wipeOpened } from '#ui/vault/vault-keys';
-import type { UnlockedVault } from '#ui/vault/vault-keys';
+import { buildDestroy, buildNewVault, buildRotation, currentProof, fileKeyForHeader, newPassphraseKek, newWriteKeys, openFreshSlots, openGenerations, openPassphraseSlot, passphraseSlot, proofFromRaw, rewrapKeys, wipeOpened } from '#ui/vault/vault-keys';
+import type { OpenedSlot, SlotKek, UnlockedVault } from '#ui/vault/vault-keys';
 import {
     deriveAuthProof,
     fromBase64Url,
@@ -16,6 +16,7 @@ import {
     passkeyKek,
     randomBytes,
     toBase64Url,
+    unwrapSlot,
 } from "#ui/vault/vault-crypto";
 import {
     ALL_PERMISSIONS,
@@ -95,6 +96,8 @@ describe("Vault", () => {
     let apiClient: ApiClient;
     let agent: Agent;
     let serverPid: number;
+    /** Keys of the passphrase slots opened so far, by their Argon2id salt. */
+    const derivedKeks = new Map<string, SlotKek>();
 
     beforeAll(async () => {
         fs.rmSync(VAULT_PATH, { force: true });
@@ -136,17 +139,54 @@ describe("Vault", () => {
         return vault;
     }
 
+    /**
+     * Opens the passphrase slot, deriving its key only once per salt. The server's minimum
+     * Argon2id cost makes each derivation take most of a CPU core for a noticeable moment, so
+     * tests that rotate and unlock repeatedly timed out on a loaded machine. The first
+     * unlock of every vault still runs the real derivation.
+     */
+    async function openPassphrase(
+        material: VaultUnlockMaterialResponse,
+    ): Promise<OpenedSlot> {
+        const slot = passphraseSlot(material);
+
+        const kek =
+            slot?.type === "passphrase"
+                ? derivedKeks.get(slot.kdf.salt)
+                : undefined;
+
+        if (slot?.type !== "passphrase" || kek === undefined) {
+            const opened = await openPassphraseSlot(material, PASSPHRASE);
+
+            if (opened.slot.type === "passphrase") {
+                derivedKeks.set(opened.slot.kdf.salt, opened.kek);
+            }
+
+            return opened;
+        }
+
+        const rawVaultKey = await unwrapSlot(kek.kek, slot.wrap, {
+            vaultId: material.vault_id,
+            slotId: slot.id,
+            keyId: material.current_key_id,
+        });
+
+        return { slot, kek, rawVaultKey };
+    }
+
     /** Unlocks the installed vault with the passphrase, keeping the raw key for rewraps. */
     async function unlock(): Promise<{
         material: VaultUnlockMaterialResponse;
         vault: UnlockedVault;
+        opened: OpenedSlot;
         raw: Uint8Array<ArrayBuffer>;
     }> {
         const material = await apiClient.getVaultUnlockMaterial();
-        const opened = await openPassphraseSlot(material, PASSPHRASE);
+        const opened = await openPassphrase(material);
 
         return {
             material,
+            opened,
             vault: await openGenerations(material, opened.rawVaultKey),
             raw: opened.rawVaultKey,
         };
@@ -154,8 +194,7 @@ describe("Vault", () => {
 
     /** Rotates the vault, keeping only the passphrase slot. */
     async function rotate(): Promise<UnlockedVault> {
-        const { material, vault, raw } = await unlock();
-        const opened = await openPassphraseSlot(material, PASSPHRASE);
+        const { material, vault, opened, raw } = await unlock();
 
         const { request } = await buildRotation({
             material,
