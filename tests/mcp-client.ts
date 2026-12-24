@@ -211,8 +211,8 @@ export class McpTestClient {
 
     /**
      * Polls until an operation reaches an explicit terminal or ambiguous state. The interval
-     * backs off because every poll spends the token's per-minute MCP request budget, which
-     * the whole suite shares; a fixed fast poll exhausted it on multi-second operations.
+     * backs off to one second because every poll spends the token's per-minute MCP request
+     * budget; polling four times a second would spend all of it within one full timeout.
      */
     public async waitForOperation(
         operationId: string,
@@ -248,7 +248,7 @@ export class McpTestClient {
             await new Promise<void>((resolve) => {
                 setTimeout(resolve, intervalMs);
             });
-            intervalMs = Math.min(intervalMs * 2, 250);
+            intervalMs = Math.min(intervalMs * 2, 1000);
         }
     }
 

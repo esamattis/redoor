@@ -13,7 +13,8 @@ import type { JsonObject } from './mcp-client';
 type McpTransferRegressionFixture = {
     endpoint: string;
     baseUrl: string;
-    token: () => string;
+    /** Creates a fresh operator token, since polling spends the per-token request budget. */
+    createToken: () => Promise<string>;
     sourceDevice: string;
     destinationDevice: string;
     sourceRoot: string;
@@ -21,7 +22,7 @@ type McpTransferRegressionFixture = {
     metadataPath: string;
 };
 
-/** Shares the live MCP fixture so regressions exercise the same server and grants as the main workflows. */
+/** Shares the live MCP fixture so regressions exercise the same server and devices as the main workflows. */
 export function registerMcpTransferRegressionTests(
     options: McpTransferRegressionFixture,
 ): void {
@@ -29,7 +30,7 @@ export function registerMcpTransferRegressionTests(
     it("shares concurrent transfer admissions and rejects reuse across copy and move", async () => {
         const client = createMcpTestClient({
             endpoint: options.endpoint,
-            token: options.token(),
+            token: await options.createToken(),
         });
 
         const sourcePath = join(
@@ -115,7 +116,7 @@ export function registerMcpTransferRegressionTests(
     it("shares a failed keyed admission without repeating remote work", async () => {
         const client = createMcpTestClient({
             endpoint: options.endpoint,
-            token: options.token(),
+            token: await options.createToken(),
         });
 
         const arguments_: JsonObject = {
@@ -162,7 +163,7 @@ export function registerMcpTransferRegressionTests(
     it("rejects an invalid resume mode without spending the idempotency key", async () => {
         const client = createMcpTestClient({
             endpoint: options.endpoint,
-            token: options.token(),
+            token: await options.createToken(),
         });
 
         const sourcePath = join(options.sourceRoot, "resume-source.txt");
@@ -207,7 +208,7 @@ export function registerMcpTransferRegressionTests(
     it("replaces inline files only with an explicit valid conflict policy", async () => {
         const client = createMcpTestClient({
             endpoint: options.endpoint,
-            token: options.token(),
+            token: await options.createToken(),
         });
 
         const path = join(options.sourceRoot, "replacement-upload.txt");
@@ -242,7 +243,7 @@ function registerMoveIdentityRegressionTest(
     it("retains a changed move source when post-copy cleanup cannot be proven safe", async () => {
         const client = createMcpTestClient({
             endpoint: options.endpoint,
-            token: options.token(),
+            token: await options.createToken(),
         });
 
         const sourcePath = join(options.sourceRoot, "cleanup-source.bin");

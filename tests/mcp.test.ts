@@ -53,10 +53,6 @@ const api = new ApiClient(baseUrl);
 
 let activeToken: string;
 
-let deviceToken: string;
-
-let secondDeviceToken: string;
-
 let serverPid: number;
 
 const testDeviceName = "mcp-test-agent";
@@ -96,7 +92,12 @@ async function createToken(options: {
     return { token: created.token, tokenId: created.metadata.id };
 }
 
-/** Creates a token with every permission on every test device and returns its secret. */
+/**
+ * Creates a token with every permission on every test device and returns its secret. Every
+ * test that calls tools creates its own, because the server allows each token only 120
+ * requests per rolling minute: with a shared token, the number of operation polls earlier
+ * tests needed, which grows on a loaded machine, decided whether later tests got a 429.
+ */
 async function createOperatorToken(name: string): Promise<string> {
     const devices = [testDeviceName, secondDeviceName, managedDeviceName];
 
@@ -217,9 +218,6 @@ mcp_allowed_origins = ["${allowedOrigin}"]
         home: secondAgentRoot,
     });
     await secondTransferred;
-
-    deviceToken = await createOperatorToken("device operator");
-    secondDeviceToken = await createOperatorToken("other device operator");
 }, 30_000);
 
 afterAll(async () => {
@@ -259,7 +257,11 @@ describe("stateless authenticated MCP", () => {
         expect(names).not.toContain("write_file");
         expect(names).not.toContain("delete_path");
 
-        const operator = createMcpTestClient({ endpoint, token: deviceToken });
+        const operator = createMcpTestClient({
+            endpoint,
+            token: await createOperatorToken("discovery operator"),
+        });
+
 
         const operatorNames = (await operator.listTools()).result.tools.map(
             (tool) => tool.name,
@@ -367,7 +369,11 @@ after
     });
 
     it("enforces device grants and performs file, search, command, and transfer workflows", async () => {
-        const client = createMcpTestClient({ endpoint, token: deviceToken });
+        const client = createMcpTestClient({
+            endpoint,
+            token: await createOperatorToken("workflow operator"),
+        });
+
         const limited = createMcpTestClient({ endpoint, token: activeToken });
         // Inventory needs no permission but only lists devices in the token's scope.
         expect(
@@ -538,7 +544,7 @@ after
 
         const other = createMcpTestClient({
             endpoint,
-            token: secondDeviceToken,
+            token: await createOperatorToken("other workflow operator"),
         });
 
         // Device permission alone cannot disclose another token's retained output.
@@ -642,7 +648,7 @@ after
     registerMcpTransferRegressionTests({
         endpoint,
         baseUrl,
-        token: () => deviceToken,
+        createToken: () => createOperatorToken("transfer operator"),
         sourceDevice: testDeviceName,
         destinationDevice: secondDeviceName,
         sourceRoot: agentRoot,
@@ -919,7 +925,8 @@ after
     });
 
     it("recovers admitted background work as interrupted after server restart", async () => {
-        const client = createMcpTestClient({ endpoint, token: deviceToken });
+        const token = await createOperatorToken("restart operator");
+        const client = createMcpTestClient({ endpoint, token });
 
         const started = await client.callTool<
             JsonObject & { operation_id: string }
@@ -944,7 +951,7 @@ after
 
         const recovered = await createMcpTestClient({
             endpoint,
-            token: deviceToken,
+            token,
         }).getOperation(operationId);
 
         // Restart never claims the unacknowledged remote side effect succeeded or repeats it.
