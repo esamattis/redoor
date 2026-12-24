@@ -142,8 +142,14 @@ last line`,
             (pathTextBounds?.x ?? 0) - (pathResultBounds?.x ?? 0),
         ).toBeLessThan(60);
 
-        const pathRequest = requests.find((request) =>
-            request.pathname.includes("/find-stream/"),
+        // The caret edits above also search when the debounce elapses between them, so the
+        // request is found by its query instead of by being the first one.
+        const pathRequest = requests.find(
+            (request) =>
+                request.pathname.includes("/find-stream/") &&
+                requestBodies
+                    .get(request)
+                    ?.includes('"query":"nested-path-target"'),
         );
 
         // Agent and path belong to the resource URL rather than the find JSON contract.
