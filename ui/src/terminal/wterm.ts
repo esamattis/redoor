@@ -109,7 +109,7 @@ function preserveOptionText(event: KeyboardEvent, terminal: WTerm): void {
             // scrolls it sits far up in scrollback and the native insertion scrolls the viewport
             // there. Focusing again repositions it at the prompt before the browser inserts the
             // text. patches/@wterm__dom@*.patch now follows the cursor on every render; keep
-            // this until that fix is upstream (vercel-labs/wterm#245).
+            // this until upstream does too.
             terminal.focus();
         }
     }

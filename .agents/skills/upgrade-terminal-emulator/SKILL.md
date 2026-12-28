@@ -21,11 +21,11 @@ Whenever either side is upgraded, upgrade the other in the same change.
 
 pnpm applies the patches listed under `patchedDependencies` in `pnpm-workspace.yaml`. They are keyed to an exact version, so after a bump `pnpm install` fails until each patch is moved or dropped. Do not delete a patch just to make install pass.
 
-- `patches/@wterm__dom@<version>.patch` makes the hidden input textarea follow the cursor on every render. Without it the absolutely positioned textarea stays where the last focus put it and holds the scroll height past a buffer that shrank (after `clear`, `ESC[3J`, entering the alternate screen, or trimmed scrollback), leaving empty space below the prompt. Upstream: https://github.com/vercel-labs/wterm/issues/245.
+- `patches/@wterm__dom@<version>.patch` makes the hidden input textarea follow the cursor on every render, without layout reads. Upstream (seen in 0.6.2) only moves it on focus, while composing, on touch, or when the buffer shrank above it, so two reasons for the patch remain: AltGr and dead-key text is inserted natively into a textarea left up in scrollback, which scrolls the viewport there, and touch devices pay a forced layout read on every render. The original reason, empty space below the prompt after the buffer shrank (https://github.com/vercel-labs/wterm/issues/245), is fixed upstream since 0.6.2 even though the issue may still be open.
 
 For each patch:
 
-1. Check whether upstream fixed it (`gh issue view 245 -R vercel-labs/wterm`, and read the new `dist` code).
+1. Check whether upstream covers every reason listed for it by reading the new `dist` code (`syncInputPosition` and `handleKeyDown` in `input.js`); the issue state alone is not enough.
 2. If fixed, remove the patch file and its `patchedDependencies` entry.
 3. If not, recreate it against the new version: `pnpm patch @wterm/dom@<new>`, reapply the change in the edit dir, `pnpm patch-commit <edit dir>`, and delete the old patch file and entry.
 

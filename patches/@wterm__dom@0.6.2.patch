@@ -1,18 +1,18 @@
 diff --git a/dist/input.js b/dist/input.js
-index 78a86ffd96eec03222777f40e9db6a0561684c3f..c52b208f5433b98e9a97ef5d80cc606f7072009b 100644
+index b2cb8262e01253f41d66a8bef2f72ed98897eb4b..84bd1e08326103eaf9eac5c1ddbad9d41ef5d854 100644
 --- a/dist/input.js
 +++ b/dist/input.js
-@@ -224,8 +224,51 @@ export class InputHandler {
+@@ -277,8 +277,51 @@ export class InputHandler {
          this.textarea.focus({ preventScroll: true });
      }
      syncInputPosition() {
--        if (this.composing || this.touchPrimary)
+-        if (this.composing || this.touchPrimary || this.placedPastEnd())
 -            this.positionTextarea();
-+        // Keep the hidden textarea aligned with the cursor without forcing a layout read
-+        // (querySelector + getBoundingClientRect) on every render: it must follow a shrinking
-+        // buffer so it never stretches scroll height (vercel-labs/wterm#245) and stay at the
-+        // prompt row so native text insertion (Option/AltGr/dead keys) does not scroll into
-+        // scrollback.
++        // Keep the hidden textarea at the cursor row on every render, without forcing a layout
++        // read (querySelector + getBoundingClientRect). Upstream only follows the cursor while
++        // composing, on touch (with layout reads), or when the buffer shrank above the textarea
++        // (vercel-labs/wterm#245). Text the browser inserts natively (AltGr, dead keys) would
++        // otherwise land in a textarea left up in scrollback and scroll the viewport there.
 +        const bridge = this.getBridge();
 +        const cellSize = this.getCellSize();
 +        const s = this.textarea.style;
@@ -54,5 +54,5 @@ index 78a86ffd96eec03222777f40e9db6a0561684c3f..c52b208f5433b98e9a97ef5d80cc606f
 +        if (s.top !== top)
 +            s.top = top;
      }
-     destroy() {
-         this.accessibility.destroy();
+     /**
+      * The textarea stays where it was placed while nothing is typed, but the
