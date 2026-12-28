@@ -15,6 +15,7 @@ export type SupportedSyntaxLanguage =
     | "kotlin"
     | "lua"
     | "markdown"
+    | "monkeyc"
     | "perl"
     | "properties"
     | "python"
@@ -55,6 +56,7 @@ const SYNTAX_LANGUAGE_NAMES = new Map<string, SupportedSyntaxLanguage>([
     ["javascript", "javascript"],
     ["jinja2", "jinja"],
     ["kotlin", "kotlin"],
+    ["monkeyc", "monkeyc"],
     ["perl", "perl"],
     ["properties", "properties"],
     ["python", "python"],
@@ -163,6 +165,8 @@ export function syntaxLanguageFromFileName(
         case "md":
         case "markdown":
             return "markdown";
+        case "mc":
+            return "monkeyc";
         case "java":
             return "java";
         case "kt":

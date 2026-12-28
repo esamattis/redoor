@@ -105,6 +105,10 @@ async function importSyntaxLanguage(
             return StreamLanguage.define(
                 (await import("@codemirror/legacy-modes/mode/clike")).kotlin,
             );
+        case "monkeyc":
+            return StreamLanguage.define(
+                (await import("#ui/utils/monkeyc-language")).monkeyc,
+            );
         case "shell":
             return StreamLanguage.define(
                 (await import("@codemirror/legacy-modes/mode/shell")).shell,

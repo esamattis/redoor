@@ -21,6 +21,7 @@ const LANGUAGES: Record<SupportedSyntaxLanguage, SupportedSyntaxLanguage> = {
     kotlin: "kotlin",
     lua: "lua",
     markdown: "markdown",
+    monkeyc: "monkeyc",
     perl: "perl",
     properties: "properties",
     python: "python",
