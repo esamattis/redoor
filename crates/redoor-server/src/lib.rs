@@ -6,7 +6,6 @@ pub mod actors;
 mod binaries;
 pub mod http;
 mod managed_session;
-pub(crate) mod migration;
 mod one_time_token_registry;
 mod protocol_mismatches;
 pub mod ssh;

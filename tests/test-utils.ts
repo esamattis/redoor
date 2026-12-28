@@ -347,7 +347,7 @@ export type SpawnServerArgs = {
     env?: NodeJS.ProcessEnv;
     /** Another binary than the built one, for tests of a server started from a new file. */
     executablePath?: string;
-    /** When true, leaves the server data directory unseeded (used by migration tests). */
+    /** When true, leaves the server data directory unseeded (used by workspace tests). */
     skipWorkspaceSeed?: boolean;
 };
 

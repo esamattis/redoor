@@ -43,25 +43,8 @@ pub(crate) async fn access_control(
         Access::SessionOnly
     });
     let is_one_time_raw = routes::is_one_time_token_raw_request(request.method(), request.uri());
-    let migration_pending = state.migration.is_pending().await;
-    // TEMPORARY MIGRATION: Bearer access tokens are not loaded until migration completes,
-    // so return 503 instead of 401 while migration is pending; also hold off public
-    // non-migration routes such as one-time downloads.
-    if migration_pending
-        && (bearer_token(request.headers()).is_some()
-            || (is_one_time_raw
-                && !routes::is_allowed_during_migration(request.method(), &matched)))
-    {
-        return ApiError::coded(
-            StatusCode::SERVICE_UNAVAILABLE,
-            redoor_protocol::api::ApiErrorCode::MigrationRequired,
-            "Server migration is required before this endpoint can be used",
-        )
-        .into_response();
-    }
     let public = access == Access::Public || is_one_time_raw;
-    // Authenticating before resolving keeps anonymous callers from probing device names or
-    // learning whether migration is pending.
+    // Authenticating before resolving keeps anonymous callers from probing device names.
     let Authenticated {
         principal,
         session,
@@ -78,16 +61,6 @@ pub(crate) async fn access_control(
             Err(error) => return error.into_response(),
         }
     };
-    // TEMPORARY MIGRATION: Block all normal authenticated API/WS traffic while legacy global
-    // state awaits confirmation into a user workspace.
-    if migration_pending && !routes::is_allowed_during_migration(request.method(), &matched) {
-        return ApiError::coded(
-            StatusCode::SERVICE_UNAVAILABLE,
-            redoor_protocol::api::ApiErrorCode::MigrationRequired,
-            "Server migration is required before this endpoint can be used",
-        )
-        .into_response();
-    }
     let (mut parts, body) = request.into_parts();
     // Every handler and the scope check below see the resolved `(owner, id)` key, never the
     // name the client used, so a renamed device or another user's device cannot slip past.

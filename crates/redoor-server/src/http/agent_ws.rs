@@ -118,7 +118,7 @@ fn protocol_mismatch(
 
 /// Route: `GET /api/v1/agent/ws`
 ///
-/// `503` while first-use migration is pending, `401` when the request does not prove any
+/// `401` when the request does not prove any
 /// user's agent token (checked first, so unauthenticated clients cannot fill mismatch lists),
 /// `426` for a missing or unknown protocol, otherwise the upgrade echoing [`PROTOCOL`] with
 /// the server's nonce and its proof of the owning user's token.
@@ -128,11 +128,6 @@ pub(crate) async fn agent_websocket_handler(
     headers: HeaderMap,
     AxumState(state): AxumState<ServerState>,
 ) -> Response {
-    // TEMPORARY MIGRATION: Hold off agent connections until legacy data is migrated into a
-    // user workspace so standalone agents and managed daemons back off and reconnect once done.
-    if state.migration.is_pending().await {
-        return StatusCode::SERVICE_UNAVAILABLE.into_response();
-    }
     let Some((owner, key, agent_nonce)) =
         authenticate_agent_upgrade(&headers, &state.accounts).await
     else {

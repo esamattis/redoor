@@ -23,8 +23,8 @@ pub use bootstrap::{
 };
 pub use edit::{
     DeviceIdScope, ServerPasswordEditError, append_local_agent, append_ssh_agent,
-    assign_missing_device_ids, edit_local_agent, edit_ssh_agent, remove_legacy_server_fields,
-    set_server_password, set_terminal_env,
+    assign_missing_device_ids, edit_local_agent, edit_ssh_agent, set_server_password,
+    set_terminal_env,
 };
 pub use import::import_agent_config_from_stdin;
 pub use local_agent::LocalServerEndpoint;
@@ -465,7 +465,8 @@ pub struct RedoorConfig {
     pub server: Option<ServerSection>,
     /// Present when the file configures a standalone agent process.
     pub agent: Option<AgentSection>,
-    /// Legacy server-managed local/SSH-backed agents read only during first-use migration.
+    /// Legacy server-managed agents. The server ignores them; they still parse so a leftover
+    /// entry in a read-only config cannot stop an upgraded server from starting.
     pub agents: Vec<AgentConfig>,
     /// Named SSH relays that operators start and stop independently.
     pub relays: Vec<RelayConfig>,

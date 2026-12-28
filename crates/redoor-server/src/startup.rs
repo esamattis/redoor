@@ -72,10 +72,6 @@ pub async fn run_server(args: CoordinatorArgs, runtime: RuntimeContext) -> Resul
     deny_same_user_memory_access();
     let location = ConfigLocation::find_or_bootstrap(args.config.clone(), &runtime.paths).await?;
     let file = redoor_core::config::parse_config_file(&location.path).await?;
-    // Only validate legacy `[[agents]]` names if any exist in config.toml (before migration).
-    if !file.agents.is_empty() {
-        file.validate_managed_agent_names(&location.path)?;
-    }
     let was_created = location.created.is_some();
     let config = ServerConfig::resolve(
         &args,
@@ -191,8 +187,8 @@ struct ServerConfig {
     oidc: Option<redoor_core::config::OidcConfig>,
     /// Browser origins allowed to call MCP.
     mcp_allowed_origins: Vec<String>,
-    /// Full parsed TOML file kept for legacy first-use migration detection.
-    parsed_file: RedoorConfig,
+    /// Whether `config.toml` still lists `[[agents]]`, so startup can say they are ignored.
+    has_legacy_agents: bool,
     /// Present on the first run that created the starter `config.toml`.
     bootstrapped: Option<redoor_core::config::CreatedDefaultConfig>,
     /// Orphan limit passed to managed daemons.
@@ -246,7 +242,7 @@ impl ServerConfig {
             tls: server.tls,
             oidc: server.oidc,
             mcp_allowed_origins: server.mcp_allowed_origins,
-            parsed_file: file,
+            has_legacy_agents: !file.agents.is_empty(),
             bootstrapped,
             managed_orphan_timeout: args
                 .managed_orphan_timeout
@@ -364,63 +360,49 @@ impl ServerRuntime {
             .transpose()
             .context("Failed to initialize OIDC sign-in")?;
 
-        // TEMPORARY MIGRATION: Detect legacy global state before loading per-user workspaces.
-        let pending_migration =
-            crate::migration::detect_pending_migration(&data_dir, &config.parsed_file)
-                .await
-                .context("Failed to inspect server workspace layout")?;
-        let migration_pending = pending_migration.is_some();
-        let migration = crate::migration::MigrationState::new(pending_migration);
+        crate::workspaces::ensure_layout_version(&runtime.paths).await?;
+        if config.has_legacy_agents {
+            log!(
+                Level::Warning,
+                "Ignoring [[agents]] entries in '{}': devices are stored per user and added in the UI",
+                config.config_path.display()
+            );
+        }
 
         let accounts = crate::workspaces::UserAccountStore::load_all(runtime.paths.clone())
             .await
             .context("Failed to load user accounts")?;
         let user_agents = crate::workspaces::UserAgentsStore::new(runtime.paths.clone());
 
-        if !migration_pending {
-            if !crate::workspaces::has_layout_version(&data_dir).await? {
-                crate::workspaces::write_layout_version(&runtime.paths).await?;
-            }
-            if let Some(created) = &config.bootstrapped {
-                let agent_token = match accounts.existing_agent_token(&created.username).await {
-                    Some(existing) => existing,
-                    None => {
-                        let token = redoor_core::config::generate_agent_token()?;
-                        accounts
-                            .set_account_token(&created.username, token.clone())
-                            .await
-                            .context("Failed to initialize starter user account")?;
-                        let starter_local =
-                            AgentConfig::Local(redoor_core::config::LocalAgentConfig {
-                                id: Some(redoor_protocol::ids::AgentId::generate()),
-                                name: Some("local".to_string()),
-                                home: None,
-                                terminal_env: std::collections::BTreeMap::new(),
-                            });
-                        user_agents
-                            .write_all(&created.username, &[starter_local])
-                            .await
-                            .context("Failed to initialize starter local agent")?;
-                        token
-                    }
-                };
-                print_bootstrap_secrets(&config.config_path, created, &agent_token);
-            }
-        } else {
-            log!(
-                Level::Warning,
-                "Legacy global workspace detected; server is in migration-required mode until an operator confirms migration in the UI"
-            );
+        if let Some(created) = &config.bootstrapped {
+            let agent_token = match accounts.existing_agent_token(&created.username).await {
+                Some(existing) => existing,
+                None => {
+                    let token = redoor_core::config::generate_agent_token()?;
+                    accounts
+                        .set_account_token(&created.username, token.clone())
+                        .await
+                        .context("Failed to initialize starter user account")?;
+                    let starter_local = AgentConfig::Local(redoor_core::config::LocalAgentConfig {
+                        id: Some(redoor_protocol::ids::AgentId::generate()),
+                        name: Some("local".to_string()),
+                        home: None,
+                        terminal_env: std::collections::BTreeMap::new(),
+                    });
+                    user_agents
+                        .write_all(&created.username, &[starter_local])
+                        .await
+                        .context("Failed to initialize starter local agent")?;
+                    token
+                }
+            };
+            print_bootstrap_secrets(&config.config_path, created, &agent_token);
         }
 
         let usernames = accounts.usernames().await;
-        let tokens = if migration_pending {
-            crate::http::tokens::TokenStore::new(runtime.paths.clone())
-        } else {
-            crate::http::tokens::TokenStore::load_all(runtime.paths.clone(), &usernames)
-                .await
-                .context("Failed to load access tokens")?
-        };
+        let tokens = crate::http::tokens::TokenStore::load_all(runtime.paths.clone(), &usernames)
+            .await
+            .context("Failed to load access tokens")?;
         let mcp =
             crate::http::mcp::McpState::new(tokens.clone(), config.mcp_allowed_origins, &data_dir)
                 .await
@@ -467,14 +449,10 @@ impl ServerRuntime {
             crate::http::agent_client::AgentClient::new(router.clone()),
             crate::terminals::TerminalsChangedNotifier::new(router.clone()),
         );
-        let all_user_agents = if migration_pending {
-            Vec::new()
-        } else {
-            user_agents
-                .load_all(&usernames)
-                .await
-                .context("Failed to load per-user managed devices")?
-        };
+        let all_user_agents = user_agents
+            .load_all(&usernames)
+            .await
+            .context("Failed to load per-user managed devices")?;
         let state = ServerState {
             vault,
             vault_devices,
@@ -492,7 +470,6 @@ impl ServerRuntime {
             auth,
             accounts,
             user_agents,
-            migration,
             oidc,
             tokens,
             cli_logins: Default::default(),

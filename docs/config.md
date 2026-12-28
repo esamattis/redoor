@@ -31,7 +31,7 @@ For values that exist in more than one place:
 
 **CLI flag > environment variable > `config.toml` > built-in default**
 
-Unknown keys anywhere in the file (top level, `[server]`, `[agent]`, `[[relays]]`, and legacy migration-only `[[agents]]` rows) are rejected so typos fail fast.
+Unknown keys anywhere in the file (top level, `[server]`, `[agent]`, `[[relays]]`, and ignored legacy `[[agents]]` rows) are rejected so typos fail fast.
 
 ## Top-level
 
@@ -209,15 +209,15 @@ log_format = "line"
 
 CLI values take precedence over role-specific environment variables, which take precedence over TOML. Server-managed agent daemons use the defaults (and `REDOOR_AGENT_LOG_LEVEL` / `REDOOR_AGENT_LOG_FORMAT` of their own environment). Log format does not change the structured WebSocket records shown in the browser.
 
-## Managed devices (legacy `[[agents]]`)
+## Managed devices
 
-Managed devices (SSH-backed or local) are added and edited in the UI (**Add device**, **Edit device**, **Remove device**) and stored per user in `<data_dir>/users/<user>/agents.json`. Agents start when you start a device from the UI or management API. The server never starts a device on its own: after a server restart, a local device whose agent is still running reconnects by itself, and an SSH device stays stopped until you start it. Legacy `[[agents]]` entries in `config.toml` are only read during the one-time upgrade migration to per-user workspaces.
+Managed devices (SSH-backed or local) are added and edited in the UI (**Add device**, **Edit device**, **Remove device**) and stored per user in `<data_dir>/users/<user>/agents.json`. Agents start when you start a device from the UI or management API. The server never starts a device on its own: after a server restart, a local device whose agent is still running reconnects by itself, and an SSH device stays stopped until you start it. `[[agents]]` entries left in `config.toml` by releases older than v2.19.0 are ignored and can be removed. To keep the devices and data of such a server, first start v2.21.0 and confirm the migration in its UI.
 
 ### Device ids and names
 
 Every device has a stable **id** (`dev_` followed by 20 lowercase letters and digits) and an editable **name**. Access token scopes and everything else the server stores refer to the id, so renaming a device never changes what a token can reach. Requests (REST, MCP, `redoor remote`) accept either the name or the id; use the id in scripts that must stay on one device across renames.
 
-- The server assigns a fresh `id` when a device is added through the UI or API, and assigns ids to legacy `[[agents]]` entries during the one-time upgrade migration. Do not duplicate ids across entries.
+- The server assigns a fresh `id` when a device is added through the UI or API. Do not duplicate ids across entries.
 - Names must be unique within a user's workspace, must not be empty, must not contain `:` or `/`, and must not look like an id.
 - A standalone `redoor agent` stores its id in `agent-id` in its data directory (`~/.local/share/redoor/agent-id` by default). Delete that file on a cloned machine to give it its own identity.
 
@@ -240,18 +240,6 @@ Default when `local` is omitted or `false`. The server SSHes to the host, ensure
 
 The server always installs and updates the binary itself, and the device opens the remote user's home directory. Set `install_dir` when programs cannot run from the home directory because it is mounted `noexec`, as on TrueNAS: the server then stops before uploading and says which mount refuses to run programs. `install_dir` is used literally on the device, except that a leading `~/`, `$HOME/` or `${HOME}/` is expanded to the remote user's home directory. Other shell syntax such as variables or `$(...)` is not interpreted.
 
-Legacy `config.toml` migration format:
-
-```toml
-[[agents]]
-target = "user@example.com"
-# username = "deploy"
-# ssh_port = 22
-# name = "prod-server"
-# install_dir = "/mnt/tank/apps"
-# password = "plaintext-ssh-password"
-```
-
 ### Local agent
 
 Runs on the same machine as the server. The server reuses its own binary (`std::env::current_exe`), so nothing is installed. Like an SSH-backed agent it runs as a daemon (see [Managed agent daemons](#managed-agent-daemons)).
@@ -266,26 +254,9 @@ Runs on the same machine as the server. The server reuses its own binary (`std::
 
 SSH-only keys (`target`, `username`, `ssh_port`, `install_dir`, `callback_url`, `password`) are rejected on local entries, and `home` is rejected on SSH entries.
 
-Legacy `config.toml` migration format:
-
-```toml
-[[agents]]
-local = true
-name = "local"
-home = "/home/me/projects"
-```
-
 ### Terminal environment
 
 `terminal_env` sets extra environment variables in every terminal opened on the device, on top of what the agent itself was started with. Edit it on the device's **Edit device** page under **Terminal environment**. Saving there does not stop the agent: open terminals keep their environment and the next terminal gets the new variables.
-
-Legacy `config.toml` migration format:
-
-```toml
-[[agents]]
-target = "user@example.com"
-terminal_env = { EDITOR = "vim", KUBECONFIG = "/srv/cluster/kubeconfig" }
-```
 
 - Names must start with a letter or `_` and contain only letters, digits and `_`. Values are used literally; `$VAR` is not expanded.
 - At most 256 variables, each value at most 4096 bytes and without NUL bytes.
@@ -309,8 +280,6 @@ A managed agent (local or SSH-backed) runs as a daemon on its device, in its own
 - Every server start with a different binary replaces the daemons, which ends their terminal sessions.
 - With `KillUserProcesses=yes` in the device's `logind.conf`, logging out of the device ends the daemon.
 - A server installed as a systemd service before managed daemons existed must reinstall its unit (`redoor server systemd install`), which adds `KillMode=process`; otherwise restarting the service ends the local daemons. The server logs a warning while the old unit is in place.
-
-`[[agents]]` entries no longer accept `log`; remove it from older configs.
 
 ## `[[relays]]`
 

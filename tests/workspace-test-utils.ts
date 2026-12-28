@@ -36,7 +36,7 @@ export function serverDataDir(home: string, appName: string): string {
 
 /**
  * Seeds a layout-version 2 user workspace (`layout-version`, `account.json`, and optional
- * `agents.json`) under `home` so test servers start without entering the legacy migration gate.
+ * `agents.json`) under `home` so test servers start with known accounts and devices.
  */
 export function seedUserWorkspace(options: {
     home: string;

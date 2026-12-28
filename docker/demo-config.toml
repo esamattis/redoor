@@ -1,13 +1,6 @@
 # Demo-only defaults for running the container with no additional files.
-agent_token = "redoor-demo-agent-token"
 
 [server]
 bind = "0.0.0.0"
 username = "redoor"
 password = "redoor"
-
-# The container cannot write ids back into this file, so the entry carries its own.
-[[agents]]
-id = "dev_demolocalagent222222"
-local = true
-name = "local"

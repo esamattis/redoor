@@ -22,7 +22,7 @@ use crate::http::user_state::{
     prepare_data_directory, prepare_user_directory, user_directory, write_private_file_atomically,
 };
 
-/// File at `<data_dir>/layout-version` marking a data directory initialized in or migrated to
+/// File at `<data_dir>/layout-version` marking a data directory that uses
 /// the per-user workspace layout.
 pub(crate) const LAYOUT_VERSION_FILE: &str = "layout-version";
 /// Current on-disk data directory layout version (2 = per-user workspaces).
@@ -86,19 +86,27 @@ impl fmt::Display for AgentKey {
     }
 }
 
-/// Checks whether `<data_dir>/layout-version` is already present.
-pub(crate) async fn has_layout_version(data_dir: &Path) -> Result<bool> {
-    Ok(tokio::fs::try_exists(data_dir.join(LAYOUT_VERSION_FILE)).await?)
-}
-
-/// Writes `<data_dir>/layout-version` atomically so subsequent starts skip legacy detection.
-pub(crate) async fn write_layout_version(paths: &AppPaths) -> Result<()> {
+/// Marks a new data directory with the current layout version.
+///
+/// Refuses a directory still holding the global files used before v2.19.0. This release cannot
+/// migrate them, and marking the directory would stop an older release from doing it too.
+pub(crate) async fn ensure_layout_version(paths: &AppPaths) -> Result<()> {
     let data_dir = prepare_data_directory(paths).await?;
-    let content = format!("{CURRENT_LAYOUT_VERSION}\n");
+    if tokio::fs::try_exists(data_dir.join(LAYOUT_VERSION_FILE)).await? {
+        return Ok(());
+    }
+    for legacy in ["vault.json", "ssh", "tokens/access-tokens.json"] {
+        let path = data_dir.join(legacy);
+        anyhow::ensure!(
+            !tokio::fs::try_exists(&path).await?,
+            "'{}' is from a Redoor release older than v2.19.0; start v2.21.0 once and confirm the migration in its UI before upgrading further",
+            path.display()
+        );
+    }
     write_private_file_atomically(
         &data_dir.join(".layout-version.tmp"),
         &data_dir.join(LAYOUT_VERSION_FILE),
-        content.as_bytes(),
+        format!("{CURRENT_LAYOUT_VERSION}\n").as_bytes(),
     )
     .await
     .with_context(|| format!("Failed to write {LAYOUT_VERSION_FILE}"))
@@ -254,8 +262,8 @@ impl UserAccountStore {
         Ok(token)
     }
 
-    /// Persists an account with a specific `agent_token` (used by first-run bootstrap and
-    /// first-use migration) and loads it into memory.
+    /// Persists an account with a specific `agent_token` (used by first-run bootstrap)
+    /// and loads it into memory.
     pub(crate) async fn set_account_token(
         &self,
         username: &str,
@@ -366,7 +374,7 @@ impl UserAgentsStore {
         Ok(all)
     }
 
-    /// Replaces `username`'s entire `agents.json` (used by bootstrap and migration).
+    /// Replaces `username`'s entire `agents.json` (used by bootstrap).
     pub(crate) async fn write_all(&self, username: &str, agents: &[AgentConfig]) -> Result<()> {
         let _guard = self.lock.lock().await;
         let directory = prepare_user_directory(&self.paths, username).await?;
@@ -516,6 +524,35 @@ async fn write_agents_file(directory: &Path, agents: &[AgentConfig]) -> Result<(
 mod tests {
     use super::*;
     use redoor_core::test_support::TempDir;
+
+    /// A new directory gets the marker, while one with pre-v2.19.0 global files is refused
+    /// unmarked, so an older release can still migrate it.
+    #[tokio::test]
+    async fn layout_version_refuses_unmigrated_global_files() {
+        let fresh = TempDir::create();
+        let paths = AppPaths::for_home("redoor-test", fresh.path());
+        ensure_layout_version(&paths).await.unwrap();
+        let data_dir = paths.data_dir().unwrap();
+        // The marker is what later starts check first.
+        assert!(data_dir.join(LAYOUT_VERSION_FILE).exists());
+        // A marked directory starts even when a stray global file remains.
+        tokio::fs::write(data_dir.join("vault.json"), "{}")
+            .await
+            .unwrap();
+        ensure_layout_version(&paths).await.unwrap();
+
+        let legacy = TempDir::create();
+        let paths = AppPaths::for_home("redoor-test", legacy.path());
+        let data_dir = prepare_data_directory(&paths).await.unwrap();
+        tokio::fs::write(data_dir.join("vault.json"), "{}")
+            .await
+            .unwrap();
+        let error = ensure_layout_version(&paths).await.unwrap_err();
+        // The operator learns which release can still migrate the data.
+        assert!(error.to_string().contains("v2.21.0"), "{error}");
+        // Writing the marker would make that release skip the migration.
+        assert!(!data_dir.join(LAYOUT_VERSION_FILE).exists());
+    }
 
     /// Verifies `account.json` round-trips for both plain usernames and hashed OIDC names,
     /// and that HMAC upgrade proofs route to the right owner.

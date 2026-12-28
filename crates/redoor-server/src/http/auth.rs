@@ -1709,11 +1709,8 @@ pub(crate) async fn login_handler(
                 .into_response();
         }
     };
-    // Lazily create the user's workspace account.json (and agent_token) on first login
-    // unless first-use migration is still waiting to claim legacy data.
-    if !state.migration.is_pending().await
-        && let Err(error) = state.accounts.ensure_agent_token(&session.user.name).await
-    {
+    // Lazily create the user's workspace account.json (and agent_token) on first login.
+    if let Err(error) = state.accounts.ensure_agent_token(&session.user.name).await {
         log_error!(
             error,
             "Failed to initialize per-user account on password login"

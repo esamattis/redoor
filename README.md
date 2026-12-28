@@ -78,7 +78,9 @@ docker run --rm --init --publish 127.0.0.1:7666:7666 ghcr.io/esamattis/redoor:la
 
 Open `http://127.0.0.1:7666` and log in with username `redoor` and password `redoor`.
 
-These credentials and the agent token built into the image are only for a local demo. See [Docker Compose deployment](docs/docker.md) for persistent storage and private credentials.
+Add the container itself or other machines with **Add device**.
+
+These credentials are only for a local demo. See [Docker Compose deployment](docs/docker.md) for persistent storage and private credentials.
 
 
 ## Configuration

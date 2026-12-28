@@ -47,8 +47,6 @@ pub(crate) struct ServerState {
     pub(crate) accounts: crate::workspaces::UserAccountStore,
     /// Per-user managed devices (`agents.json`).
     pub(crate) user_agents: crate::workspaces::UserAgentsStore,
-    /// TEMPORARY MIGRATION: Tracks whether legacy global state awaits confirmation.
-    pub(crate) migration: crate::migration::MigrationState,
     /// OpenID Connect sign-in, present only when `[server.oidc]` is configured.
     pub(crate) oidc: Option<Arc<super::oidc::OidcClient>>,
     /// The server-owned access token table used by REST and MCP authentication.

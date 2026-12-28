@@ -1,12 +1,6 @@
 import { afterAll, describe, expect, it, onTestFinished } from "vitest";
 import { randomBytes } from "node:crypto";
-import {
-    chmodSync,
-    existsSync,
-    mkdirSync,
-    readFileSync,
-    writeFileSync,
-} from "node:fs";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import WebSocket from "ws";
 
@@ -18,7 +12,6 @@ import {
     TEST_APP_NAME,
     getAvailablePort,
     seedUserWorkspace,
-    serverDataDir,
     waitForPort,
     webSocketDataToString,
 } from "./test-utils";
@@ -68,17 +61,15 @@ afterAll(async () => {
 
 /** Starts an isolated multi-user server (`alice` and `bob`) on an ephemeral port. */
 async function startTwoUserServer(options: {
-    legacy?: boolean;
+    /** Adds a pre-v2.19.0 `[[agents]]` entry to the config. */
+    leftoverAgents?: boolean;
     seedWorkspaces?: boolean;
 } = {}) {
     const port = await getAvailablePort();
     const home = tempFiles.tempDirectory({ suffix: "-server-home" });
     const appName = `${TEST_APP_NAME}-workspaces-${port}`;
     const configPath = tempFiles.create(
-        options.legacy
-            ? `agent_token = "legacy-shared-token"
-
-[server]
+        `[server]
 port = ${port}
 
 [[server.users]]
@@ -88,38 +79,19 @@ password = "alice-password"
 [[server.users]]
 name = "bob"
 password = "bob-password"
-
+${
+    options.leftoverAgents
+        ? `
 [[agents]]
 local = true
-name = "legacy_box"
-home = "${home}"
+name = "leftover_box"
 `
-            : `[server]
-port = ${port}
-
-[[server.users]]
-name = "alice"
-password = "alice-password"
-
-[[server.users]]
-name = "bob"
-password = "bob-password"
-`,
+        : ""
+}`,
         { suffix: ".toml" },
     );
 
-    if (options.legacy) {
-        const dataDir = serverDataDir(home, appName);
-        mkdirSync(join(dataDir, "ssh", "dev_legacykeyaaaaaaaaaaa"), {
-            recursive: true,
-        });
-        mkdirSync(join(dataDir, "tokens"), { recursive: true });
-        writeFileSync(join(dataDir, "vault.json"), "{}");
-        writeFileSync(
-            join(dataDir, "tokens", "access-tokens.json"),
-            JSON.stringify({ version: 1, tokens: [] }),
-        );
-    } else if (options.seedWorkspaces) {
+    if (options.seedWorkspaces) {
         seedUserWorkspace({
             home,
             appName,
@@ -369,187 +341,15 @@ describe("Per-user workspaces", () => {
         );
     });
 
-    it("gates legacy servers with 503 until confirmed, then migrates live to the chosen user", async () => {
-        const server = await startTwoUserServer({ legacy: true });
+    it("starts empty workspaces and ignores leftover [[agents]] config entries", async () => {
+        const server = await startTwoUserServer({ leftoverAgents: true });
         const alice = new ApiClient(server.baseUrl);
         await alice.login("alice", "alice-password");
 
-        // Migration status reports pending=true and summarizes every legacy resource.
-        const status = await alice.getMigrationStatus();
-        expect(status.pending).toBe(true);
-        expect(status.summary).toEqual({
-            managed_device_count: 1,
-            managed_device_names: ["legacy_box"],
-            has_vault: true,
-            ssh_key_count: 1,
-            access_token_count: 0,
-            agent_token: "legacy-shared-token",
-        });
-
-        // Normal REST endpoints are blocked with 503 + migration_required while pending.
-        const blockedAgents = await fetch(`${server.baseUrl}/api/v1/agents`, {
-            headers: alice.getAuthHeaders(),
-        });
-        expect(blockedAgents.status).toBe(503);
-        expect(await blockedAgents.json()).toMatchObject({
-            code: "migration_required",
-        });
-
-        // Agent websocket upgrades are also held off with 503 while migration is pending.
-        const blockedWsStatus = await probeWsUpgradeStatus(
-            server.wsUrl,
-            "redoor.v7",
-            upgradeProofHeaders("legacy-shared-token"),
-        );
-        expect(blockedWsStatus).toBe(503);
-
-        // Operator switches to Bob; confirming with stale expected_username "alice" is rejected.
-        const bob = new ApiClient(server.baseUrl);
-        await bob.login("bob", "bob-password");
-        await expect(bob.confirmMigration("alice")).rejects.toMatchObject({
-            status: 409,
-        });
-        expect((await bob.getMigrationStatus()).pending).toBe(true);
-
-        const confirmed = await bob.confirmMigration("bob");
-        expect(confirmed.migrated_to).toBe("bob");
-
-        // Gate is lifted immediately without restart.
-        expect((await bob.getMigrationStatus()).pending).toBe(false);
-        expect((await bob.listAgents()).map((a) => a.name)).toEqual([
-            "legacy_box",
-        ]);
-        expect((await bob.getServerInfo()).agent_token).toBe(
-            "legacy-shared-token",
-        );
-
-        // Alice starts with her own clean empty workspace and distinct generated agent token.
+        // Devices are stored per user, so an entry in the shared config belongs to nobody,
+        // but it must not stop an upgraded server with a read-only config from starting.
         expect(await alice.listAgents()).toEqual([]);
-        const aliceToken = (await alice.getServerInfo()).agent_token;
-        expect(aliceToken).not.toBe("legacy-shared-token");
-
-        // Legacy global files were moved into Bob's workspace and config.toml was cleaned.
-        const dataDir = serverDataDir(server.home, server.appName);
-        const bobDir = join(dataDir, "users", "bob");
-        expect(existsSync(join(dataDir, "layout-version"))).toBe(true);
-        expect(existsSync(join(bobDir, "vault.json"))).toBe(true);
-        expect(existsSync(join(dataDir, "vault.json"))).toBe(false);
-        expect(
-            existsSync(join(bobDir, "ssh", "dev_legacykeyaaaaaaaaaaa")),
-        ).toBe(true);
-        expect(existsSync(join(bobDir, "access-tokens.json"))).toBe(true);
-        const cleanedConfig = readFileSync(server.configPath, "utf8");
-        expect(cleanedConfig).not.toContain("agent_token");
-        expect(cleanedConfig).not.toContain("[[agents]]");
-
-        // Standalone agent using the preserved legacy token now connects directly to Bob.
-        const agentDir = tempFiles.tempDirectory({ suffix: "-migrated-agent" });
-        const agentPid = processManager.spawnAgent({
-            wsAddress: server.wsUrl,
-            name: "reconnected-agent",
-            cwd: agentDir,
-            home: agentDir,
-            token: "legacy-shared-token",
-        });
-        onTestFinished(async () => {
-            await processManager.killAndWait(agentPid);
-        });
-        await bob.waitForConnectedAgentNames(["reconnected-agent"], 15_000);
-        expect((await alice.listAgents()).map((a) => a.name)).not.toContain(
-            "reconnected-agent",
-        );
-    }, 30_000);
-
-    it("completes migration and lifts the gate even when config.toml is read-only", async () => {
-        if (process.getuid?.() === 0) {
-            // Root ignores directory mode bits, so read-only config mounts cannot be simulated.
-            return;
-        }
-        const port = await getAvailablePort();
-        const home = tempFiles.tempDirectory({ suffix: "-ro-migrate-home" });
-        const configDir = tempFiles.tempDirectory({
-            suffix: "-ro-migrate-cfg",
-        });
-        const appName = `${TEST_APP_NAME}-ro-migrate-${port}`;
-        const configPath = join(configDir, "config.toml");
-        writeFileSync(
-            configPath,
-            `agent_token = "ro-legacy-token"
-
-[server]
-port = ${port}
-
-[[server.users]]
-name = "alice"
-password = "alice-password"
-
-[[agents]]
-local = true
-name = "ro_legacy_box"
-home = "${home}"
-`,
-            { mode: 0o444 },
-        );
-        // Read-only parent directory mirrors a Docker `:ro` bind mount where atomic rename fails.
-        chmodSync(configDir, 0o500);
-        onTestFinished(() => chmodSync(configDir, 0o700));
-
-        const pid1 = processManager.spawnServer({
-            config: configPath,
-            home,
-            env: { REDOOR_PORT: String(port), REDOOR_APP_NAME: appName },
-            skipWorkspaceSeed: true,
-        });
-        onTestFinished(async () => {
-            await processManager.killAndWait(pid1);
-        });
-        await waitForPort(port);
-
-        const alice = new ApiClient(`http://127.0.0.1:${port}`);
-        await alice.login("alice", "alice-password");
-        // Confirming migration must succeed even when config.toml cannot be rewritten.
-        const confirmed = await alice.confirmMigration("alice");
-        expect(confirmed.migrated_to).toBe("alice");
-        expect((await alice.getMigrationStatus()).pending).toBe(false);
-        expect((await alice.listAgents()).map((a) => a.name)).toEqual([
-            "ro_legacy_box",
-        ]);
-        expect((await alice.getServerInfo()).agent_token).toBe(
-            "ro-legacy-token",
-        );
-
-        // Restarting against the same untouched read-only config.toml must not re-enter migration.
-        await processManager.killAndWait(pid1);
-        const pid2 = processManager.spawnServer({
-            config: configPath,
-            home,
-            env: { REDOOR_PORT: String(port), REDOOR_APP_NAME: appName },
-            skipWorkspaceSeed: true,
-        });
-        onTestFinished(async () => {
-            await processManager.killAndWait(pid2);
-        });
-        await waitForPort(port);
-
-        const aliceAfter = new ApiClient(`http://127.0.0.1:${port}`);
-        await aliceAfter.login("alice", "alice-password");
-        expect((await aliceAfter.getMigrationStatus()).pending).toBe(false);
-        expect((await aliceAfter.listAgents()).map((a) => a.name)).toEqual([
-            "ro_legacy_box",
-        ]);
-    }, 30_000);
-
-    it("skips migration on a fresh install with no legacy data", async () => {
-        const server = await startTwoUserServer({
-            legacy: false,
-            seedWorkspaces: false,
-        });
-        const alice = new ApiClient(server.baseUrl);
-        await alice.login("alice", "alice-password");
-
-        // Fresh servers start directly in layout v2 with migration already cleared.
-        expect((await alice.getMigrationStatus()).pending).toBe(false);
-        expect(await alice.listAgents()).toEqual([]);
+        // The first sign-in creates the account's own token for its standalone agents.
         expect((await alice.getServerInfo()).agent_token.length).toBeGreaterThan(
             0,
         );

@@ -18,7 +18,7 @@ password = "replace-with-a-long-private-password"
 
 The server must bind to `0.0.0.0` inside the container. Keep the configuration file readable by the container and restrict access to its parent directory because it contains credentials.
 
-The example mounts `config.toml` read-only. Managed devices, per-user agent tokens, vaults, SSH keys, and access tokens are all stored in the persistent `redoor-home` volume, so adding devices through the UI works with a read-only `config.toml`. If you upgrade an older deployment whose read-only `config.toml` still contains `agent_token` or `[[agents]]`, confirming migration in the UI moves that data into `redoor-home` and logs a reminder that you can remove the legacy keys from `config.toml`.
+The example mounts `config.toml` read-only. Managed devices, per-user agent tokens, vaults, SSH keys, and access tokens are all stored in the persistent `redoor-home` volume, so adding devices through the UI works with a read-only `config.toml`. Top-level `agent_token` and `[[agents]]` keys left in `config.toml` by releases older than v2.19.0 are ignored by the server and can be removed. To upgrade such a deployment, first start v2.21.0 and confirm the migration in its UI.
 
 ## Compose file
 
