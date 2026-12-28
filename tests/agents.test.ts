@@ -9,12 +9,14 @@ import {
     onTestFinished,
 } from "vitest";
 import { z } from "zod";
+import { $ } from "zx";
 import type { ApiClient, Agent } from "#ui/api-client";
 import { encodeFilesystemPath } from "#ui/api-paths";
 import { isLsDirectoryResponse, isLsFileResponse } from "#ui/ls-response";
 import type { FileSearchResponse } from "#bindings/FileSearchResponse";
 import type { ContentGrepResponse } from "#bindings/ContentGrepResponse";
 import type { CaseSensitivity } from "#bindings/CaseSensitivity";
+import { constants } from "node:fs";
 import fs from "node:fs/promises";
 import { hostname } from "node:os";
 import path from "node:path";
@@ -82,8 +84,6 @@ const agentCwd = tempFiles.tempDirectory({ suffix: "-agent-cwd" });
 
 let serverPid: number;
 
-let agentPid: number;
-
 let apiClient: ApiClient;
 
 let wsUrl: string;
@@ -98,7 +98,6 @@ beforeAll(async () => {
     });
 
     serverPid = started.serverPid;
-    agentPid = started.agentPid;
     apiClient = started.apiClient;
     wsUrl = started.wsUrl;
     serverPort = started.serverPort;
@@ -1121,82 +1120,90 @@ describe("Agents API", () => {
     it("should keep concurrent greps independent while control commands remain responsive", async () => {
         const testAgent = await getConnectedTestAgent();
         const grepRoot = tempFiles.tempDirectory({ suffix: "-latest-grep" });
-        const chunk = "x".repeat(1024 * 1024 + 1);
-        await Promise.all(
-            Array.from({ length: 64 }, (_, index) =>
-                fs.writeFile(path.join(grepRoot, `large-${index}.txt`), chunk),
-            ),
+        await fs.writeFile(
+            path.join(grepRoot, "large.txt"),
+            "first-query\nreplacement\n",
         );
-        const agentProcess = processManager.getProcess(agentPid);
+        // How long a scan takes depends on machine load, so racing it against other commands
+        // either misses the overlap or hits the grep deadline. Instead the root's .gitignore is a
+        // FIFO: the grep blocks reading it until this test closes the write end.
+        const gatePath = path.join(grepRoot, ".gitignore");
+        await $`mkfifo ${gatePath}`;
 
-        if (!agentProcess) {
-            throw new Error("Agent process not found");
-        }
-
-        const firstUrl = getAgentGrepUrl(testAgent, grepRoot);
-
-        const firstRequest = fetch(firstUrl, {
-            method: "POST",
-            headers: {
-                ...testAgent.getAuthHeaders(),
-                "Content-Type": "application/json",
-            },
-            body: JSON.stringify({
-                query: "first-query-with-no-match",
-            }),
+        const firstGrep = testAgent.grepContent(grepRoot, "first-query", {
+            // The longest allowed deadline, so load on the commands below cannot expire the grep.
+            timeoutSeconds: 60,
+            includeHidden: false,
+            respectGitignore: true,
+            fixedString: false,
         });
 
-        await waitForLogMessage(
-            agentProcess,
-            new RegExp(
-                `Content grep scan started: path=${grepRoot.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`,
-            ),
+        let firstSettled = false;
+        void firstGrep.then(
+            () => (firstSettled = true),
+            () => (firstSettled = true),
         );
 
-        const detailsResult = await Promise.race([
-            testAgent.getDetails().then((details) => ({ details })),
-            new Promise<{ timedOut: true }>((resolve) => {
-                setTimeout(() => resolve({ timedOut: true }), 3000);
+        // Opening the write end blocks until the agent opens the read end, so once it resolves the
+        // grep is scanning and cannot finish until the gate is closed.
+        const gate = await Promise.race([
+            fs.open(gatePath, constants.O_WRONLY),
+            firstGrep.then(() => {
+                throw new Error("Grep finished without reading the gated file");
             }),
         ]);
 
-        // A details command completing before grep termination proves control handling is not serialized behind scanning.
-        expect(detailsResult).toMatchObject({ details: { id: testAgent.id } });
+        onTestFinished(() => gate.close());
 
-        const filenameSearch = searchAgentFiles(testAgent, grepRoot, {
+        const details = await testAgent.getDetails();
+
+        // The right agent answered the control command.
+        expect(details.id).toBe(testAgent.id);
+        // It answered while the grep was held, so control handling is not serialized behind scanning.
+        expect(firstSettled).toBe(false);
+
+        // The searches below skip .gitignore, because reading the gate would hold them too.
+        const filenameSearch = await searchAgentFiles(testAgent, grepRoot, {
             query: "large",
+            respectGitignore: false,
         });
 
-        const firstCompletion = await Promise.race([
-            firstRequest.then(() => "grep" as const),
-            filenameSearch.then(() => "filename-search" as const),
+        // The filename search did real work in the same directory.
+        expect(filenameSearch.results.map((result) => result.name)).toEqual([
+            "large.txt",
         ]);
-
-        // Independent cancellation state lets filename search finish without superseding the active content grep.
-        expect(firstCompletion).toBe("filename-search");
+        // Independent cancellation state lets it finish without superseding the active content grep.
+        expect(firstSettled).toBe(false);
 
         const replacement = await testAgent.grepContent(
             grepRoot,
             "replacement",
             {
-                timeoutSeconds: 5,
+                timeoutSeconds: 60,
                 includeHidden: false,
-                respectGitignore: true,
+                respectGitignore: false,
                 fixedString: false,
             },
         );
 
-        const firstResponse = contentGrepResponseSchema.parse(
-            await (await firstRequest).json(),
-        );
-
-        // A later grep must not supersede an unrelated caller that owns a distinct request token.
-        expect(firstResponse).toMatchObject({
+        // The bounded scan pool lets a second grep run to completion beside the first.
+        expect(replacement).toMatchObject({
             cancelled: false,
             timed_out: false,
+            results: [{ line: "replacement" }],
         });
-        // The bounded scan pool allows both callers to reach their own terminal result.
-        expect(replacement.cancelled).toBe(false);
+        // The second grep neither waited for the first one nor ended it.
+        expect(firstSettled).toBe(false);
+
+        // Closing the only writer gives the agent an empty .gitignore and lets the scan finish.
+        await gate.close();
+
+        // The first grep still reaches its own result, so the later one did not supersede it.
+        expect(await firstGrep).toMatchObject({
+            cancelled: false,
+            timed_out: false,
+            results: [{ line: "first-query" }],
+        });
     });
 
     it("should replace existing agent when the same device reconnects", async () => {
