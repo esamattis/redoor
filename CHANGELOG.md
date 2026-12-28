@@ -1,5 +1,30 @@
 # Changelog
 
+## v2.22.0
+
+_2026-12-28_
+
+### Breaking changes
+
+- The one-time migration from the single shared workspace to per-user workspaces, added in v2.19.0, has been removed. Servers already running v2.19.0 or newer with the migration confirmed need no action. To upgrade a server older than v2.19.0, first install v2.21.0, sign in and confirm the migration in the UI, then upgrade to this release. The server refuses to start when it finds an unmigrated vault, SSH keys or access tokens, but a server whose only old data is `agent_token` or `[[agents]]` in `config.toml` starts with empty workspaces.
+
+### Features
+
+- The MCP endpoint now also accepts stateless Streamable HTTP clients that speak protocol version 2025-11-25, 2025-06-18 or 2025-03-26, so current MCP clients and the official TypeScript SDKs can connect. Previously only 2026-07-28 worked and others got HTTP 400.
+- MCP tools now publish complete input and output schemas. Options that already worked but were never advertised, such as `read_file`'s offset and encoding, `run_command`'s environment and most search options, are now visible to models.
+- Monkey C (`.mc`) source files are now syntax highlighted in the editor and diffs.
+- Deleting several selected items only asks you to type `DELETE` when the deletion is permanent. Moving items to the trash and deleting a single item need just a normal confirmation.
+
+### Fixes
+
+- MCP tools now reject invalid optional arguments with an error naming the argument instead of silently ignoring them. Before, a mistyped run mode ran the command in the foreground and a non-string idempotency key dropped retry protection.
+- An MCP copy or move with an invalid resume mode no longer leaves a stuck operation that retries with the same idempotency key kept returning.
+- Connected devices now show a green dot even when an older SSH issue is still listed for them, for example after a server restart with a locked vault.
+- Expanding many files at once in the git diff view is much faster.
+- Terminal box-drawing corners and junctions no longer overshoot their cells.
+- Server and agent binaries are now built with Rust 1.101.0 to pick up the upstream compiler and standard library fixes.
+- The Docker image's built-in demo configuration no longer includes a preconfigured agent token or local device. Add the device in the UI with **Add device**.
+
 ## v2.21.0
 
 _2026-12-14_
