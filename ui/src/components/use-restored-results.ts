@@ -57,8 +57,15 @@ export function useRestoredResults(options: {
     React.useEffect(() => {
         const dialog = resultsRef.current?.closest("dialog");
 
+        if (place === undefined) {
+            // An entry without a place was shown in the same dialog, so returning to the
+            // previous one has to restore its place again.
+            settledPlace.current = undefined;
+
+            return;
+        }
+
         if (
-            place === undefined ||
             settledPlace.current === place ||
             dialog === null ||
             dialog === undefined

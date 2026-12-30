@@ -824,6 +824,51 @@ last line`,
         }
     });
 
+    test("restores the place again when forward returns from another search mode", async ({
+        page,
+    }) => {
+        const directory = path.join(ctx.testDirPath, "restore-forward");
+        await fs.mkdir(directory);
+        await Promise.all(
+            ["one", "two", "three"].map((name) =>
+                fs.writeFile(
+                    path.join(directory, `forward-${name}.txt`),
+                    "forward-value\n",
+                ),
+            ),
+        );
+        // An edit by a parallel spec would refresh the search.
+        await ignoreServerEvents(page);
+        await page.goto(
+            `${WEB_BASE_URL}/agents/${ctx.agentName}/browser/${encodeFilesystemPath(directory)}?q=forward`,
+        );
+
+        const dialog = page.getByRole("dialog", { name: "Search device" });
+        const status = dialog.getByRole("status");
+        const opened = dialog.getByRole("link", { name: /forward-two\.txt/ });
+
+        const pathInput = dialog.getByRole("searchbox", {
+            name: "Search file paths",
+        });
+
+        await expect(status).toContainText("Found 3 results");
+        await dialog
+            .getByRole("button", { name: "Search file contents" })
+            .click();
+        await expect(status).toContainText("Found 3 results");
+        await opened.click();
+        await expect(dialog).toBeHidden();
+        await page.goBack();
+        await expect(opened).toBeFocused();
+
+        // The dialog stays open between the two modes, so nothing starts over on its own.
+        await page.goBack();
+        await expect(pathInput).toBeVisible();
+        await pathInput.focus();
+        await page.goForward();
+        await expect(opened).toBeFocused();
+    });
+
     test("returns to the place in results opened while the search was running", async ({
         page,
     }) => {
