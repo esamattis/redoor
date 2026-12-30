@@ -261,12 +261,12 @@ impl Command {
             Self::ListLanguageServers(_) => "ListLanguageServers".to_string(),
             // The command, environment and settings are the user's and may hold secrets.
             Self::StartLanguageServer(request) => format!(
-                "StartLanguageServer kind={:?} root={}",
-                request.request.kind, request.request.project_root
+                "StartLanguageServer config_id={} root={}",
+                request.request.config_id, request.request.project_root
             ),
             Self::RestartLanguageServer(request) => format!(
-                "RestartLanguageServer id={} kind={:?} root={}",
-                request.id, request.request.kind, request.request.project_root
+                "RestartLanguageServer id={} config_id={} root={}",
+                request.id, request.request.config_id, request.request.project_root
             ),
             Self::StopLanguageServer(request) => format!("StopLanguageServer id={}", request.id),
             Self::LanguageServerLogs(request) => format!("LanguageServerLogs id={}", request.id),

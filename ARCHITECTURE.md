@@ -371,8 +371,9 @@ any browser can pick it up again with a snapshot of the screen.
 
 ## Language servers
 
-The editor uses the project's own language server (TypeScript 7's `tsc --lsp` or
-rust-analyzer), run by the agent next to the files. Redoor ships none.
+The editor uses language servers run by the agent next to the files, with premade built-in
+configs for TypeScript 7's `tsc --lsp` and rust-analyzer plus user-configured custom servers.
+Redoor ships none.
 
 - **Nothing starts by itself.** Starting a server runs project code and can take gigabytes, so
   only an explicit request does. Discovery reads files and never executes anything of the
@@ -388,16 +389,19 @@ rust-analyzer), run by the agent next to the files. Redoor ships none.
   it leaves. One window is attached at a time and another one can take over; a page that
   reconnects names itself with a random id, so its own dead connection does not lock it out.
   Documents outside the project root pass too, because definitions lead into dependencies.
-- **`tsc` needs help** that rust-analyzer does not: it only answers questions for diagnostics
-  and does not watch files on Linux. The agent asks after every change and publishes the
-  answers, and compares file times while a window is attached.
+- **Capability- and config-driven behavior.** The agent pulls diagnostics and republishes them
+  whenever a server advertises `diagnosticProvider`, and polls external file changes for
+  servers whose config enables file watching. Built-in discovery hooks remain only for
+  TypeScript's version check / native binary lookup and Cargo workspace root resolution.
 - **Work in progress is shown.** The agent reduces the server's progress reports to one
   current activity, so people see that results are still incomplete.
-- **In the browser** a page-lifetime class owns one LSP connection per device, kind and project,
-  and keeps documents open there as long as their buffers are loaded, unsaved text included.
-  It attaches to a running server and suggests starting a missing one. Per-project settings are
-  user state, never read from the repository, and are shared by a repository's worktrees.
-  Files in a vault never reach a language server.
+- **In the browser** a page-lifetime class owns one LSP connection per device, config id and
+  project root, and keeps documents open there as long as their buffers are loaded, unsaved
+  text included. It attaches to a running server and suggests starting a missing one. Language
+  server configs live in the user's pretty-printed `state.json` (never read from a repository)
+  and match strictly by path prefix (deepest directory prefix on a device, then device-wide,
+  then account-wide, then premade built-in), while each checkout still roots its own server at
+  its `rootMarkers`. Files in a vault never reach a language server.
 
 ## Systemd units
 

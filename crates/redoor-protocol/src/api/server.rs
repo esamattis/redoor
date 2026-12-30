@@ -14,6 +14,9 @@ pub struct ServerInfoResponse {
     pub agent_token: String,
     /// Absolute path of the TOML config file this process loaded.
     pub config_path: String,
+    /// Absolute path of the signed-in user's UI state file on the server's machine, so the UI
+    /// can link to where settings are stored. It may not exist before the first change.
+    pub user_state_path: String,
     /// Whether the server serves HTTPS with its generated self-signed certificate, so the
     /// agent config the UI renders turns certificate verification off.
     pub self_signed_tls: bool,

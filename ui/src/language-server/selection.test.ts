@@ -9,9 +9,9 @@ import type { LanguageServerTarget } from "./selection";
 /** A candidate for a TypeScript project. */
 function candidate(root: string): LanguageServerCandidate {
     return {
-        kind: "typescript",
+        config_id: "typescript",
+        name: "TypeScript",
         project_root: root,
-        config_root: root,
         executable: `${root}/tsc`,
         version: "7.0.0",
         problem: null,
@@ -22,9 +22,9 @@ function candidate(root: string): LanguageServerCandidate {
 function server(id: string, root: string, live = true): LanguageServerInfo {
     return {
         id,
-        kind: "typescript",
+        config_id: "typescript",
+        name: "TypeScript",
         project_root: root,
-        config_root: root,
         command: ["tsc"],
         version: null,
         status: live
@@ -40,7 +40,12 @@ function server(id: string, root: string, live = true): LanguageServerInfo {
 
 /** A project another file was reached from. */
 function origin(projectRoot: string): LanguageServerTarget {
-    return { agentId: "a", kind: "typescript", projectRoot };
+    return {
+        agentId: "a",
+        configId: "typescript",
+        name: "TypeScript",
+        projectRoot,
+    };
 }
 
 /** Session storage without a browser. */

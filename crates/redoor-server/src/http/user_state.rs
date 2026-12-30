@@ -17,7 +17,7 @@ use sha2::{Digest, Sha256};
 use super::{access::Principal, state::ServerState};
 
 /// File name of the UI state document in a user's directory.
-const USER_STATE_FILE: &str = "state.json";
+pub(crate) const USER_STATE_FILE: &str = "state.json";
 /// Directory of the per-user directories inside the data directory.
 const USERS_DIRECTORY: &str = "users";
 
@@ -91,8 +91,10 @@ async fn read_user_state(path: &Path) -> anyhow::Result<serde_json::Value> {
 }
 
 /// Writes through a temporary sibling so readers never observe a partial document.
+/// Pretty-printed so the file is readable when opened from the UI's settings link.
 async fn write_user_state(directory: &Path, state: &serde_json::Value) -> anyhow::Result<()> {
-    let contents = serde_json::to_vec(state)?;
+    let mut contents = serde_json::to_vec_pretty(state)?;
+    contents.push(b'\n');
     write_private_file_atomically(
         &directory.join(".state.json.tmp"),
         &directory.join(USER_STATE_FILE),
@@ -267,5 +269,29 @@ mod tests {
             .to_string_lossy()
             .to_ascii_lowercase();
         assert_ne!(lower, upper);
+    }
+
+    /// `state.json` is written pretty-printed with a trailing newline so it is readable in an editor.
+    #[tokio::test]
+    async fn user_state_is_pretty_printed() {
+        let directory = redoor_core::test_support::TempDir::create();
+        let value = serde_json::json!({
+            "theme": "dark",
+            "languageServers": [{"id": "gopls", "command": ["gopls"]}]
+        });
+        write_user_state(directory.path(), &value).await.unwrap();
+        let raw = tokio::fs::read_to_string(directory.path().join(USER_STATE_FILE))
+            .await
+            .unwrap();
+        // Multiple lines and indentation make the file readable when opened via the UI link.
+        assert!(raw.contains("\n  \""));
+        assert!(raw.ends_with('\n'));
+        // Pretty-printing must round-trip the exact JSON document.
+        assert_eq!(
+            read_user_state(&directory.path().join(USER_STATE_FILE))
+                .await
+                .unwrap(),
+            value
+        );
     }
 }

@@ -1,24 +1,26 @@
 import type { LanguageServerCandidate } from "#bindings/LanguageServerCandidate";
 import type { LanguageServerInfo } from "#bindings/LanguageServerInfo";
-import type { LanguageServerKind } from "#bindings/LanguageServerKind";
 
-/** Which server a file uses: one runs per kind and project root on a device. */
+/** Which server a file uses: one runs per config id and project root on a device. */
 export type LanguageServerTarget = {
     agentId: string;
-    kind: LanguageServerKind;
+    configId: string;
+    name: string;
     projectRoot: string;
 };
 
 /** Identifies a target in maps and React keys. */
 export function languageServerTargetKey(target: LanguageServerTarget): string {
-    return JSON.stringify([target.agentId, target.kind, target.projectRoot]);
+    return JSON.stringify([
+        target.agentId,
+        target.configId,
+        target.projectRoot,
+    ]);
 }
 
 /** The server a file should use and what may be offered for it. */
 export type LanguageServerSelection = {
     target: LanguageServerTarget;
-    /** The project's configuration key. */
-    configRoot: string;
     /** The live run to attach to, else the newest stopped one, else null. */
     server: LanguageServerInfo | null;
     /** What discovery found for this project; null when another project's server is used. */
@@ -51,11 +53,11 @@ export function isLiveServer(server: LanguageServerInfo): boolean {
 /** The run that represents a project: the live one, else the most recently listed one. */
 function projectServer(
     servers: readonly LanguageServerInfo[],
-    project: Pick<LanguageServerTarget, "kind" | "projectRoot">,
+    project: Pick<LanguageServerTarget, "configId" | "projectRoot">,
 ): LanguageServerInfo | null {
     const runs = servers.filter(
         (server) =>
-            server.kind === project.kind &&
+            server.config_id === project.configId &&
             server.project_root === project.projectRoot,
     );
 
@@ -82,7 +84,7 @@ export function selectLanguageServer(input: {
         candidate === null
             ? null
             : projectServer(input.servers, {
-                  kind: candidate.kind,
+                  configId: candidate.config_id,
                   projectRoot: candidate.project_root,
               });
 
@@ -98,12 +100,11 @@ export function selectLanguageServer(input: {
         isLiveServer(originServer)
     ) {
         const isOwnProject =
-            candidate?.kind === origin.kind &&
+            candidate?.config_id === origin.configId &&
             candidate.project_root === origin.projectRoot;
 
         return {
             target: origin,
-            configRoot: originServer.config_root,
             server: originServer,
             candidate: isOwnProject ? candidate : null,
             canSuggest: false,
@@ -117,10 +118,10 @@ export function selectLanguageServer(input: {
     return {
         target: {
             agentId: input.agentId,
-            kind: candidate.kind,
+            configId: candidate.config_id,
+            name: candidate.name,
             projectRoot: candidate.project_root,
         },
-        configRoot: candidate.config_root,
         server: own,
         candidate,
         canSuggest: !isDependency,

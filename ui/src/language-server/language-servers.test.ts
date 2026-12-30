@@ -35,7 +35,8 @@ Range.prototype.getBoundingClientRect = () => new DOMRect();
 
 const target = {
     agentId: "a",
-    kind: "typescript",
+    configId: "typescript",
+    name: "TypeScript",
     projectRoot: "/app",
 } as const;
 

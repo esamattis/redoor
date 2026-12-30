@@ -8,10 +8,7 @@ import type {
     LanguageServerClient,
     LanguageServerClientOptions,
 } from "#ui/language-server/client";
-import {
-    languageIdForPath,
-    languageServerNames,
-} from "#ui/language-server/files";
+import { languageIdForPath } from "#ui/language-server/files";
 import type { LanguageServerOrigins } from "#ui/language-server/origins";
 import { languageServerTargetKey } from "#ui/language-server/selection";
 import type { LanguageServerTarget } from "#ui/language-server/selection";
@@ -66,6 +63,8 @@ export type LanguageServerFile = {
     bufferKey: string;
     path: string;
     target: LanguageServerTarget;
+    /** LSP `languageId` from the matched server config; falls back to built-in lookup if omitted. */
+    languageId?: string;
 };
 
 /** The client as this class uses it, so tests need no CodeMirror view or LSP server. */
@@ -191,7 +190,7 @@ export class LanguageServers extends ExternalStore<LanguageServersSnapshot> {
      * while the buffer stays loaded and this window is attached.
      */
     showFile(file: LanguageServerFile) {
-        const languageId = languageIdForPath(file.path);
+        const languageId = file.languageId ?? languageIdForPath(file.path);
         const known = this.files.get(file.bufferKey);
 
         if (languageId === null) {
@@ -404,7 +403,7 @@ export class LanguageServers extends ExternalStore<LanguageServersSnapshot> {
         try {
             client = await this.options.createClient({
                 projectRoot: attachment.target.projectRoot,
-                serverName: languageServerNames[attachment.target.kind],
+                serverName: attachment.target.name,
                 currentActivity: () => attachment.activity.latest,
                 readDocument: (key) => this.options.documents.document(key),
                 openLocation: (location) =>

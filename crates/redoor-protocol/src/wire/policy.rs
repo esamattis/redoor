@@ -216,9 +216,7 @@ mod tests {
     use crate::api::git::GitPage;
     use crate::api::git::refs::{GitBranchScope, GitRefListKind, GitRefSort};
     use crate::api::git::worktree::GitDiffMode;
-    use crate::api::language_servers::{
-        DiscoverLanguageServerRequest, LanguageServerKind, StartLanguageServerRequest,
-    };
+    use crate::api::language_servers::{DiscoverLanguageServerRequest, StartLanguageServerRequest};
     use crate::api::search::CaseSensitivity;
     use crate::api::systemd::{SystemdScope, SystemdUnitAction};
     use crate::api::transfers::CopyExistingMode;
@@ -319,16 +317,27 @@ mod tests {
             is_directory: false,
         };
         let start = || StartLanguageServerRequest {
-            kind: LanguageServerKind::Typescript,
+            config_id: "typescript".into(),
+            name: "TypeScript".into(),
             project_root: path(),
-            command: None,
+            command: vec![
+                "./node_modules/.bin/tsc".into(),
+                "--lsp".into(),
+                "--stdio".into(),
+            ],
             env: Default::default(),
             settings: serde_json::Value::Null,
+            settings_sections: vec![],
+            watch_files: false,
+            watch_extensions: vec![],
         };
         let server = crate::ids::LanguageServerId::new();
         vec![
             Command::DiscoverLanguageServer(request::DiscoverLanguageServer {
-                request: DiscoverLanguageServerRequest { path: path() },
+                request: DiscoverLanguageServerRequest {
+                    path: path(),
+                    servers: vec![],
+                },
             }),
             Command::ListLanguageServers(request::ListLanguageServers {}),
             Command::StartLanguageServer(request::StartLanguageServer { request: start() }),

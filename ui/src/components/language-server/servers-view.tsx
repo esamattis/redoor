@@ -15,16 +15,16 @@ import type { LanguageServerInfo } from "#bindings/LanguageServerInfo";
 import type { Agent } from "#ui/api-client";
 import { Button } from "#ui/components/button";
 import { LanguageServerConfigDialog } from "#ui/components/language-server/config-dialog";
+import { LanguageServerConfigList } from "#ui/components/language-server/config-list";
 import { LanguageServerLog } from "#ui/components/language-server/server-log";
 import { Toast } from "#ui/components/toast";
 import { Tooltip } from "#ui/components/tooltip";
 import { activityText } from "#ui/language-server/activity";
-import { languageServerNames } from "#ui/language-server/files";
 import { polledLanguageServerListQueryOptions } from "#ui/language-server/queries";
 import { isLiveServer } from "#ui/language-server/selection";
 import { stopText } from "#ui/language-server/status";
 import { useLanguageServerActions } from "#ui/language-server/use-language-server-actions";
-import { getLanguageServerConfig, useUserState } from "#ui/user-state";
+import { resolveLanguageServerConfig, useUserState } from "#ui/user-state";
 import type { LanguageServerConfig } from "#ui/user-state";
 import { formatElapsed, useNow } from "#ui/utils/agent-time";
 import { cn } from "#ui/utils/cn";
@@ -113,7 +113,7 @@ function ServerCard(props: {
 
     return (
         <article
-            aria-label={`${languageServerNames[server.kind]} in ${server.project_root}`}
+            aria-label={`${server.name} in ${server.project_root}`}
             className={cn(
                 "rounded-lg border bg-surface p-4",
                 props.isSelected ? "border-blue-500/50" : "border-slate-800",
@@ -121,7 +121,7 @@ function ServerCard(props: {
         >
             <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
                 <h2 className="font-medium text-slate-100">
-                    {languageServerNames[server.kind]}
+                    {server.name}
                     {server.version === null ? null : (
                         <span className="ml-2 text-sm font-normal text-slate-500">
                             {server.version}
@@ -246,8 +246,8 @@ function NoServers() {
                 No language servers
             </h2>
             <p className="mt-1 text-sm text-slate-500">
-                Open a TypeScript, JavaScript or Rust file in the editor to
-                start one for its project.
+                Open a file in the editor or configure a language server below
+                to start one for its project.
             </p>
         </section>
     );
@@ -282,12 +282,33 @@ export function LanguageServersView(props: {
     const selected =
         ordered.find((server) => server.id === props.selectedId) ?? ordered[0];
 
-    const configOf = (server: LanguageServerInfo) =>
-        getLanguageServerConfig(userState.languageServers, {
+    const configOf = (server: LanguageServerInfo) => {
+        const resolved = resolveLanguageServerConfig(
+            userState.languageServers,
+            {
+                agentId: props.agent.id,
+                path: server.project_root,
+                id: server.config_id,
+            },
+        );
+
+        const effective: LanguageServerConfig = resolved.effective ?? {
+            id: server.config_id,
+            name: server.name,
             agentId: props.agent.id,
-            configRoot: server.config_root,
-            kind: server.kind,
-        });
+            path: server.project_root,
+            command: server.command,
+            languages: {},
+            rootMarkers: [],
+            settingsSections: [],
+            watchFiles: false,
+            suggest: true,
+            env: {},
+            settings: null,
+        };
+
+        return { effective, saved: resolved.saved };
+    };
 
     /** Replaces a run, stopped or not, and follows the new one's log. */
     const start = (
@@ -336,7 +357,9 @@ export function LanguageServersView(props: {
                                 }
                                 onSelect={() => props.onSelect(server.id)}
                                 onConfigure={() => setConfigured(server)}
-                                onStart={() => start(server, configOf(server))}
+                                onStart={() =>
+                                    start(server, configOf(server).effective)
+                                }
                                 onRemove={() =>
                                     actions.remove.mutate(server.id)
                                 }
@@ -351,20 +374,49 @@ export function LanguageServersView(props: {
                         server={selected}
                     />
                 )}
+                <section
+                    aria-label="Configured language servers"
+                    className="mt-8 rounded-xl border border-slate-800 bg-surface p-4 @xl:p-6"
+                >
+                    <h2 className="mb-3 text-base font-semibold text-slate-100">
+                        Configured language servers
+                    </h2>
+                    <LanguageServerConfigList agent={props.agent} />
+                </section>
             </div>
-            {configured === null ? null : (
-                <LanguageServerConfigDialog
-                    target={configOf(configured)}
-                    executable={null}
-                    onRestart={
-                        configuredServer !== undefined &&
-                        isLiveServer(configuredServer)
-                            ? (config) => start(configuredServer, config)
-                            : null
-                    }
-                    onClose={() => setConfigured(null)}
-                />
-            )}
+            {configured === null
+                ? null
+                : (() => {
+                      const { effective, saved } = configOf(configured);
+
+                      return (
+                          <LanguageServerConfigDialog
+                              mode="edit"
+                              initialConfig={effective}
+                              savedKey={
+                                  saved === null
+                                      ? null
+                                      : {
+                                            id: saved.id,
+                                            agentId: saved.agentId,
+                                            path: saved.path,
+                                        }
+                              }
+                              defaultScope={{
+                                  agentId: props.agent.id,
+                                  path: configured.project_root,
+                              }}
+                              onRestart={
+                                  configuredServer !== undefined &&
+                                  isLiveServer(configuredServer)
+                                      ? (config) =>
+                                            start(configuredServer, config)
+                                      : null
+                              }
+                              onClose={() => setConfigured(null)}
+                          />
+                      );
+                  })()}
             {failed === undefined ? null : (
                 <Toast
                     tone="error"

@@ -11,7 +11,7 @@ import { expect, onTestFinished, test, vi } from "vitest";
 
 import type { AgentInfoResponse } from "#bindings/AgentInfoResponse";
 import { Agent } from "#ui/api-client";
-import { getLanguageServerConfig } from "#ui/user-state";
+import { premadeLanguageServer } from "#ui/user-state";
 import { useLanguageServerActions } from "./use-language-server-actions";
 
 /** A connected device; the actions only read its id. */
@@ -63,11 +63,11 @@ test("a click while offline fails at once and is never sent later", async () => 
     });
 
     onlineManager.setOnline(false);
-    const config = getLanguageServerConfig([], {
-        agentId: agent.id,
-        configRoot: "/app",
-        kind: "typescript",
-    });
+    const config = premadeLanguageServer("typescript");
+
+    if (config === null) {
+        throw new Error("missing premade typescript config");
+    }
 
     act(() => {
         hook.result.current.start.mutate({

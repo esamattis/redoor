@@ -8,14 +8,23 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use ts_rs::TS;
 
-/// The language servers redoor knows how to find and start.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
-#[serde(rename_all = "snake_case")]
+/// One language server definition the browser asks the agent to check against a file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
-pub enum LanguageServerKind {
-    /// The server built into TypeScript 7 and later (`tsc --lsp --stdio`).
-    Typescript,
-    RustAnalyzer,
+pub struct LanguageServerDiscoverySpec {
+    /// Stable identifier of the server definition (e.g. `"typescript"`, `"rust_analyzer"`, `"gopls"`).
+    pub id: String,
+    /// Human-readable display name.
+    pub name: String,
+    /// Program and arguments; relative paths with `/` resolve against the project root.
+    pub command: Vec<String>,
+    /// Files or relative paths whose presence in an ancestor directory marks the project root.
+    /// Empty means the server runs at `scope_path` (or the file's parent directory).
+    #[serde(default)]
+    pub root_markers: Vec<String>,
+    /// Optional scope directory path, used as the project root when `root_markers` is empty.
+    #[serde(default)]
+    pub scope_path: Option<String>,
 }
 
 /// Asks which language server fits one file. Answering never executes project code or the
@@ -25,10 +34,13 @@ pub enum LanguageServerKind {
 pub struct DiscoverLanguageServerRequest {
     /// Absolute path of the file shown in the editor.
     pub path: String,
+    /// Candidate server definitions matching this file's extension, in priority order.
+    /// When empty, built-in autodiscovery is used.
+    #[serde(default)]
+    pub servers: Vec<LanguageServerDiscoverySpec>,
 }
 
-/// The language server that fits a file, if redoor supports its language and the file is
-/// inside a project.
+/// The language server that fits a file, if one matches its language and project.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct DiscoverLanguageServerResponse {
@@ -39,14 +51,13 @@ pub struct DiscoverLanguageServerResponse {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct LanguageServerCandidate {
-    pub kind: LanguageServerKind,
-    /// Absolute project root the server would run in; one server runs per kind and root.
+    /// Stable identifier of the matched server definition.
+    pub config_id: String,
+    /// Human-readable display name of the matched server.
+    pub name: String,
+    /// Absolute project root the server would run in; one server runs per config id and root.
     pub project_root: String,
-    /// Where the project's configuration is keyed: `project_root` with its links resolved, or
-    /// the same directory in the main worktree when the project is in a linked Git worktree,
-    /// so worktrees share it.
-    pub config_root: String,
-    /// The executable found, or `None` when a custom command is needed.
+    /// The executable found, or `None` when it could not be resolved.
     pub executable: Option<String>,
     /// Version when it is readable without executing anything.
     pub version: Option<String>,
@@ -54,25 +65,40 @@ pub struct LanguageServerCandidate {
     pub problem: Option<String>,
 }
 
-/// Starts a language server, or returns the one already running for the same kind and root.
+/// Starts a language server, or returns the one already running for the same config id and root.
 ///
-/// The custom configuration travels with the request instead of living on the agent, because
+/// The configuration travels with the request instead of living on the agent, because
 /// it is the user's setting, not the device's.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct StartLanguageServerRequest {
-    pub kind: LanguageServerKind,
+    /// Stable identifier of the server definition; one server runs per config id and root.
+    pub config_id: String,
+    /// Human-readable display name shown in the server list and logs.
+    pub name: String,
     /// Absolute project root, as discovery reported it.
     pub project_root: String,
-    /// Program and arguments replacing the discovered command. A program with a slash but no
-    /// leading one is relative to the project root; a bare name is looked up in `PATH`.
-    pub command: Option<Vec<String>>,
+    /// Program and arguments to run. A program with a slash but no leading one is relative to
+    /// the project root; a bare name is looked up in `PATH`.
+    pub command: Vec<String>,
     /// Extra environment variables of the process.
+    #[serde(default)]
     pub env: BTreeMap<String, String>,
     /// Server settings: sent as `initializationOptions` and answered to
     /// `workspace/configuration`. An object, or null for none.
     #[ts(type = "unknown")]
+    #[serde(default)]
     pub settings: serde_json::Value,
+    /// Section names under which this server requests its own settings.
+    #[serde(default)]
+    pub settings_sections: Vec<String>,
+    /// Whether the agent polls for external file changes and sends
+    /// `workspace/didChangeWatchedFiles`.
+    #[serde(default)]
+    pub watch_files: bool,
+    /// File extensions to watch when `watch_files` is enabled (lowercase, without leading dot).
+    #[serde(default)]
+    pub watch_extensions: Vec<String>,
 }
 
 /// Where a language server is in its life.
@@ -139,10 +165,11 @@ pub struct LanguageServerActivity {
 #[ts(export)]
 pub struct LanguageServerInfo {
     pub id: LanguageServerId,
-    pub kind: LanguageServerKind,
+    /// Stable identifier of the server definition.
+    pub config_id: String,
+    /// Human-readable display name.
+    pub name: String,
     pub project_root: String,
-    /// The configuration key discovery reports for `project_root`.
-    pub config_root: String,
     /// Program and arguments that were started.
     pub command: Vec<String>,
     /// Version the server reported in its `initialize` result.

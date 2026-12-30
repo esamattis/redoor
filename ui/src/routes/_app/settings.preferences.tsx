@@ -2,6 +2,7 @@ import * as React from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useStore } from "jotai";
 import {
+    Braces,
     CircleCheck,
     FileClock,
     GitCompare,
@@ -10,6 +11,7 @@ import {
 } from "lucide-react";
 
 import { Checkbox } from "#ui/components/checkbox";
+import { LanguageServerConfigList } from "#ui/components/language-server/config-list";
 import { parseVimConfig } from "#ui/editor/vim-config";
 import { TextareaControl } from "#ui/components/textarea-control";
 import { Select } from "#ui/components/select";
@@ -218,6 +220,12 @@ function PreferencesPage() {
                         savedValue={userState.vimConfig}
                         setUserState={setUserState}
                     />
+                </PreferenceSection>
+                <PreferenceSection
+                    title="Language servers"
+                    icon={<Braces className="h-5 w-5" aria-hidden="true" />}
+                >
+                    <LanguageServerConfigList />
                 </PreferenceSection>
             </div>
         </div>

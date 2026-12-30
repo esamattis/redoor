@@ -212,7 +212,7 @@ pub(crate) struct RemoteCopy {
 pub(crate) enum RemoteStage {
     /// The source download is held back until the destination worker exists.
     AwaitingDestination {
-        source_command: Command,
+        source_command: Box<Command>,
     },
     Streaming,
     /// Cancellation was sent; both temp-owning workers must acknowledge before it settles.

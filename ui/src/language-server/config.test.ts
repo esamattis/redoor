@@ -1,45 +1,70 @@
 import { expect, test } from "vitest";
 
-import { getLanguageServerConfig } from "#ui/user-state";
+import { premadeLanguageServer } from "#ui/user-state";
 import {
+    discoverySpec,
     languageServerConfigText,
+    parentDirectories,
     parseLanguageServerConfig,
+    slugifyServerId,
     startRequest,
 } from "./config";
 
-test("reads arguments, variables and settings from their text fields", () => {
+test("reads all fields from the dialog text inputs", () => {
     const parsed = parseLanguageServerConfig({
-        command: `./node_modules/.bin/tsc
---lsp
+        name: "gopls",
+        command: `gopls
+-mode=stdio
 
---stdio with space
+--flag with space
 `,
+        languages: `go=go
+.MOD=go.mod`,
+        rootMarkers: `go.mod
+go.work`,
+        settingsSections: "gopls, go",
         env: `A=1
 B= x=y 
 
 EMPTY=`,
-        settings: '{ "check": { "command": "clippy" } }',
+        settings: '{ "staticcheck": true }',
     });
 
     expect(parsed).toEqual({
         ok: true,
         value: {
+            name: "gopls",
             // A line is one argument, spaces included, so no quoting is needed.
-            command: ["./node_modules/.bin/tsc", "--lsp", "--stdio with space"],
+            command: ["gopls", "-mode=stdio", "--flag with space"],
+            // Leading dots are stripped and extensions are lowercased.
+            languages: { go: "go", mod: "go.mod" },
+            rootMarkers: ["go.mod", "go.work"],
+            settingsSections: ["gopls", "go"],
             // Values are taken literally after the first equals sign.
             env: { A: "1", B: " x=y ", EMPTY: "" },
-            settings: { check: { command: "clippy" } },
+            settings: { staticcheck: true },
         },
     });
 });
 
-test("empty fields mean the defaults", () => {
-    expect(
-        parseLanguageServerConfig({ command: " ", env: "", settings: " " }),
-    ).toEqual({
-        ok: true,
-        // Null and not an empty list, which the agent could not start.
-        value: { command: null, env: {}, settings: null },
+test("requires name, command and at least one language mapping", () => {
+    const parsed = parseLanguageServerConfig({
+        name: " ",
+        command: " ",
+        languages: "",
+        rootMarkers: "",
+        settingsSections: "",
+        env: "",
+        settings: "",
+    });
+
+    expect(parsed).toMatchObject({
+        ok: false,
+        errors: {
+            name: expect.any(String),
+            command: expect.any(String),
+            languages: expect.any(String),
+        },
     });
 });
 
@@ -53,7 +78,11 @@ A=2`,
     ],
 ])("refuses environment lines with %s", (_name, env) => {
     const parsed = parseLanguageServerConfig({
-        command: "",
+        name: "Test",
+        command: "test-lsp",
+        languages: "txt=plaintext",
+        rootMarkers: "",
+        settingsSections: "",
         env,
         settings: "",
     });
@@ -68,7 +97,11 @@ test.each(["{", "[]", "1", "null", '"text"'])(
     "refuses settings that are not a JSON object: %s",
     (settings) => {
         const parsed = parseLanguageServerConfig({
-            command: "",
+            name: "Test",
+            command: "test-lsp",
+            languages: "txt=plaintext",
+            rootMarkers: "",
+            settingsSections: "",
             env: "BROKEN",
             settings,
         });
@@ -86,7 +119,11 @@ test.each(["{", "[]", "1", "null", '"text"'])(
 
 test("a saved configuration reads back unchanged from its text", () => {
     const value = {
+        name: "Custom",
         command: ["node", "a b.js"],
+        languages: { ts: "typescript", js: "javascript" },
+        rootMarkers: ["package.json"],
+        settingsSections: ["custom"],
         env: { A: "1=2", B: "" },
         settings: { nested: [1, null] },
     };
@@ -98,19 +135,59 @@ test("a saved configuration reads back unchanged from its text", () => {
     });
 });
 
-test("the start request carries the whole configuration", () => {
-    const config = getLanguageServerConfig([], {
+test("builds discovery specs and start requests from a generic config", () => {
+    const ts = premadeLanguageServer("typescript");
+
+    if (ts === null) {
+        throw new Error("missing premade typescript config");
+    }
+
+    const scoped = {
+        ...ts,
         agentId: "a",
-        configRoot: "/main",
-        kind: "typescript",
+        path: "/home/code/worktrees",
+        env: { A: "1" },
+    };
+
+    expect(discoverySpec(scoped)).toEqual({
+        id: "typescript",
+        name: "TypeScript",
+        command: ["./node_modules/.bin/tsc", "--lsp", "--stdio"],
+        root_markers: ["node_modules/typescript/package.json"],
+        scope_path: "/home/code/worktrees",
     });
 
-    // A linked worktree runs in its own root with the main worktree's configuration.
-    expect(startRequest({ ...config, env: { A: "1" } }, "/worktree")).toEqual({
-        kind: "typescript",
-        project_root: "/worktree",
-        command: null,
+    // A worktree runs in its own project root while using the parent scope's config.
+    expect(startRequest(scoped, "/home/code/worktrees/feat-a")).toEqual({
+        config_id: "typescript",
+        name: "TypeScript",
+        project_root: "/home/code/worktrees/feat-a",
+        command: ["./node_modules/.bin/tsc", "--lsp", "--stdio"],
         env: { A: "1" },
         settings: null,
+        settings_sections: ["js/ts", "typescript", "javascript"],
+        watch_files: true,
+        watch_extensions: [
+            "ts",
+            "mts",
+            "cts",
+            "tsx",
+            "js",
+            "mjs",
+            "cjs",
+            "jsx",
+            "json",
+        ],
     });
+});
+
+test("lists parent directories and creates unique slug ids", () => {
+    expect(parentDirectories("/home/code/redoor-worktrees/feat-a")).toEqual([
+        "/home/code/redoor-worktrees",
+        "/home/code",
+        "/home",
+    ]);
+    expect(slugifyServerId("Pyright LSP", new Set(["pyright_lsp"]))).toBe(
+        "pyright_lsp_2",
+    );
 });

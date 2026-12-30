@@ -214,8 +214,17 @@ export const queryKeys = {
     languageServerList: (agentId: string) =>
         [...queryKeys.languageServers(agentId), "list"] as const,
     /** Which project and server fit one file. */
-    languageServerDiscovery: (agentId: string, path: string) =>
-        [...queryKeys.languageServers(agentId), "discovery", path] as const,
+    languageServerDiscovery: (
+        agentId: string,
+        path: string,
+        specsKey: string,
+    ) =>
+        [
+            ...queryKeys.languageServers(agentId),
+            "discovery",
+            path,
+            specsKey,
+        ] as const,
     languageServerLogs: (agentId: string, serverId: string) =>
         [...queryKeys.languageServers(agentId), "logs", serverId] as const,
     transfers: () => [...queryKeys.all, "transfers"] as const,

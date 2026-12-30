@@ -13,7 +13,7 @@ use super::diagnostics::DiagnosticsQuery;
 use super::framing::to_line;
 use super::logs::{MAX_LINE_BYTES, truncate};
 use bytes::Bytes;
-use redoor_protocol::api::language_servers::{LanguageServerActivity, LanguageServerKind};
+use redoor_protocol::api::language_servers::LanguageServerActivity;
 use serde::Deserialize;
 use serde_json::{Value, json, value::RawValue};
 use std::borrow::Cow;
@@ -120,10 +120,13 @@ pub(crate) enum ServerSignal {
 
 /// Protocol state of one server run.
 pub(crate) struct Proxy {
-    kind: LanguageServerKind,
     root: String,
     /// User settings: an object or null.
     settings: Value,
+    /// Section names under which this server asks for its own settings.
+    settings_sections: Vec<String>,
+    /// Whether the server advertised pull diagnostics (`capabilities.diagnosticProvider`).
+    pulls_diagnostics: bool,
     next_id: u64,
     pending: HashMap<u64, Pending>,
     /// The server's `initialize` result, kept to answer every window's own handshake.
@@ -136,11 +139,12 @@ pub(crate) struct Proxy {
 
 impl Proxy {
     /// Prepares the traffic of a server that runs in `root`.
-    pub(crate) fn new(kind: LanguageServerKind, root: String, settings: Value) -> Self {
+    pub(crate) fn new(root: String, settings: Value, settings_sections: Vec<String>) -> Self {
         Self {
-            kind,
             root,
             settings,
+            settings_sections,
+            pulls_diagnostics: false,
             next_id: 0,
             pending: HashMap::new(),
             initialize_result: None,
@@ -165,19 +169,19 @@ impl Proxy {
         self.waiting_initialize.is_some()
     }
 
-    /// Whether the server answers diagnostics questions instead of pushing diagnostics.
-    ///
-    /// rust-analyzer supports both and pushes to a client that does not claim to ask.
-    fn pulls_diagnostics(&self) -> bool {
-        self.kind == LanguageServerKind::Typescript
+    /// Whether the server advertised pull diagnostics (`diagnosticProvider`) and should be
+    /// asked after document changes instead of relying on pushed diagnostics alone.
+    pub(crate) fn pulls_diagnostics(&self) -> bool {
+        self.pulls_diagnostics
     }
 
     /// Builds the agent's own `initialize`, the first message of every server.
     ///
     /// The capabilities are those of the browser's client, because its features are what the
-    /// answers end up in.
+    /// answers end up in. Pull diagnostics and `serverStatusNotification` are always offered
+    /// so behavior is driven by what the server advertises rather than a hardcoded server kind.
     pub(crate) fn initialize(&mut self) -> Bytes {
-        let mut capabilities = json!({
+        let capabilities = json!({
             "general": {
                 "positionEncodings": ["utf-16"],
                 "markdown": {"parser": "marked"},
@@ -185,6 +189,7 @@ impl Proxy {
             "textDocument": {
                 "synchronization": {"didSave": true},
                 "publishDiagnostics": {"versionSupport": true},
+                "diagnostic": {"relatedDocumentSupport": false},
                 "completion": {
                     "completionItem": {
                         "snippetSupport": true,
@@ -208,15 +213,13 @@ impl Proxy {
                 "definition": {"linkSupport": false},
             },
             "window": {"showMessage": {}, "workDoneProgress": true},
-            "workspace": {"configuration": true, "workspaceFolders": true},
+            "workspace": {
+                "configuration": true,
+                "workspaceFolders": true,
+                "diagnostics": {"refreshSupport": true},
+            },
+            "experimental": {"serverStatusNotification": true},
         });
-        if self.pulls_diagnostics() {
-            capabilities["textDocument"]["diagnostic"] = json!({"relatedDocumentSupport": false});
-            capabilities["workspace"]["diagnostics"] = json!({"refreshSupport": true});
-        }
-        if self.kind == LanguageServerKind::RustAnalyzer {
-            capabilities["experimental"] = json!({"serverStatusNotification": true});
-        }
         let folder = self.workspace_folder();
         let mut params = json!({
             "processId": std::process::id(),
@@ -434,16 +437,23 @@ impl Proxy {
 
     /// Completes the agent's handshake and the one of a window that attached meanwhile.
     fn initialized(&mut self, result: Option<&RawValue>, error: Option<&RawValue>) -> ServerStep {
-        /// The part of an `initialize` result shown to people.
+        /// The part of an `initialize` result inspected by the agent.
         #[derive(Deserialize)]
         struct InitializeResult {
             #[serde(rename = "serverInfo")]
             server_info: Option<ServerInfo>,
+            capabilities: Option<ServerCapabilities>,
         }
         /// Name and version of a server.
         #[derive(Deserialize)]
         struct ServerInfo {
             version: Option<String>,
+        }
+        /// Capabilities the agent acts on itself.
+        #[derive(Deserialize)]
+        struct ServerCapabilities {
+            #[serde(rename = "diagnosticProvider")]
+            diagnostic_provider: Option<Value>,
         }
 
         let Some(result) = result.filter(|_| error.is_none()) else {
@@ -453,8 +463,13 @@ impl Proxy {
                 ..Default::default()
             };
         };
-        let version = serde_json::from_str::<InitializeResult>(result.get())
-            .ok()
+        let parsed = serde_json::from_str::<InitializeResult>(result.get()).ok();
+        self.pulls_diagnostics = parsed
+            .as_ref()
+            .and_then(|result| result.capabilities.as_ref())
+            .and_then(|caps| caps.diagnostic_provider.as_ref())
+            .is_some_and(|provider| provider.is_object() || provider.as_bool() == Some(true));
+        let version = parsed
             .and_then(|result| result.server_info)
             .and_then(|info| info.version)
             .map(|version| bounded(&version));
@@ -572,30 +587,22 @@ impl Proxy {
             .collect()
     }
 
-    /// Names under which a server asks for its own settings.
-    fn own_sections(&self) -> &'static [&'static str] {
-        match self.kind {
-            LanguageServerKind::Typescript => &["js/ts", "typescript", "javascript"],
-            LanguageServerKind::RustAnalyzer => &["rust-analyzer"],
-        }
-    }
-
-    /// Whether the settings are written with the section's name around them, as in an
-    /// editor's settings file, rather than being the section itself.
+    /// Whether the settings are written with one of this server's section names around them,
+    /// as in an editor's settings file, rather than being the section itself.
     fn settings_are_sectioned(&self) -> bool {
-        self.own_sections()
+        self.settings_sections
             .iter()
-            .any(|section| self.settings.get(section).is_some())
+            .any(|section| self.settings.get(section.as_str()).is_some())
     }
 
-    /// Settings in the form servers take as `initializationOptions`, where rust-analyzer
-    /// expects its section's content. `tsc` has no single section, so it gets everything.
+    /// Settings in the form servers take as `initializationOptions`: when a server has a
+    /// single settings section (such as `rust-analyzer`), unwrap it if the user wrapped their
+    /// settings in that key; otherwise pass the settings object as-is.
     fn own_settings(&self) -> &Value {
-        match self.kind {
-            LanguageServerKind::RustAnalyzer => {
-                self.settings.get("rust-analyzer").unwrap_or(&self.settings)
-            }
-            LanguageServerKind::Typescript => &self.settings,
+        if let [single] = self.settings_sections.as_slice() {
+            self.settings.get(single.as_str()).unwrap_or(&self.settings)
+        } else {
+            &self.settings
         }
     }
 
@@ -608,11 +615,11 @@ impl Proxy {
             return value;
         }
         let mut parts = section.split('.').peekable();
-        if !self.settings_are_sectioned() {
+        if !self.settings_sections.is_empty() && !self.settings_are_sectioned() {
             // The settings are the server's own section, so its name is not part of them.
             // Another section, such as `editor`, then has no settings at all.
             let named = parts.next().unwrap_or_default();
-            if !self.own_sections().contains(&named) {
+            if !self.settings_sections.iter().any(|own| own == named) {
                 return &Value::Null;
             }
         }
@@ -705,14 +712,18 @@ mod tests {
         serde_json::from_slice(bytes).unwrap()
     }
 
-    /// A proxy with the given settings that has not started its handshake.
-    fn proxy(kind: LanguageServerKind, settings: Value) -> Proxy {
-        Proxy::new(kind, "/project".to_string(), settings)
+    /// A proxy with the given settings and sections that has not started its handshake.
+    fn proxy(sections: &[&str], settings: Value) -> Proxy {
+        Proxy::new(
+            "/project".to_string(),
+            settings,
+            sections.iter().map(|section| section.to_string()).collect(),
+        )
     }
 
     /// A proxy whose server answered `initialize`.
     fn running() -> Proxy {
-        let mut proxy = proxy(LanguageServerKind::RustAnalyzer, Value::Null);
+        let mut proxy = proxy(&["rust-analyzer"], Value::Null);
         let id = parse(&proxy.initialize())["id"].clone();
         proxy
             .server_message(&message(
@@ -860,7 +871,7 @@ mod tests {
     /// A window that attaches early gets its handshake once the server is ready.
     #[test]
     fn early_initialize_is_answered_when_the_server_is_ready() {
-        let mut proxy = proxy(LanguageServerKind::RustAnalyzer, Value::Null);
+        let mut proxy = proxy(&["rust-analyzer"], Value::Null);
         let initialize = parse(&proxy.initialize());
         let step = proxy
             .window_message(&message(
@@ -888,7 +899,7 @@ mod tests {
     fn configuration_supports_sectioned_and_flat_settings() {
         let inner = json!({"check": {"command": "clippy"}});
         for settings in [json!({"rust-analyzer": inner}), inner.clone()] {
-            let mut proxy = proxy(LanguageServerKind::RustAnalyzer, settings);
+            let mut proxy = proxy(&["rust-analyzer"], settings);
             // rust-analyzer wants the section's content, however it was written.
             assert_eq!(
                 parse(&proxy.initialize())["params"]["initializationOptions"],
@@ -910,12 +921,16 @@ mod tests {
             );
         }
         let typescript = proxy(
-            LanguageServerKind::Typescript,
+            &["js/ts", "typescript", "javascript"],
             json!({"typescript": {"a": 1}}),
         );
         // Only the sections written down are answered once any is named.
         assert_eq!(typescript.section(Some("typescript")), &json!({"a": 1}));
         assert_eq!(typescript.section(Some("js/ts")), &Value::Null);
+
+        // Without configured sections, dotted lookup traverses the settings object directly.
+        let generic = proxy(&[], json!({"gopls": {"staticcheck": true}}));
+        assert_eq!(generic.section(Some("gopls.staticcheck")), &json!(true));
     }
 
     /// The server's own requests never need a window.
@@ -972,16 +987,24 @@ mod tests {
         );
     }
 
-    /// Only tsc is asked for diagnostics; claiming support makes rust-analyzer stop pushing.
+    /// Pull diagnostics are enabled when the server advertises `diagnosticProvider`.
     #[test]
-    fn only_typescript_is_told_that_diagnostics_are_pulled() {
-        for (kind, pulls) in [
-            (LanguageServerKind::Typescript, true),
-            (LanguageServerKind::RustAnalyzer, false),
+    fn pull_diagnostics_follow_server_capabilities() {
+        for (capabilities, expected) in [
+            (
+                json!({"diagnosticProvider": {"interFileDependencies": true}}),
+                true,
+            ),
+            (json!({"diagnosticProvider": true}), true),
+            (json!({"hoverProvider": true}), false),
         ] {
-            let initialize = parse(&proxy(kind, Value::Null).initialize());
-            let text_document = &initialize["params"]["capabilities"]["textDocument"];
-            assert_eq!(text_document.get("diagnostic").is_some(), pulls);
+            let mut p = proxy(&[], Value::Null);
+            let id = parse(&p.initialize())["id"].clone();
+            p.server_message(&message(
+                json!({"id": id, "result": {"capabilities": capabilities}}),
+            ))
+            .unwrap();
+            assert_eq!(p.pulls_diagnostics(), expected);
         }
     }
 

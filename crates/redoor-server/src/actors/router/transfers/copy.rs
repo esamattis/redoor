@@ -625,7 +625,7 @@ impl RouterState {
                     source,
                     dest,
                     stage: RemoteStage::AwaitingDestination {
-                        source_command: match &target.source_rev {
+                        source_command: Box::new(match &target.source_rev {
                             // History streams a file or a plain tar, matching the upload kind.
                             Some(rev) => Command::GitDownload(request::GitDownload {
                                 path: target.source_path.clone(),
@@ -643,7 +643,7 @@ impl RouterState {
                                 }
                                 command
                             }
-                        },
+                        }),
                     },
                     source_finished: false,
                 })),
@@ -766,7 +766,7 @@ impl RouterState {
             .agents
             .by_id
             .get_mut(&source_agent_id)
-            .is_some_and(|source| source.send_command(source_id, source_command));
+            .is_some_and(|source| source.send_command(source_id, *source_command));
         if !queued {
             self.end_copy(
                 flow_id,

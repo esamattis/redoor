@@ -1,10 +1,7 @@
-import type { LanguageServerKind } from "#bindings/LanguageServerKind";
+import { PREMADE_LANGUAGE_SERVERS } from "#ui/user-state";
 
-/**
- * The LSP language id of each file type a language server is offered for. It doubles as the
- * list of supported files, so other files never cost the agent a discovery request.
- */
-const LANGUAGE_IDS = new Map([
+/** Common extension-to-LSP-languageId defaults when creating a new custom server config. */
+const COMMON_LANGUAGE_IDS = new Map<string, string>([
     ["ts", "typescript"],
     ["mts", "typescript"],
     ["cts", "typescript"],
@@ -14,21 +11,87 @@ const LANGUAGE_IDS = new Map([
     ["cjs", "javascript"],
     ["jsx", "javascriptreact"],
     ["rs", "rust"],
+    ["go", "go"],
+    ["py", "python"],
+    ["pyi", "python"],
+    ["zig", "zig"],
+    ["c", "c"],
+    ["h", "c"],
+    ["cc", "cpp"],
+    ["cpp", "cpp"],
+    ["cxx", "cpp"],
+    ["hpp", "cpp"],
+    ["java", "java"],
+    ["kt", "kotlin"],
+    ["rb", "ruby"],
+    ["php", "php"],
+    ["sh", "shellscript"],
+    ["bash", "shellscript"],
+    ["zsh", "shellscript"],
+    ["lua", "lua"],
+    ["css", "css"],
+    ["scss", "scss"],
+    ["html", "html"],
+    ["json", "json"],
+    ["jsonc", "jsonc"],
+    ["yaml", "yaml"],
+    ["yml", "yaml"],
+    ["toml", "toml"],
+    ["md", "markdown"],
+    ["sql", "sql"],
+    ["nix", "nix"],
+    ["ex", "elixir"],
+    ["exs", "elixir"],
+    ["hs", "haskell"],
+    ["ml", "ocaml"],
+    ["swift", "swift"],
+    ["cs", "csharp"],
+    ["vue", "vue"],
+    ["svelte", "svelte"],
 ]);
 
-/** Names the servers the way their users know them. */
-export const languageServerNames = {
-    typescript: "TypeScript",
-    rust_analyzer: "rust-analyzer",
-} satisfies Record<LanguageServerKind, string>;
+/** Lowercase file extension without leading dot, or null when the filename has none. */
+export function fileExtension(path: string): string | null {
+    const fileName = path.split("/").at(-1) ?? "";
+    const match = /\.([^./]+)$/.exec(fileName);
 
-/** The language id a file is opened with, or null when no supported server handles it. */
-export function languageIdForPath(path: string): string | null {
-    const extension = /\.([a-z]+)$/.exec(path)?.[1];
+    return match?.[1] === undefined ? null : match[1].toLowerCase();
+}
 
-    return extension === undefined
-        ? null
-        : (LANGUAGE_IDS.get(extension) ?? null);
+/** Guesses a sensible LSP `languageId` for an extension when adding a custom server. */
+export function guessLanguageId(extension: string): string {
+    const lower = extension.toLowerCase();
+
+    return COMMON_LANGUAGE_IDS.get(lower) ?? lower;
+}
+
+/**
+ * The LSP language id a file is opened with. Uses `languages` when supplied (from the matched
+ * server config), otherwise checks the premade built-in configs.
+ */
+export function languageIdForPath(
+    path: string,
+    languages?: Readonly<Record<string, string>>,
+): string | null {
+    const extension = fileExtension(path);
+
+    if (extension === null) {
+        return null;
+    }
+
+    if (languages !== undefined) {
+        return languages[extension] ?? null;
+    }
+
+    for (const premade of PREMADE_LANGUAGE_SERVERS) {
+        const id = premade.languages[extension];
+
+        if (id !== undefined) {
+            return id;
+        }
+    }
+
+    return null;
 }
 
 /** Builds the `file:` URI a document is opened with in the language server. */

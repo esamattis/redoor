@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
     afterAll,
@@ -94,14 +94,42 @@ describe("language server discovery", () => {
 
         // The path need not exist yet; the editor asks for new files too.
         expect(found.candidate).toMatchObject({
-            kind: "typescript",
+            config_id: "typescript",
+            name: "TypeScript",
             project_root: root,
-            config_root: realpathSync(root),
             executable: null,
             version: "5.9.0",
         });
         // The user learns that an upgrade would help.
         expect(found.candidate?.problem).toContain("7");
+
+        // Custom specs discover arbitrary languages by root markers and keep project root separate from scope.
+        const customRoot = join(root, "worktrees/feat-a");
+        mkdirSync(join(customRoot, "cmd"), { recursive: true });
+        writeFileSync(join(customRoot, "go.mod"), "module example.com/a\n");
+
+        const custom = await agent.discoverLanguageServer(
+            join(customRoot, "cmd/main.go"),
+            {
+                servers: [
+                    {
+                        id: "gopls",
+                        name: "gopls",
+                        command: [process.execPath],
+                        root_markers: ["go.mod"],
+                        scope_path: join(root, "worktrees"),
+                    },
+                ],
+            },
+        );
+
+        expect(custom.candidate).toMatchObject({
+            config_id: "gopls",
+            name: "gopls",
+            project_root: customRoot,
+            executable: process.execPath,
+            problem: null,
+        });
 
         // Unsupported languages have no candidate rather than an error.
         expect(
@@ -121,9 +149,9 @@ describe("language server lifecycle", () => {
 
         // The answer comes before the server is ready.
         expect(server).toMatchObject({
-            kind: "rust_analyzer",
+            config_id: "rust_analyzer",
+            name: "rust-analyzer",
             project_root: root,
-            config_root: realpathSync(root),
             command: request.command,
             attached: false,
         });

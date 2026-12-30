@@ -3,15 +3,19 @@ import { expect, test } from "vitest";
 import {
     commitDeviceOrder,
     defaultUserState,
-    getLanguageServerConfig,
+    deleteLanguageServerConfig,
+    effectiveLanguageServerConfigs,
     getOpenFileParentLabels,
     getStaleOpenFiles,
     isPreviewApproved,
     openFileAtLine,
+    PREMADE_LANGUAGE_SERVERS,
+    premadeLanguageServer,
     PREVIEW_APPROVAL_TTL_MS,
     reorderBookmarks,
     reorderOpenFiles,
     resolveDeviceOrder,
+    resolveLanguageServerConfig,
     setLanguageServerConfig,
     setOpenFileLine,
     setPreviewApproval,
@@ -506,47 +510,144 @@ test("revoking and approving drop lapsed approvals so the list stays bounded", (
     ).toEqual([fresh]);
 });
 
-test("language server configurations survive malformed fields and are kept per project", () => {
-    const target = {
-        agentId: "a",
-        configRoot: "/app",
-        kind: "typescript",
-    } as const;
-
-    const parsed = userStateSchema.parse({
-        languageServers: [{ ...target, command: [], env: 1, settings: "x" }],
-    }).languageServers;
-
-    // A broken field falls back alone; in particular an empty command is not a command.
-    expect(parsed).toEqual([
-        { ...target, suggest: true, command: null, env: {}, settings: null },
-    ]);
+test("language server configs resolve by pure path-prefix precedence and migrate legacy entries", () => {
     // Documents from before language servers must load.
     expect(userStateSchema.parse({}).languageServers).toEqual([]);
 
-    const configured = setLanguageServerConfig([], {
-        ...getLanguageServerConfig([], target),
+    // Legacy entries are migrated to path-prefix scoped generic configs.
+    const migrated = userStateSchema.parse({
+        languageServers: [
+            {
+                agentId: "a",
+                configRoot: "/app/",
+                kind: "typescript",
+                suggest: false,
+                command: null,
+                env: { FOO: "bar" },
+                settings: { a: 1 },
+            },
+            // Malformed entries are skipped individually instead of dropping the whole list.
+            { invalid: true },
+        ],
+    }).languageServers;
+
+    expect(migrated).toHaveLength(1);
+    expect(migrated[0]).toMatchObject({
+        id: "typescript",
+        name: "TypeScript",
+        agentId: "a",
+        path: "/app",
+        command: ["./node_modules/.bin/tsc", "--lsp", "--stdio"],
         suggest: false,
+        env: { FOO: "bar" },
+        settings: { a: 1 },
     });
 
-    expect(getLanguageServerConfig(configured, target).suggest).toBe(false);
-    // Turning the suggestion off for one project must not silence another one.
-    expect(
-        getLanguageServerConfig(configured, { ...target, configRoot: "/b" })
-            .suggest,
-    ).toBe(true);
-    expect(
-        getLanguageServerConfig(configured, {
-            ...target,
-            kind: "rust_analyzer",
-        }).suggest,
-    ).toBe(true);
+    const ts = premadeLanguageServer("typescript");
 
-    // Going back to the defaults leaves nothing behind in the settings document.
+    if (ts === null) {
+        throw new Error("missing premade typescript config");
+    }
+    const accountOverride = {
+        ...ts,
+        agentId: null,
+        path: null,
+        env: { LEVEL: "account" },
+    };
+    const deviceOverride = {
+        ...ts,
+        agentId: "dev1",
+        path: null,
+        env: { LEVEL: "device" },
+    };
+    const subtreeOverride = {
+        ...ts,
+        agentId: "dev1",
+        path: "/home/code/worktrees",
+        env: { LEVEL: "subtree" },
+    };
+    const projectOverride = {
+        ...ts,
+        agentId: "dev1",
+        path: "/home/code/worktrees/feat-a",
+        env: { LEVEL: "project" },
+    };
+
+    const configs = [
+        accountOverride,
+        deviceOverride,
+        subtreeOverride,
+        projectOverride,
+    ];
+
+    // Deepest path prefix wins on that device.
     expect(
-        setLanguageServerConfig(
-            configured,
-            getLanguageServerConfig([], target),
-        ),
-    ).toEqual([]);
+        resolveLanguageServerConfig(configs, {
+            agentId: "dev1",
+            path: "/home/code/worktrees/feat-a/src/index.ts",
+            id: "typescript",
+        }).effective?.env,
+    ).toEqual({ LEVEL: "project" });
+
+    // Sibling worktree inherits the parent subtree config.
+    expect(
+        resolveLanguageServerConfig(configs, {
+            agentId: "dev1",
+            path: "/home/code/worktrees/feat-b/src/index.ts",
+            id: "typescript",
+        }).effective?.env,
+    ).toEqual({ LEVEL: "subtree" });
+
+    // Strict directory boundary: /home/code/worktrees-other does not match /home/code/worktrees.
+    expect(
+        resolveLanguageServerConfig(configs, {
+            agentId: "dev1",
+            path: "/home/code/worktrees-other/src/index.ts",
+            id: "typescript",
+        }).effective?.env,
+    ).toEqual({ LEVEL: "device" });
+
+    // Another device falls back to account-wide.
+    expect(
+        resolveLanguageServerConfig(configs, {
+            agentId: "dev2",
+            path: "/home/code/worktrees/feat-a/src/index.ts",
+            id: "typescript",
+        }).effective?.env,
+    ).toEqual({ LEVEL: "account" });
+
+    // Custom servers appear alongside premade defaults in effective configs.
+    const gopls = {
+        id: "gopls",
+        name: "gopls",
+        agentId: null,
+        path: null,
+        command: ["gopls"],
+        languages: { go: "go" },
+        rootMarkers: ["go.mod"],
+        settingsSections: ["gopls"],
+        watchFiles: false,
+        suggest: true,
+        env: {},
+        settings: null,
+    };
+    const effective = effectiveLanguageServerConfigs([gopls], "dev1", "/repo");
+    expect(effective.map((c) => c.id)).toEqual([
+        "gopls",
+        ...PREMADE_LANGUAGE_SERVERS.map((c) => c.id),
+    ]);
+
+    // Saving an account-wide premade config back to its default deletes the saved entry.
+    const saved = setLanguageServerConfig([], accountOverride);
+    expect(saved).toHaveLength(1);
+    expect(setLanguageServerConfig(saved, ts)).toEqual([]);
+
+    // Deleting a scoped entry removes only that slot.
+    expect(
+        deleteLanguageServerConfig(configs, {
+            id: "typescript",
+            agentId: "dev1",
+            path: "/home/code/worktrees/feat-a",
+        }),
+    ).toHaveLength(3);
 });

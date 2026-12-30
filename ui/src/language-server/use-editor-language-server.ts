@@ -3,8 +3,14 @@ import { useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 
 import type { Agent } from "#ui/api-client";
-import { languageIdForPath } from "#ui/language-server/files";
+import { discoverySpec } from "#ui/language-server/config";
 import {
+    fileExtension,
+    guessLanguageId,
+    languageIdForPath,
+} from "#ui/language-server/files";
+import {
+    isLanguageServersUnsupportedError,
     languageServerDiscoveryQueryOptions,
     languageServerListQueryOptions,
 } from "#ui/language-server/queries";
@@ -16,7 +22,12 @@ import {
 } from "#ui/language-server/selection";
 import { editorLanguageServerStatus } from "#ui/language-server/status";
 import { useLanguageServerActions } from "#ui/language-server/use-language-server-actions";
-import { getLanguageServerConfig, useUserState } from "#ui/user-state";
+import {
+    effectiveLanguageServerConfigs,
+    resolveLanguageServerConfig,
+    useUserState,
+} from "#ui/user-state";
+import type { LanguageServerConfig } from "#ui/user-state";
 
 const rootRouteApi = getRouteApi("__root__");
 
@@ -26,8 +37,8 @@ const NO_SERVERS: never[] = [];
 /**
  * Finds the language server of the file in the editor, attaches this window when one runs and
  * gives the toolbar and the banner what they show. Everything here only reads and attaches;
- * starting a server is left to `start`, which a click calls. Null `project` means the file has
- * no server to talk about.
+ * starting a server is left to `start`, which a click calls. Null `project` means no server
+ * currently matches this file, though the toolbar menu still allows adding one.
  */
 export function useEditorLanguageServer(props: {
     agent: Agent;
@@ -48,54 +59,121 @@ export function useEditorLanguageServer(props: {
         languageServers.getSnapshot,
     );
 
-    const enabled = props.enabled && languageIdForPath(filePath) !== null;
+    const extension = fileExtension(filePath);
+    const origin = languageServers.originOf(agent.id, filePath);
+
+    const matchingConfigs = React.useMemo(() => {
+        if (!props.enabled || extension === null) {
+            return [];
+        }
+
+        return effectiveLanguageServerConfigs(
+            userState.languageServers,
+            agent.id,
+            filePath,
+        ).filter((config) => config.languages[extension] !== undefined);
+    }, [
+        agent.id,
+        extension,
+        filePath,
+        props.enabled,
+        userState.languageServers,
+    ]);
+
+    const discoverySpecs = React.useMemo(
+        () => matchingConfigs.map(discoverySpec),
+        [matchingConfigs],
+    );
+
+    const canDiscover = props.enabled && discoverySpecs.length > 0;
+    const shouldList = canDiscover || (props.enabled && origin !== null);
 
     const discovery = useQuery({
-        ...languageServerDiscoveryQueryOptions(agent, filePath),
-        enabled,
+        ...languageServerDiscoveryQueryOptions(agent, filePath, discoverySpecs),
+        enabled: canDiscover,
     });
 
     const list = useQuery({
         ...languageServerListQueryOptions(agent),
-        enabled,
+        enabled: shouldList,
     });
 
     const servers = list.data?.servers ?? NO_SERVERS;
 
     // A dependency reached from a project needs no discovery to stay on that project's server.
     const isKnown =
-        enabled &&
+        shouldList &&
         list.data !== undefined &&
-        (!discovery.isPending || isDependencyPath(filePath));
+        (!canDiscover || !discovery.isPending || isDependencyPath(filePath));
 
     const project = isKnown
         ? selectLanguageServer({
               agentId: agent.id,
               path: filePath,
-              candidate: discovery.data ?? null,
-              origin: languageServers.originOf(agent.id, filePath),
+              candidate: canDiscover ? (discovery.data ?? null) : null,
+              origin,
               servers,
           })
         : null;
 
     const actions = useLanguageServerActions(agent);
-    const kind = project?.target.kind;
+    const configId = project?.target.configId;
+    const serverName = project?.target.name;
     const projectRoot = project?.target.projectRoot;
+
+    const resolvedConfig =
+        project === null
+            ? { effective: null, saved: null }
+            : resolveLanguageServerConfig(userState.languageServers, {
+                  agentId: agent.id,
+                  path: project.target.projectRoot,
+                  id: project.target.configId,
+              });
+
+    const languageId =
+        project === null
+            ? null
+            : (languageIdForPath(
+                  filePath,
+                  resolvedConfig.effective?.languages,
+              ) ??
+              languageIdForPath(filePath) ??
+              (extension === null ? "plaintext" : guessLanguageId(extension)));
 
     // Before attaching, so the file's document opens as soon as the server is ready.
     React.useEffect(() => {
-        if (kind === undefined || projectRoot === undefined) {
+        if (
+            configId === undefined ||
+            serverName === undefined ||
+            projectRoot === undefined ||
+            languageId === null
+        ) {
             return;
         }
 
         languageServers.showFile({
             bufferKey,
             path: filePath,
-            target: { agentId: agent.id, kind, projectRoot },
+            target: {
+                agentId: agent.id,
+                configId,
+                name: serverName,
+                projectRoot,
+            },
+            languageId,
         });
 
         return () => languageServers.leaveFile(bufferKey);
-    }, [agent.id, bufferKey, filePath, kind, languageServers, projectRoot]);
+    }, [
+        agent.id,
+        bufferKey,
+        configId,
+        filePath,
+        languageId,
+        languageServers,
+        projectRoot,
+        serverName,
+    ]);
 
     const attachToLiveServer = React.useEffectEvent(() => {
         if (
@@ -122,18 +200,23 @@ export function useEditorLanguageServer(props: {
         }
     }, [listedAt, projectRoot, serverId]);
 
-    if (project === null) {
-        return { project: null, notice: snapshot.notice, actions };
+    const isUnsupported =
+        isLanguageServersUnsupportedError(discovery.error) ||
+        isLanguageServersUnsupportedError(list.error);
+
+    if (project === null || resolvedConfig.effective === null) {
+        return {
+            project: null,
+            matchingConfigs,
+            isUnsupported,
+            notice: snapshot.notice,
+            actions,
+        };
     }
 
+    const config = resolvedConfig.effective;
     const targetKey = languageServerTargetKey(project.target);
     const connection = snapshot.connections.get(targetKey) ?? null;
-
-    const config = getLanguageServerConfig(userState.languageServers, {
-        agentId: agent.id,
-        configRoot: project.configRoot,
-        kind: project.target.kind,
-    });
 
     const status = actions.start.isPending
         ? ({ type: "starting" } as const)
@@ -146,7 +229,10 @@ export function useEditorLanguageServer(props: {
     const offerId = `${targetKey}:${status.type}:${connection?.serverId ?? project.server?.id ?? ""}`;
 
     /** Starts the project's server, or replaces the current run by a new one. */
-    const start = (replaces: string | null, startConfig = config) => {
+    const start = (
+        replaces: string | null,
+        startConfig: LanguageServerConfig = config,
+    ) => {
         actions.start.mutate({
             config: startConfig,
             projectRoot: project.target.projectRoot,
@@ -163,11 +249,12 @@ export function useEditorLanguageServer(props: {
                     ? project.server.id
                     : null,
             config,
+            savedConfig: resolvedConfig.saved,
             status,
-            /** Whether the server can be started: redoor found one or the user named one. */
+            /** Whether the server can be started: discovery found an executable or it is already running. */
             canStart:
-                config.command !== null ||
-                (project.candidate?.executable ?? null) !== null,
+                (project.candidate?.executable ?? null) !== null ||
+                project.server !== null,
             isOfferDismissed: snapshot.dismissed.has(offerId),
             dismissOffer: () => languageServers.dismiss(offerId),
             start,
@@ -175,6 +262,8 @@ export function useEditorLanguageServer(props: {
             takeOver: () => languageServers.takeOver(project.target),
             reconnect: () => languageServers.reconnect(project.target),
         },
+        matchingConfigs,
+        isUnsupported,
         notice: snapshot.notice,
         actions,
     };

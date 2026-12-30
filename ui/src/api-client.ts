@@ -168,6 +168,7 @@ import type { RewrapVaultFileRequest } from "#bindings/RewrapVaultFileRequest";
 import type { ReencryptVaultFileRequest } from "#bindings/ReencryptVaultFileRequest";
 import type { DiscoverLanguageServerRequest } from "#bindings/DiscoverLanguageServerRequest";
 import type { DiscoverLanguageServerResponse } from "#bindings/DiscoverLanguageServerResponse";
+import type { LanguageServerDiscoverySpec } from "#bindings/LanguageServerDiscoverySpec";
 import type { LanguageServerInfo } from "#bindings/LanguageServerInfo";
 import type { LanguageServerList } from "#bindings/LanguageServerList";
 import type { LanguageServerLogResponse } from "#bindings/LanguageServerLogResponse";
@@ -982,9 +983,15 @@ export class Agent {
     /** Asks which language server fits a file; it never starts or executes anything. */
     async discoverLanguageServer(
         path: string,
-        options: { signal?: AbortSignal } = {},
+        options: {
+            servers?: LanguageServerDiscoverySpec[];
+            signal?: AbortSignal;
+        } = {},
     ): Promise<DiscoverLanguageServerResponse> {
-        const request: DiscoverLanguageServerRequest = { path };
+        const request: DiscoverLanguageServerRequest = {
+            path,
+            servers: options.servers ?? [],
+        };
 
         return apiRequest<DiscoverLanguageServerResponse>(
             this.languageServersUrl("discover"),

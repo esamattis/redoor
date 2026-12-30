@@ -1037,10 +1037,10 @@ mod tests {
             "matches": [{"scope": {"type": "system"}, "unit": "a.service", "drop_in": false,
             "state": "needs_reload", "can_reload": true}]}));
         assert_round_trip::<DiscoverLanguageServer>(json!({"candidate": {
-            "kind": "rust_analyzer", "project_root": "/repo", "config_root": "/repo",
+            "config_id": "rust_analyzer", "name": "rust-analyzer", "project_root": "/repo",
             "executable": null, "version": null, "problem": "not found"}}));
-        let server = json!({"id": "00000000-0000-4000-8000-000000000000", "kind": "typescript",
-            "project_root": "/repo", "config_root": "/repo", "command": ["tsc"],
+        let server = json!({"id": "00000000-0000-4000-8000-000000000000", "config_id": "typescript",
+            "name": "TypeScript", "project_root": "/repo", "command": ["tsc"],
             "version": null, "status": {"type": "stopped", "reason": "failed",
             "message": "Exited with code 1", "at": 2}, "started_at": 1, "last_used_at": 1,
             "attached": false, "activity": {"title": "Indexing", "message": null,

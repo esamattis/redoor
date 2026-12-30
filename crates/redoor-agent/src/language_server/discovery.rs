@@ -6,11 +6,10 @@
 //! or over SSH get a minimal one that lacks tools such as rustup's.
 
 use super::process::{ProcessTree, find_in_path, is_executable, new_session};
-use crate::commands::git::worktree_list;
 use nix::sys::signal::Signal;
 use redoor_core::log;
 use redoor_protocol::{
-    api::language_servers::{LanguageServerCandidate, LanguageServerKind},
+    api::language_servers::{LanguageServerCandidate, LanguageServerDiscoverySpec},
     wire::log::Level,
 };
 use serde::Deserialize;
@@ -23,12 +22,16 @@ use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio::sync::Mutex;
 use tokio::time::Instant;
 
-/// Extensions `tsc --lsp` serves.
+/// Built-in config id for TypeScript 7+'s `tsc --lsp`.
+pub(crate) const TYPESCRIPT_CONFIG_ID: &str = "typescript";
+/// Built-in config id for `rust-analyzer`.
+pub(crate) const RUST_ANALYZER_CONFIG_ID: &str = "rust_analyzer";
+/// Portable default command program for TypeScript.
+const DEFAULT_TYPESCRIPT_PROGRAM: &str = "./node_modules/.bin/tsc";
+/// Extensions `tsc --lsp` serves when a caller asks for built-in autodiscovery.
 const TYPESCRIPT_EXTENSIONS: [&str; 8] = ["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"];
 /// First TypeScript release with a built-in language server.
 const FIRST_TYPESCRIPT_WITH_SERVER: u32 = 7;
-/// Arguments that make `tsc` a language server.
-const TYPESCRIPT_ARGUMENTS: [&str; 2] = ["--lsp", "--stdio"];
 /// Largest manifest that is read; real ones are far smaller.
 const MAX_MANIFEST_BYTES: u64 = 1024 * 1024;
 /// How long the login shell may take. Profiles can be slow, but discovery waits for it.
@@ -157,11 +160,38 @@ fn marked_path(output: &str) -> Option<OsString> {
     (!path.is_empty()).then(|| OsString::from(path))
 }
 
-/// Whether `path` is a file `tsc` serves.
-pub(crate) fn is_typescript(path: &Path) -> bool {
+/// Whether `path` has an extension served by TypeScript.
+fn is_typescript_extension(path: &Path) -> bool {
     path.extension()
         .and_then(|extension| extension.to_str())
         .is_some_and(|extension| TYPESCRIPT_EXTENSIONS.contains(&extension))
+}
+
+/// Built-in discovery spec for a file when the caller passed no explicit server list.
+fn builtin_specs_for_path(path: &Path) -> Vec<LanguageServerDiscoverySpec> {
+    if is_typescript_extension(path) {
+        vec![LanguageServerDiscoverySpec {
+            id: TYPESCRIPT_CONFIG_ID.into(),
+            name: "TypeScript".into(),
+            command: vec![
+                DEFAULT_TYPESCRIPT_PROGRAM.into(),
+                "--lsp".into(),
+                "--stdio".into(),
+            ],
+            root_markers: vec!["node_modules/typescript/package.json".into()],
+            scope_path: None,
+        }]
+    } else if path.extension().is_some_and(|extension| extension == "rs") {
+        vec![LanguageServerDiscoverySpec {
+            id: RUST_ANALYZER_CONFIG_ID.into(),
+            name: "rust-analyzer".into(),
+            command: vec!["rust-analyzer".into()],
+            root_markers: vec!["Cargo.toml".into()],
+            scope_path: None,
+        }]
+    } else {
+        vec![]
+    }
 }
 
 /// The server that would serve a project, as found by reading files.
@@ -172,77 +202,141 @@ pub(crate) struct Installation {
     pub(crate) version: Option<String>,
 }
 
-/// Finds the server for the file at `path`; `None` when its language is not supported or it
-/// is not inside a project.
+/// Finds the first matching server for `path` from `specs` (or built-in specs when empty);
+/// `None` when no spec matches or the file is not inside a project.
 pub(crate) async fn discover(
     path: &Path,
+    specs: &[LanguageServerDiscoverySpec],
     login_path: &LoginPath,
 ) -> Option<LanguageServerCandidate> {
-    let (kind, root) = if is_typescript(path) {
-        (LanguageServerKind::Typescript, typescript_root(path).await?)
-    } else if path.extension().is_some_and(|extension| extension == "rs") {
-        (LanguageServerKind::RustAnalyzer, cargo_root(path).await?)
+    let fallback;
+    let specs = if specs.is_empty() {
+        fallback = builtin_specs_for_path(path);
+        fallback.as_slice()
     } else {
-        return None;
+        specs
     };
-    let project_root = root.to_str()?.to_string();
-    let Installation { program, version } = installation(kind, &root, login_path).await;
-    let (executable, problem) = match program {
-        Ok(program) => (Some(program.to_string_lossy().into_owned()), None),
-        Err(problem) => (None, Some(problem)),
-    };
-    Some(LanguageServerCandidate {
-        kind,
-        config_root: config_root(&project_root).await,
-        project_root,
-        executable,
-        version,
-        problem,
-    })
+    for spec in specs {
+        let Some(root) = project_root(path, spec).await else {
+            continue;
+        };
+        let Some(project_root) = root.to_str().map(str::to_string) else {
+            continue;
+        };
+        let Installation { program, version } =
+            resolve_installation(&spec.id, &spec.command, &root, &login_path.get().await).await;
+        let (executable, problem) = match program {
+            Ok(program) => (Some(program.to_string_lossy().into_owned()), None),
+            Err(problem) => (None, Some(problem)),
+        };
+        return Some(LanguageServerCandidate {
+            config_id: spec.id.clone(),
+            name: spec.name.clone(),
+            project_root,
+            executable,
+            version,
+            problem,
+        });
+    }
+    None
 }
 
-/// Finds the installed server of `kind` for the project in `root`.
-pub(crate) async fn installation(
-    kind: LanguageServerKind,
+/// Whether a command uses the premade TypeScript program that benefits from native binary
+/// lookup and version checks.
+pub(crate) fn is_default_typescript_command(config_id: &str, command: &[String]) -> bool {
+    config_id == TYPESCRIPT_CONFIG_ID
+        && command.first().map(String::as_str) == Some(DEFAULT_TYPESCRIPT_PROGRAM)
+}
+
+/// Resolves the executable of a server command for `root` without running anything.
+pub(crate) async fn resolve_installation(
+    config_id: &str,
+    command: &[String],
     root: &Path,
-    login_path: &LoginPath,
+    path: &OsString,
 ) -> Installation {
-    match kind {
-        LanguageServerKind::Typescript => typescript_installation(root).await,
-        LanguageServerKind::RustAnalyzer => Installation {
-            program: rust_analyzer(login_path)
-                .await
-                .ok_or_else(|| "rust-analyzer was not found in PATH or ~/.cargo/bin".to_string()),
-            // It could only be read by running it.
+    let Some(program) = command.first() else {
+        return Installation {
+            program: Err("No command configured".into()),
             version: None,
-        },
+        };
+    };
+    // Built-in TypeScript hook: verify version >= 7 and prefer the native binary.
+    if is_default_typescript_command(config_id, command) {
+        return typescript_installation(root).await;
+    }
+    if program.contains('/') {
+        let candidate = root.join(program);
+        let program = if is_executable(&candidate).await {
+            Ok(candidate)
+        } else {
+            Err(format!("{program} was not found or is not executable"))
+        };
+        return Installation {
+            program,
+            version: None,
+        };
+    }
+    if let Some(found) = find_in_path(program, path).await {
+        return Installation {
+            program: Ok(found),
+            version: None,
+        };
+    }
+    // rustup installs rust-analyzer in ~/.cargo/bin, which may not be in a minimal PATH.
+    if program == "rust-analyzer" {
+        if let Some(found) = cargo_bin_rust_analyzer().await {
+            return Installation {
+                program: Ok(found),
+                version: None,
+            };
+        }
+        return Installation {
+            program: Err("rust-analyzer was not found in PATH or ~/.cargo/bin".into()),
+            version: None,
+        };
+    }
+    Installation {
+        program: Err(format!("{program} was not found in PATH")),
+        version: None,
     }
 }
 
-/// Arguments that make the discovered program of `kind` a language server.
-pub(crate) fn arguments(kind: LanguageServerKind) -> &'static [&'static str] {
-    match kind {
-        LanguageServerKind::Typescript => &TYPESCRIPT_ARGUMENTS,
-        LanguageServerKind::RustAnalyzer => &[],
+/// Resolves the project root for `path` according to `spec`.
+///
+/// Built-in Rust configs prefer an outer `Cargo.toml` declaring `[workspace]` over an inner
+/// crate's `Cargo.toml`. Generic configs with `root_markers` pick the nearest ancestor
+/// containing any marker. Configs with no `root_markers` run at `spec.scope_path` (when it
+/// contains `path`) or the file's parent directory.
+async fn project_root(path: &Path, spec: &LanguageServerDiscoverySpec) -> Option<PathBuf> {
+    if spec.root_markers.is_empty() {
+        if let Some(scope) = spec.scope_path.as_deref() {
+            let scope = Path::new(scope);
+            if scope.is_absolute() && path.starts_with(scope) && is_dir(scope).await {
+                return Some(normalize_path(scope));
+            }
+        }
+        return path.parent().map(normalize_path);
     }
-}
-
-/// Where the settings of the project in `root` are keyed, so every worktree of a repository
-/// shares them, also when it is reached through a link.
-pub(crate) async fn config_root(root: &str) -> String {
-    worktree_list::path_in_main_worktree(root.to_string())
-        .await
-        .unwrap_or_else(|| root.to_string())
-}
-
-/// Nearest ancestor of `path` with TypeScript installed.
-async fn typescript_root(path: &Path) -> Option<PathBuf> {
+    if spec.id == RUST_ANALYZER_CONFIG_ID
+        && spec.root_markers.len() == 1
+        && spec.root_markers[0] == "Cargo.toml"
+    {
+        return cargo_root(path).await;
+    }
     for directory in path.ancestors().skip(1) {
-        if is_file(&directory.join("node_modules/typescript/package.json")).await {
-            return Some(directory.to_path_buf());
+        for marker in &spec.root_markers {
+            if exists(&directory.join(marker)).await {
+                return Some(normalize_path(directory));
+            }
         }
     }
     None
+}
+
+/// Rebuilds a path from its components to drop trailing slashes and `.` segments.
+fn normalize_path(path: &Path) -> PathBuf {
+    path.components().collect()
 }
 
 /// The package a `.rs` file belongs to, or the workspace around it, since rust-analyzer
@@ -254,9 +348,9 @@ async fn cargo_root(path: &Path) -> Option<PathBuf> {
             continue;
         };
         if declares_workspace(&manifest) {
-            return Some(directory.to_path_buf());
+            return Some(normalize_path(directory));
         }
-        package.get_or_insert_with(|| directory.to_path_buf());
+        package.get_or_insert_with(|| normalize_path(directory));
     }
     package
 }
@@ -347,24 +441,24 @@ async fn native_typescript(package: &Path) -> Option<PathBuf> {
     None
 }
 
-/// Finds rust-analyzer in the login `PATH`, then where rustup puts it.
-async fn rust_analyzer(login_path: &LoginPath) -> Option<PathBuf> {
-    const NAME: &str = "rust-analyzer";
-    if let Some(program) = find_in_path(NAME, &login_path.get().await).await {
-        return Some(program);
-    }
+/// Finds rust-analyzer where rustup puts it.
+async fn cargo_bin_rust_analyzer() -> Option<PathBuf> {
     let program = redoor_core::paths::home()
         .ok()?
-        .join(".cargo/bin")
-        .join(NAME);
+        .join(".cargo/bin/rust-analyzer");
     is_executable(&program).await.then_some(program)
 }
 
-/// Whether `path` is a regular file, following links.
-async fn is_file(path: &Path) -> bool {
+/// Whether `path` exists (file or directory), following links.
+async fn exists(path: &Path) -> bool {
+    tokio::fs::metadata(path).await.is_ok()
+}
+
+/// Whether `path` is a directory, following links.
+async fn is_dir(path: &Path) -> bool {
     tokio::fs::metadata(path)
         .await
-        .is_ok_and(|metadata| metadata.is_file())
+        .is_ok_and(|metadata| metadata.is_dir())
 }
 
 /// Reads a manifest of sensible size.
@@ -379,7 +473,7 @@ async fn read_manifest(path: &Path) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use redoor_core::test_support::{TempDir, git_command};
+    use redoor_core::test_support::TempDir;
     use std::os::unix::fs::PermissionsExt;
 
     /// Writes a file and its directories.
@@ -403,7 +497,7 @@ mod tests {
 
     /// Discovers without a login shell; `path` is what it would report.
     async fn find(file: &Path, path: &Path) -> Option<LanguageServerCandidate> {
-        discover(file, &LoginPath::fixed(path)).await
+        discover(file, &[], &LoginPath::fixed(path)).await
     }
 
     /// Name of the platform package for this test host.
@@ -450,7 +544,8 @@ mod tests {
         let file = root.join("packages/app/src/main.tsx");
 
         let candidate = find(&file, &root.join("bin")).await.unwrap();
-        assert_eq!(candidate.kind, LanguageServerKind::Typescript);
+        assert_eq!(candidate.config_id, TYPESCRIPT_CONFIG_ID);
+        assert_eq!(candidate.name, "TypeScript");
         assert_eq!(candidate.project_root, root.to_str().unwrap());
         // The native binary needs no Node.js on PATH.
         assert_eq!(candidate.executable.as_deref(), native.to_str());
@@ -511,40 +606,48 @@ mod tests {
         assert_eq!(find(&root.join("a/build.py"), &bin).await, None);
     }
 
-    /// Linked worktrees share the settings of the main one.
+    /// Generic custom specs match by root markers or fall back to their scope path.
     #[tokio::test]
-    async fn linked_worktree_maps_to_the_main_worktree() {
+    async fn custom_spec_discovers_by_root_markers_and_scope_fallback() {
         let (_directory, root) = fixture();
-        let main = root.join("main");
-        let linked = root.join("linked");
-        write(&main.join("sub/Cargo.toml"), "[package]\nname = \"a\"\n");
-        for arguments in [
-            vec!["init", "-q"],
-            vec!["add", "."],
-            vec!["commit", "-q", "-m", "x"],
-            vec!["worktree", "add", "-q", "../linked"],
-        ] {
-            let status = git_command()
-                .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
-                .args(&arguments)
-                .current_dir(&main)
-                .status()
-                .unwrap();
-            assert!(status.success(), "git {arguments:?} failed");
-        }
-        let expected = main.join("sub");
-        let link = root.join("link");
-        std::os::unix::fs::symlink(&main, &link).unwrap();
-        for worktree in [&main, &linked, &link] {
-            let candidate = find(&worktree.join("sub/src/lib.rs"), &root).await.unwrap();
-            // The server runs on the files of the checkout that is open.
-            assert_eq!(
-                candidate.project_root,
-                worktree.join("sub").to_str().unwrap()
-            );
-            // The user configures the project once.
-            assert_eq!(candidate.config_root, expected.to_str().unwrap());
-        }
+        let marker = root.join("was-executed");
+        let bin = root.join("bin");
+        write_program(&bin.join("gopls"), &marker);
+        let worktree = root.join("worktrees/feat-a");
+        write(&worktree.join("go.mod"), "module example.com/a\n");
+        let file = worktree.join("cmd/main.go");
+
+        let spec = LanguageServerDiscoverySpec {
+            id: "gopls".into(),
+            name: "gopls".into(),
+            command: vec!["gopls".into()],
+            root_markers: vec!["go.mod".into(), "go.work".into()],
+            scope_path: Some(root.join("worktrees").to_str().unwrap().into()),
+        };
+        let candidate = discover(&file, &[spec], &LoginPath::fixed(&bin))
+            .await
+            .unwrap();
+        // Root markers separate each worktree's server root from the broader config scope.
+        assert_eq!(candidate.config_id, "gopls");
+        assert_eq!(candidate.project_root, worktree.to_str().unwrap());
+        assert_eq!(candidate.executable.as_deref(), bin.join("gopls").to_str());
+
+        // Without root markers, the server runs at the config's own scope path.
+        let no_markers = LanguageServerDiscoverySpec {
+            id: "custom".into(),
+            name: "Custom".into(),
+            command: vec!["gopls".into()],
+            root_markers: vec![],
+            scope_path: Some(root.join("worktrees").to_str().unwrap().into()),
+        };
+        let candidate = discover(&file, &[no_markers], &LoginPath::fixed(&bin))
+            .await
+            .unwrap();
+        assert_eq!(
+            candidate.project_root,
+            root.join("worktrees").to_str().unwrap()
+        );
+        assert!(!marker.exists());
     }
 
     /// Workspace tables are recognized in every form Cargo accepts, and nothing else is.

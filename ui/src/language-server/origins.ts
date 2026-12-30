@@ -13,7 +13,8 @@ const originsSchema = z.array(
         path: z.string(),
         target: z.object({
             agentId: z.string(),
-            kind: z.enum(["typescript", "rust_analyzer"]),
+            configId: z.string(),
+            name: z.string(),
             projectRoot: z.string(),
         }),
     }),

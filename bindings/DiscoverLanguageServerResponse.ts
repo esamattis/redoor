@@ -2,7 +2,6 @@
 import type { LanguageServerCandidate } from "./LanguageServerCandidate";
 
 /**
- * The language server that fits a file, if redoor supports its language and the file is
- * inside a project.
+ * The language server that fits a file, if one matches its language and project.
  */
 export type DiscoverLanguageServerResponse = { candidate: LanguageServerCandidate | null, };

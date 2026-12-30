@@ -3,7 +3,12 @@
 use axum::{Extension, Json, extract::State as AxumState, http::StatusCode};
 use redoor_protocol::api::server::ServerInfoResponse;
 
-use super::{access::Principal, error::ApiError, state::ServerState};
+use super::{
+    access::Principal,
+    error::ApiError,
+    state::ServerState,
+    user_state::{USER_STATE_FILE, user_directory},
+};
 
 /// Route: `GET /api/v1/server` returns identity and bootstrap settings for the authenticated UI,
 /// including the signed-in user's own `agent_token` (lazily creating `account.json` if needed).
@@ -16,6 +21,9 @@ pub(crate) async fn server_info_handler(
         .ensure_agent_token(principal.owner())
         .await
         .map_err(|error| ApiError::internal(format!("Failed to load user agent token: {error}")))?;
+    let user_state_path = user_directory(&state.runtime.paths, principal.owner())
+        .map_err(|error| ApiError::internal(format!("Failed to locate user state: {error}")))?
+        .join(USER_STATE_FILE);
     let binary = redoor_core::identity::current_binary_identity();
     // Home page shows which on-disk binary is serving so upgrades can be verified.
     let (exe_path, external_ip) = tokio::join!(
@@ -29,6 +37,7 @@ pub(crate) async fn server_info_handler(
             app_name: state.runtime.paths.app_name().to_string(),
             agent_token,
             config_path: state.config_path.display().to_string(),
+            user_state_path: user_state_path.display().to_string(),
             self_signed_tls: state.self_signed_tls,
             exe_path,
             external_ip,

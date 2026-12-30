@@ -6,7 +6,6 @@ import type { LanguageServerLogLine } from "#bindings/LanguageServerLogLine";
 import type { LanguageServerLogSource } from "#bindings/LanguageServerLogSource";
 import type { Agent } from "#ui/api-client";
 import { Checkbox } from "#ui/components/checkbox";
-import { languageServerNames } from "#ui/language-server/files";
 import { languageServerLogsQueryOptions } from "#ui/language-server/queries";
 import { cn } from "#ui/utils/cn";
 import { getErrorMessage } from "#ui/utils/error";
@@ -91,7 +90,7 @@ export function LanguageServerLog(props: {
         >
             <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="min-w-0 font-semibold wrap-break-word text-slate-100">
-                    {languageServerNames[props.server.kind]} log
+                    {props.server.name} log
                 </h2>
                 <div className="flex items-center gap-2">
                     <Checkbox

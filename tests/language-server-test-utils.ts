@@ -256,12 +256,15 @@ export function fakeServerRequest(
     options: Partial<StartLanguageServerRequest> = {},
 ): StartLanguageServerRequest {
     return {
-        // Unlike the TypeScript kind it adds no messages of the agent's own.
-        kind: "rust_analyzer",
+        config_id: "rust_analyzer",
+        name: "rust-analyzer",
         project_root: projectRoot,
         command: [process.execPath, FAKE_SERVER],
         env: {},
         settings: null,
+        settings_sections: ["rust-analyzer"],
+        watch_files: false,
+        watch_extensions: [],
         ...options,
     };
 }

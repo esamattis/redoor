@@ -20,13 +20,13 @@ use nix::sys::signal::Signal;
 use redoor_core::log;
 use redoor_protocol::{
     api::language_servers::{
-        LanguageServerActivity, LanguageServerEvent, LanguageServerInfo, LanguageServerKind,
-        LanguageServerLogSource, LanguageServerStatus, LanguageServerStopReason,
+        LanguageServerActivity, LanguageServerEvent, LanguageServerInfo, LanguageServerLogSource,
+        LanguageServerStatus, LanguageServerStopReason,
     },
     ids::UnixTimestampMillis,
     wire::{log::Level, stream::MAX_TRANSFER_FRAME_PAYLOAD_BYTES},
 };
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::sync::{
     Arc, Mutex,
     atomic::{AtomicBool, Ordering},
@@ -181,16 +181,27 @@ pub(crate) fn failed_to_start(
     }
 }
 
+/// Configuration that shapes how a session talks to its server process.
+pub(crate) struct SessionConfig {
+    pub(crate) settings: serde_json::Value,
+    pub(crate) settings_sections: Vec<String>,
+    pub(crate) watch_files: bool,
+    pub(crate) watch_extensions: HashSet<String>,
+}
+
 /// Creates the session task of a started process. `info` describes it as starting.
 pub(crate) fn spawn_session(
     info: LanguageServerInfo,
-    settings: serde_json::Value,
+    config: SessionConfig,
     io: ServerIo,
     logs: ServerLogs,
 ) -> ServerHandle {
     let (commands_tx, commands) = mpsc::channel(COMMAND_QUEUE);
-    let kind = info.kind;
-    let mut proxy = Proxy::new(kind, info.project_root.clone(), settings);
+    let mut proxy = Proxy::new(
+        info.project_root.clone(),
+        config.settings,
+        config.settings_sections,
+    );
     let initialize = proxy.initialize();
     let (info_tx, info_rx) = watch::channel(info);
     let (to_server, server_input) = mpsc::channel(1);
@@ -208,7 +219,8 @@ pub(crate) fn spawn_session(
     let stopping = Arc::new(AtomicBool::new(false));
     let session = Session {
         stopping: stopping.clone(),
-        kind,
+        watch_files: config.watch_files,
+        watch_extensions: config.watch_extensions,
         commands,
         info: info_tx,
         logs: logs.clone(),
@@ -279,7 +291,8 @@ impl Stop {
 struct Session {
     /// Shared with the handles.
     stopping: Arc<AtomicBool>,
-    kind: LanguageServerKind,
+    watch_files: bool,
+    watch_extensions: HashSet<String>,
     commands: mpsc::Receiver<SessionCommand>,
     info: watch::Sender<LanguageServerInfo>,
     logs: ServerLogs,
@@ -552,7 +565,7 @@ impl Session {
 
     /// Whether the agent has to ask for diagnostics.
     fn pulls_diagnostics(&self) -> bool {
-        self.kind == LanguageServerKind::Typescript
+        self.proxy.pulls_diagnostics()
     }
 
     /// Handles one item of the server's output, or its end.
@@ -644,11 +657,12 @@ impl Session {
             info.status = LanguageServerStatus::Running;
             info.version = version;
         });
-        if self.kind == LanguageServerKind::Typescript {
+        if self.watch_files {
             let (changes, file_changes) = mpsc::channel(1);
             self.file_changes = Some(file_changes);
             self.tasks.spawn(watch_files(
                 root.into(),
+                self.watch_extensions.clone(),
                 self.attached.subscribe(),
                 changes,
                 self.logs.clone(),
@@ -764,7 +778,8 @@ impl Session {
             if let Some(stderr) = self.stderr.take() {
                 let _ = tokio::time::timeout(STDERR_DRAIN_TIMEOUT, stderr).await;
             }
-            message = explain_failure(self.kind, message, &self.logs.stderr_tail());
+            let command = self.info.borrow().command.clone();
+            message = explain_failure(&command, message, &self.logs.stderr_tail());
         }
         self.logs.redoor(format!("Stopped: {message}"));
         let window = self.window.take();
@@ -795,7 +810,7 @@ impl Session {
 /// Adds what the server printed to the message of a failed run, and what to do about the
 /// most common cause: rustup installs a `rust-analyzer` that only works once the component
 /// is there, which cannot be seen without running it.
-fn explain_failure(kind: LanguageServerKind, message: String, stderr: &str) -> String {
+fn explain_failure(command: &[String], message: String, stderr: &str) -> String {
     const COMPONENT_HINT: &str = "rustup component add rust-analyzer";
     let mut message = message;
     if !stderr.is_empty() {
@@ -804,7 +819,12 @@ fn explain_failure(kind: LanguageServerKind, message: String, stderr: &str) -> S
     let from_rustup = ["rustup", "toolchain"]
         .iter()
         .any(|word| stderr.contains(word));
-    if kind == LanguageServerKind::RustAnalyzer && from_rustup && !stderr.contains(COMPONENT_HINT) {
+    let is_rust_analyzer = stderr.contains("rust-analyzer")
+        || command
+            .first()
+            .and_then(|program| std::path::Path::new(program).file_name())
+            .is_some_and(|name| name == "rust-analyzer");
+    if is_rust_analyzer && from_rustup && !stderr.contains(COMPONENT_HINT) {
         message = format!("{message}\nTo install it, run `{COMPONENT_HINT}` in the project");
     }
     message
@@ -927,12 +947,17 @@ mod tests {
             output.write_all(message.as_bytes()).await.unwrap();
         }
 
-        /// Completes the handshake.
-        async fn initialize(&mut self) {
+        /// Completes the handshake with custom capabilities.
+        async fn initialize_with(&mut self, capabilities: Value) {
             let id = self.expect("initialize").await["id"].clone();
-            self.send(json!({"id": id, "result": {"capabilities": {"x": 1}}}))
+            self.send(json!({"id": id, "result": {"capabilities": capabilities}}))
                 .await;
             self.expect("initialized").await;
+        }
+
+        /// Completes the handshake.
+        async fn initialize(&mut self) {
+            self.initialize_with(json!({"x": 1})).await;
         }
 
         /// Ends the process.
@@ -954,7 +979,7 @@ mod tests {
     }
 
     /// Starts a session whose server is the returned peer.
-    fn start(kind: LanguageServerKind) -> (ServerHandle, Peer) {
+    fn start() -> (ServerHandle, Peer) {
         let (stdin, input) = tokio::io::duplex(1024);
         let (stdout, output) = tokio::io::duplex(1024);
         let (stderr, stderr_output) = tokio::io::duplex(1024);
@@ -962,9 +987,9 @@ mod tests {
         let now = UnixTimestampMillis::now();
         let info = LanguageServerInfo {
             id: LanguageServerId::new(),
-            kind,
+            config_id: "test".into(),
+            name: "Test".into(),
             project_root: "/nonexistent".into(),
-            config_root: "/nonexistent".into(),
             command: vec!["server".into()],
             version: None,
             status: LanguageServerStatus::Starting,
@@ -988,7 +1013,13 @@ mod tests {
             stderr: Some(tokio::io::split(stderr_output).1),
             exit: Some(exit_tx),
         };
-        let handle = spawn_session(info, Value::Null, io, ServerLogs::default());
+        let config = SessionConfig {
+            settings: Value::Null,
+            settings_sections: vec![],
+            watch_files: false,
+            watch_extensions: HashSet::new(),
+        };
+        let handle = spawn_session(info, config, io, ServerLogs::default());
         (handle, peer)
     }
 
@@ -1048,7 +1079,7 @@ mod tests {
     /// The whole life: attach while starting, handshake, traffic, takeover, stop.
     #[tokio::test(start_paused = true)]
     async fn serves_a_window_through_a_takeover_and_stop() {
-        let (server, mut peer) = start(LanguageServerKind::RustAnalyzer);
+        let (server, mut peer) = start();
         let mut first = attach(&server, false).await;
         send(
             &first,
@@ -1109,7 +1140,7 @@ mod tests {
     /// A page that reconnects gets past its own dead attachment without disturbing anyone.
     #[tokio::test(start_paused = true)]
     async fn reconnecting_page_replaces_its_own_attachment() {
-        let (server, mut peer) = start(LanguageServerKind::RustAnalyzer);
+        let (server, mut peer) = start();
         peer.initialize().await;
         let page = from_new_page(false);
         let old = server.attach(page).await.unwrap();
@@ -1134,7 +1165,7 @@ mod tests {
     /// While a run ends by itself it is marked, so a start does not hand it out.
     #[tokio::test(start_paused = true)]
     async fn run_that_ends_by_itself_is_marked_as_stopping() {
-        let (server, mut peer) = start(LanguageServerKind::RustAnalyzer);
+        let (server, mut peer) = start();
         peer.initialize().await;
         assert!(!server.is_stopping());
         // The detach limit asks the server to shut down, which it does not answer yet.
@@ -1146,7 +1177,7 @@ mod tests {
     /// A server nobody attaches to again is stopped after its detach limit.
     #[tokio::test(start_paused = true)]
     async fn stops_ten_minutes_after_the_window_left() {
-        let (server, mut peer) = start(LanguageServerKind::RustAnalyzer);
+        let (server, mut peer) = start();
         peer.initialize().await;
         let window = attach(&server, false).await;
         tokio::time::sleep(DETACHED_LIMIT * 2).await;
@@ -1164,7 +1195,7 @@ mod tests {
     /// Use postpones the idle stop; messages that are no use do not.
     #[tokio::test(start_paused = true)]
     async fn stops_an_attached_server_an_hour_after_its_last_use() {
-        let (server, mut peer) = start(LanguageServerKind::RustAnalyzer);
+        let (server, mut peer) = start();
         peer.initialize().await;
         let window = attach(&server, false).await;
         tokio::time::sleep(IDLE_LIMIT - Duration::from_secs(1)).await;
@@ -1193,7 +1224,7 @@ mod tests {
     /// A program that never speaks LSP does not stay `starting` forever.
     #[tokio::test(start_paused = true)]
     async fn silent_server_fails_after_the_initialize_timeout() {
-        let (server, _peer) = start(LanguageServerKind::RustAnalyzer);
+        let (server, _peer) = start();
         let (reason, message) = stopped(&server).await;
         assert_eq!(reason, LanguageServerStopReason::Failed);
         assert!(message.contains("initialize"), "{message}");
@@ -1202,7 +1233,7 @@ mod tests {
     /// A crash reports the exit status and what the program said last.
     #[tokio::test(start_paused = true)]
     async fn crash_quotes_stderr_and_hints_at_the_rustup_component() {
-        let (server, mut peer) = start(LanguageServerKind::RustAnalyzer);
+        let (server, mut peer) = start();
         peer.stderr
             .as_mut()
             .unwrap()
@@ -1221,7 +1252,7 @@ mod tests {
     /// Text on stdout, such as help output, fails at once instead of timing out.
     #[tokio::test(start_paused = true)]
     async fn output_that_is_not_lsp_fails_the_run() {
-        let (server, mut peer) = start(LanguageServerKind::RustAnalyzer);
+        let (server, mut peer) = start();
         let started = Instant::now();
         peer.output
             .as_mut()
@@ -1236,7 +1267,7 @@ mod tests {
     /// A window that reads nothing holds the server's output back, but not control.
     #[tokio::test(start_paused = true)]
     async fn stalled_window_does_not_block_a_takeover() {
-        let (server, mut peer) = start(LanguageServerKind::RustAnalyzer);
+        let (server, mut peer) = start();
         peer.initialize().await;
         let stalled = attach(&server, false).await;
         let flood = tokio::spawn(async move {
@@ -1267,8 +1298,9 @@ mod tests {
     /// Diagnostics that tsc only answers on request reach the window as pushed ones.
     #[tokio::test(start_paused = true)]
     async fn typescript_diagnostics_are_pulled_and_published() {
-        let (server, mut peer) = start(LanguageServerKind::Typescript);
-        peer.initialize().await;
+        let (server, mut peer) = start();
+        peer.initialize_with(json!({"diagnosticProvider": {"interFileDependencies": true}}))
+            .await;
         let mut window = attach(&server, false).await;
         // A document outside the project, as definitions into dependencies open them.
         let uri = "file:///elsewhere/lib.d.ts";
@@ -1299,7 +1331,7 @@ mod tests {
     /// the server stops.
     #[tokio::test(start_paused = true)]
     async fn activity_is_kept_while_detached_and_cleared_on_stop() {
-        let (server, mut peer) = start(LanguageServerKind::RustAnalyzer);
+        let (server, mut peer) = start();
         peer.initialize().await;
         let window = attach(&server, false).await;
         drop(window);
@@ -1332,7 +1364,7 @@ mod tests {
     /// Messages above one stream frame arrive whole.
     #[tokio::test(start_paused = true)]
     async fn large_messages_are_split_for_the_window() {
-        let (server, mut peer) = start(LanguageServerKind::RustAnalyzer);
+        let (server, mut peer) = start();
         peer.initialize().await;
         let mut window = attach(&server, false).await;
         let message = json!({"method": "big", "params": "y".repeat(300_000)});

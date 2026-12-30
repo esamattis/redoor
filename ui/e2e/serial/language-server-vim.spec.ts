@@ -3,7 +3,8 @@ import fs from "node:fs/promises";
 import path from "node:path";
 
 import { ApiClient } from "#ui/api-client";
-import { defaultUserState } from "#ui/user-state";
+import { startRequest } from "#ui/language-server/config";
+import { defaultUserState, premadeLanguageServer } from "#ui/user-state";
 import type { OpenFile } from "#ui/user-state";
 import { expect, test } from "../fixtures";
 import {
@@ -82,13 +83,15 @@ test.describe.serial("Language server in Vim mode", () => {
             },
         });
 
-        const server = await agent.startLanguageServer({
-            kind: "typescript",
-            project_root: testDirPath,
-            command: null,
-            env: {},
-            settings: null,
-        });
+        const ts = premadeLanguageServer("typescript");
+
+        if (ts === null) {
+            throw new Error("Expected premade TypeScript config");
+        }
+
+        const server = await agent.startLanguageServer(
+            startRequest(ts, testDirPath),
+        );
 
         await page.goto(deviceBrowserUrl(agentName, first.path));
         const editor = page.getByLabel("File editor", { exact: true });
@@ -165,13 +168,13 @@ export function farThing() {}
         await api.updateUserState({
             state: { ...defaultUserState, vimMode: true },
         });
-        await agent.startLanguageServer({
-            kind: "typescript",
-            project_root: root,
-            command: null,
-            env: {},
-            settings: null,
-        });
+        const ts = premadeLanguageServer("typescript");
+
+        if (ts === null) {
+            throw new Error("Expected premade TypeScript config");
+        }
+
+        await agent.startLanguageServer(startRequest(ts, root));
 
         await page.goto(deviceBrowserUrl(ctx.agentName, main));
         const editor = page.getByLabel("File editor", { exact: true });

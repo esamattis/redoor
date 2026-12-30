@@ -6,8 +6,8 @@
 
 use super::discovery::{self, LoginPath};
 use super::logs::ServerLogs;
-use super::process::{self, find_in_path, is_executable, signal_trees};
-use super::session::{ServerHandle, failed_to_start, spawn_session};
+use super::process::{self, is_executable, signal_trees};
+use super::session::{ServerHandle, SessionConfig, failed_to_start, spawn_session};
 use super::usage::list_processes;
 use nix::sys::signal::Signal;
 use redoor_core::log;
@@ -59,7 +59,7 @@ impl LanguageServers {
     ) -> Result<DiscoverLanguageServerResponse, CommandError> {
         let path = absolute(&request.path)?;
         Ok(DiscoverLanguageServerResponse {
-            candidate: discovery::discover(path, &self.login_path).await,
+            candidate: discovery::discover(path, &request.servers, &self.login_path).await,
         })
     }
 
@@ -115,7 +115,7 @@ impl LanguageServers {
             .filter(|server| {
                 let info = server.info();
                 !server.is_stopped()
-                    && info.kind == request.kind
+                    && info.config_id == request.config_id
                     && info.project_root == request.project_root
             })
             .cloned()
@@ -133,7 +133,6 @@ impl LanguageServers {
         };
         Ok(PreparedStart {
             command: self.command(&request, &path).await?,
-            config_root: discovery::config_root(&request.project_root).await,
             path,
             request,
         })
@@ -172,38 +171,34 @@ impl LanguageServers {
         Ok(info)
     }
 
-    /// The program and arguments to run: the user's command, or the discovered server.
+    /// Resolves the program in `request.command` for `request.project_root` and `path`.
     async fn command(
         &self,
         request: &StartLanguageServerRequest,
         path: &OsString,
     ) -> Result<Vec<String>, CommandError> {
         let root = Path::new(&request.project_root);
-        if let Some(command) = &request.command {
-            let mut command = command.clone();
-            let program = &command[0];
-            // Resolved here, because a spawn would look in the agent's own `PATH` and
-            // directory. A name that is not found is kept and fails with the system's error.
-            let resolved = if program.contains('/') {
-                Some(root.join(program))
-            } else {
-                find_in_path(program, path).await
-            };
-            if let Some(resolved) = resolved {
-                command[0] = resolved.to_string_lossy().into_owned();
-            }
+        let mut command = request.command.clone();
+        // Built-in TypeScript hook: verify version >= 7 and prefer the native binary.
+        if discovery::is_default_typescript_command(&request.config_id, &command) {
+            let program = discovery::resolve_installation(&request.config_id, &command, root, path)
+                .await
+                .program
+                .map_err(|problem| CommandError::new(CommandErrorKind::Conflict, problem))?;
+            command[0] = program.to_string_lossy().into_owned();
             return Ok(command);
         }
-        let program = discovery::installation(request.kind, root, &self.login_path)
+        // Resolved here, because a spawn would look in the agent's own `PATH` and directory.
+        // A name that is not found is kept and fails with the system's error when spawned.
+        let resolved = discovery::resolve_installation(&request.config_id, &command, root, path)
             .await
             .program
-            .map_err(|problem| CommandError::new(CommandErrorKind::Conflict, problem))?;
-        let mut command = vec![program.to_string_lossy().into_owned()];
-        command.extend(
-            discovery::arguments(request.kind)
-                .iter()
-                .map(|argument| argument.to_string()),
-        );
+            .ok();
+        if let Some(resolved) = resolved {
+            command[0] = resolved.to_string_lossy().into_owned();
+        } else if command[0].contains('/') {
+            command[0] = root.join(&command[0]).to_string_lossy().into_owned();
+        }
         Ok(command)
     }
 
@@ -217,7 +212,7 @@ impl LanguageServers {
     ) -> Result<LanguageServerInfo, CommandError> {
         validate(&mut request).await?;
         let info = self.require(id)?.info();
-        if info.kind != request.kind || info.project_root != request.project_root {
+        if info.config_id != request.config_id || info.project_root != request.project_root {
             return Err(invalid("The language server belongs to another project"));
         }
         let _starting = self.starting.lock().await;
@@ -298,7 +293,6 @@ impl LanguageServers {
 struct PreparedStart {
     request: StartLanguageServerRequest,
     command: Vec<String>,
-    config_root: String,
     path: OsString,
 }
 
@@ -309,7 +303,6 @@ impl PreparedStart {
         let Self {
             request,
             command,
-            config_root,
             path,
         } = self;
         let logs = ServerLogs::default();
@@ -323,9 +316,9 @@ impl PreparedStart {
         let now = UnixTimestampMillis::now();
         let info = LanguageServerInfo {
             id: LanguageServerId::new(),
-            kind: request.kind,
+            config_id: request.config_id,
+            name: request.name,
             project_root: request.project_root,
-            config_root,
             command,
             version: None,
             status: LanguageServerStatus::Starting,
@@ -341,13 +334,19 @@ impl PreparedStart {
                 logs.redoor(format!("Running as process {pid}"));
                 log!(
                     Level::Info,
-                    "Language server started: id={}, kind={:?}, root={}, pid={}",
+                    "Language server started: id={}, config_id={}, root={}, pid={}",
                     info.id,
-                    info.kind,
+                    info.config_id,
                     info.project_root,
                     pid
                 );
-                spawn_session(info, request.settings, io, logs)
+                let config = SessionConfig {
+                    settings: request.settings,
+                    settings_sections: request.settings_sections,
+                    watch_files: request.watch_files,
+                    watch_extensions: request.watch_extensions.into_iter().collect(),
+                };
+                spawn_session(info, config, io, logs)
             }
             Err(error) => {
                 let message = format!("Could not start {}: {error}", info.command[0]);
@@ -384,13 +383,21 @@ async fn validate(request: &mut StartLanguageServerRequest) -> Result<(), Comman
         .collect::<std::path::PathBuf>()
         .display()
         .to_string();
-    if let Some(command) = &request.command {
-        if command.first().is_none_or(|program| program.is_empty()) {
-            return Err(invalid("The command is empty"));
-        }
-        if command.iter().any(|part| part.contains('\0')) {
-            return Err(invalid("The command must not contain NUL characters"));
-        }
+    if request.config_id.trim().is_empty() {
+        return Err(invalid("The server config id is empty"));
+    }
+    if request.name.trim().is_empty() {
+        return Err(invalid("The server name is empty"));
+    }
+    if request
+        .command
+        .first()
+        .is_none_or(|program| program.is_empty())
+    {
+        return Err(invalid("The command is empty"));
+    }
+    if request.command.iter().any(|part| part.contains('\0')) {
+        return Err(invalid("The command must not contain NUL characters"));
     }
     for (name, value) in &request.env {
         if name.is_empty() || name.contains(['=', '\0']) || value.contains('\0') {
@@ -421,7 +428,7 @@ fn invalid(message: impl Into<String>) -> CommandError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use redoor_protocol::api::language_servers::{LanguageServerKind, LanguageServerStopReason};
+    use redoor_protocol::api::language_servers::LanguageServerStopReason;
     use serde_json::Value;
 
     /// A registry that does not run the developer's login shell.
@@ -435,11 +442,15 @@ mod tests {
     /// Starts `command` as the server of `root`.
     fn request(root: &Path, command: &[&str]) -> StartLanguageServerRequest {
         StartLanguageServerRequest {
-            kind: LanguageServerKind::RustAnalyzer,
+            config_id: "rust_analyzer".into(),
+            name: "rust-analyzer".into(),
             project_root: root.display().to_string(),
-            command: Some(command.iter().map(|part| part.to_string()).collect()),
+            command: command.iter().map(|part| part.to_string()).collect(),
             env: Default::default(),
             settings: Value::Null,
+            settings_sections: vec!["rust-analyzer".into()],
+            watch_files: false,
+            watch_extensions: vec![],
         }
     }
 
@@ -583,7 +594,7 @@ mod tests {
         let valid = request(directory.path(), &["./missing"]);
         let mut cases = vec![valid.clone(); 4];
         cases[0].project_root = "relative".into();
-        cases[1].command = Some(vec![]);
+        cases[1].command = vec![];
         cases[2].settings = Value::from(1);
         cases[3].env.insert("A=B".into(), "x".into());
         for case in cases {

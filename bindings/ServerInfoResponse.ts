@@ -18,6 +18,11 @@ agent_token: string,
  */
 config_path: string, 
 /**
+ * Absolute path of the signed-in user's UI state file on the server's machine, so the UI
+ * can link to where settings are stored. It may not exist before the first change.
+ */
+user_state_path: string, 
+/**
  * Whether the server serves HTTPS with its generated self-signed certificate, so the
  * agent config the UI renders turns certificate verification off.
  */

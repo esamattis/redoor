@@ -1,6 +1,7 @@
 import { queryOptions } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 
+import type { LanguageServerDiscoverySpec } from "#bindings/LanguageServerDiscoverySpec";
 import type { LanguageServerLogLine } from "#bindings/LanguageServerLogLine";
 import type { Agent } from "#ui/api-client";
 import { ApiError } from "#ui/api-transport";
@@ -37,11 +38,19 @@ export function isLanguageServersUnsupportedError(error: unknown): boolean {
 export function languageServerDiscoveryQueryOptions(
     agent: Agent,
     path: string,
+    servers: readonly LanguageServerDiscoverySpec[],
 ) {
+    const specsKey = JSON.stringify(servers);
+
     return queryOptions({
-        queryKey: queryKeys.languageServerDiscovery(agent.id, path),
+        queryKey: queryKeys.languageServerDiscovery(agent.id, path, specsKey),
         queryFn: async ({ signal }) =>
-            (await agent.discoverLanguageServer(path, { signal })).candidate,
+            (
+                await agent.discoverLanguageServer(path, {
+                    servers: [...servers],
+                    signal,
+                })
+            ).candidate,
         staleTime: DISCOVERY_STALE_MS,
         retry: retryUnanswered,
     });

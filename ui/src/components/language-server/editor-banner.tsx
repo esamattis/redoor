@@ -5,7 +5,6 @@ import { getRouteApi } from "@tanstack/react-router";
 import { Button } from "#ui/components/button";
 import { IconButton } from "#ui/components/icon-button";
 import { Toast } from "#ui/components/toast";
-import { languageServerNames } from "#ui/language-server/files";
 import { statusText } from "#ui/language-server/status";
 import type {
     EditorLanguageServer,
@@ -87,6 +86,7 @@ function BannerAction(props: { project: EditorLanguageServerProject }) {
  * covers code, and stays out of the way of typing.
  */
 function LanguageServerBanner(props: {
+    agentId: string;
     project: EditorLanguageServerProject;
 }): React.ReactNode {
     const { project } = props;
@@ -96,7 +96,7 @@ function LanguageServerBanner(props: {
         return null;
     }
 
-    const name = languageServerNames[project.target.kind];
+    const name = project.target.name;
     const isSuggestion = project.status.type === "off";
 
     return (
@@ -126,7 +126,12 @@ function LanguageServerBanner(props: {
                                 ...current,
                                 languageServers: setLanguageServerConfig(
                                     current.languageServers,
-                                    { ...project.config, suggest: false },
+                                    {
+                                        ...project.config,
+                                        agentId: props.agentId,
+                                        path: project.target.projectRoot,
+                                        suggest: false,
+                                    },
                                 ),
                             }))
                         }
@@ -151,6 +156,7 @@ function LanguageServerBanner(props: {
 
 /** Everything the language server has to say above the editor's text. */
 export function EditorLanguageServerNotices(props: {
+    agentId: string;
     languageServer: EditorLanguageServer;
 }) {
     const { languageServers } = rootRouteApi.useRouteContext();
@@ -162,7 +168,10 @@ export function EditorLanguageServerNotices(props: {
     return (
         <>
             {project === null ? null : (
-                <LanguageServerBanner project={project} />
+                <LanguageServerBanner
+                    agentId={props.agentId}
+                    project={project}
+                />
             )}
             {notice === null ? null : (
                 <Toast

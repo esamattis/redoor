@@ -1,11 +1,11 @@
-//! Tells `tsc` about files that changed outside the editor, such as after `git pull` or code
-//! generation.
+//! Tells a language server about files that changed outside the editor, such as after
+//! `git pull` or code generation, when the server does not watch files itself.
 //!
-//! rust-analyzer watches files itself. `tsc --lsp` does so only where the OS can watch a
-//! whole tree at once; on Linux it logs "file watching: disabled" and keeps serving what it
-//! read first until the client reports a change. Watching every directory of a project from
-//! the agent would cost thousands of inotify watches, so the agent compares modification
-//! times instead, only while a window is attached and with a bounded share of one CPU core.
+//! `tsc --lsp` watches files only where the OS can watch a whole tree at once; on Linux it logs
+//! "file watching: disabled" and keeps serving what it read first until the client reports a
+//! change. Watching every directory of a project from the agent would cost thousands of inotify
+//! watches, so the agent compares modification times instead, only while a window is attached
+//! and with a bounded share of one CPU core.
 //!
 //! Not noticed are changes outside the project root, behind symlinks, in
 //! [`SKIPPED_DIRECTORIES`], and in Git-ignored files once a project has more than
@@ -14,7 +14,7 @@
 use super::logs::ServerLogs;
 use super::proxy::file_uri;
 use serde_json::{Value, json};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 use tokio::sync::{mpsc, watch};
@@ -80,6 +80,8 @@ type Fingerprint = (Option<SystemTime>, u64);
 /// The previous scan of one project.
 struct FileScanner {
     root: PathBuf,
+    /// Lowercase file extensions to watch (without leading dot). Empty watches all files.
+    extensions: HashSet<String>,
     /// `None` before the first scan, which only records what is there.
     known: Option<HashMap<PathBuf, Fingerprint>>,
     /// Ignored files are scanned too, because generated sources usually are ignored, until a
@@ -92,10 +94,11 @@ struct FileScanner {
 struct TooManyFiles;
 
 impl FileScanner {
-    /// Prepares scans of `root`.
-    fn new(root: PathBuf) -> Self {
+    /// Prepares scans of `root` for files matching `extensions`.
+    fn new(root: PathBuf, extensions: HashSet<String>) -> Self {
         Self {
             root,
+            extensions,
             known: None,
             respect_gitignore: false,
         }
@@ -156,7 +159,7 @@ impl FileScanner {
             }
             // Files disappear while the tree is walked; the next scan sees the rest.
             let Ok(entry) = entry else { continue };
-            if !is_watched(entry.path()) {
+            if !self.is_watched(entry.path()) {
                 continue;
             }
             if let Ok(metadata) = entry.metadata()
@@ -168,14 +171,18 @@ impl FileScanner {
         }
         Ok(files)
     }
-}
-
-/// Whether `tsc` may have read a file of this name.
-fn is_watched(path: &Path) -> bool {
-    super::discovery::is_typescript(path)
-        || path
-            .extension()
-            .is_some_and(|extension| extension == "json")
+    /// Whether a file's extension is among those this server cares about.
+    fn is_watched(&self, path: &Path) -> bool {
+        if self.extensions.is_empty() {
+            return true;
+        }
+        path.extension()
+            .and_then(|extension| extension.to_str())
+            .is_some_and(|extension| {
+                self.extensions.contains(extension)
+                    || self.extensions.contains(&extension.to_ascii_lowercase())
+            })
+    }
 }
 
 /// Reports changes below `root` while `attached` is true, until the receiver goes away.
@@ -184,11 +191,12 @@ fn is_watched(path: &Path) -> bool {
 /// changed meanwhile.
 pub(crate) async fn watch_files(
     root: PathBuf,
+    extensions: HashSet<String>,
     mut attached: watch::Receiver<bool>,
     changes: mpsc::Sender<Vec<FileChange>>,
     logs: ServerLogs,
 ) {
-    let mut scanner = FileScanner::new(root);
+    let mut scanner = FileScanner::new(root, extensions);
     loop {
         let started = Instant::now();
         let scanned = tokio::task::spawn_blocking(move || {
@@ -238,7 +246,11 @@ mod tests {
         std::fs::write(root.join(".gitignore"), "generated\n").unwrap();
         std::fs::write(root.join("src/a.ts"), "1").unwrap();
         std::fs::write(root.join("src/gone.tsx"), "1").unwrap();
-        let mut scanner = FileScanner::new(root.to_path_buf());
+        let extensions = ["ts", "tsx", "json"]
+            .into_iter()
+            .map(String::from)
+            .collect();
+        let mut scanner = FileScanner::new(root.to_path_buf(), extensions);
         // The server reads the files itself at first, so there is nothing to report.
         assert_eq!(scanner.scan(), Ok(vec![]));
 

@@ -1,10 +1,15 @@
+import type { LanguageServerDiscoverySpec } from "#bindings/LanguageServerDiscoverySpec";
 import type { StartLanguageServerRequest } from "#bindings/StartLanguageServerRequest";
 import { languageServerSettingsSchema } from "#ui/user-state";
 import type { LanguageServerConfig } from "#ui/user-state";
 
-/** The parts of a configuration that are typed as text. */
+/** The parts of a configuration that are typed as text in the dialog. */
 export type LanguageServerConfigText = {
+    name: string;
     command: string;
+    languages: string;
+    rootMarkers: string;
+    settingsSections: string;
     env: string;
     settings: string;
 };
@@ -13,7 +18,16 @@ export type LanguageServerConfigText = {
 export type ParsedLanguageServerConfig =
     | {
           ok: true;
-          value: Pick<LanguageServerConfig, "command" | "env" | "settings">;
+          value: Pick<
+              LanguageServerConfig,
+              | "name"
+              | "command"
+              | "languages"
+              | "rootMarkers"
+              | "settingsSections"
+              | "env"
+              | "settings"
+          >;
       }
     | {
           ok: false;
@@ -27,14 +41,94 @@ function lines(text: string): string[] {
 
 /**
  * Reads one argument per line, so arguments may contain spaces without any quoting rules.
- * Blank lines are dropped, and a command without any line means the one redoor finds.
+ * Blank lines are dropped; at least the program name is required.
  */
-function parseCommand(text: string): string[] | null {
+function parseCommand(
+    text: string,
+): { value: string[]; error?: undefined } | { error: string } {
     const command = lines(text)
         .map((line) => line.trim())
         .filter((line) => line !== "");
 
-    return command.length === 0 ? null : command;
+    if (command.length === 0) {
+        return { error: "Command is required" };
+    }
+
+    return { value: command };
+}
+
+/** Reads `ext=languageId` lines; leading dots on extensions are stripped and lowercased. */
+function parseLanguages(
+    text: string,
+): { value: Record<string, string>; error?: undefined } | { error: string } {
+    const languages = new Map<string, string>();
+
+    for (const line of lines(text)) {
+        const trimmed = line.trim();
+
+        if (trimmed === "") {
+            continue;
+        }
+
+        const separator = trimmed.indexOf("=");
+
+        if (separator <= 0) {
+            return {
+                error: `"${trimmed}" must be in the form extension=languageId (e.g. go=go)`,
+            };
+        }
+
+        const ext = trimmed
+            .slice(0, separator)
+            .trim()
+            .replace(/^\.+/, "")
+            .toLowerCase();
+
+        const languageId = trimmed.slice(separator + 1).trim();
+
+        if (ext === "" || /[\s/]/.test(ext) || languageId === "") {
+            return {
+                error: `"${trimmed}" must be in the form extension=languageId (e.g. go=go)`,
+            };
+        }
+
+        if (languages.has(ext)) {
+            return { error: `Extension "${ext}" is listed more than once` };
+        }
+
+        languages.set(ext, languageId);
+    }
+
+    if (languages.size === 0) {
+        return {
+            error: "At least one extension=languageId mapping is required",
+        };
+    }
+
+    return { value: Object.fromEntries(languages) };
+}
+
+/** Reads one root marker path per line; empty means run at the scope directory. */
+function parseRootMarkers(text: string): string[] {
+    return [
+        ...new Set(
+            lines(text)
+                .map((line) => line.trim())
+                .filter((line) => line !== ""),
+        ),
+    ];
+}
+
+/** Reads comma- or newline-separated settings section names. */
+function parseSettingsSections(text: string): string[] {
+    return [
+        ...new Set(
+            text
+                .split(/[\r\n,]+/)
+                .map((part) => part.trim())
+                .filter((part) => part !== ""),
+        ),
+    ];
 }
 
 /** Reads `NAME=value` lines; values keep their spaces and further equals signs. */
@@ -96,33 +190,70 @@ function parseSettings(
 export function parseLanguageServerConfig(
     text: LanguageServerConfigText,
 ): ParsedLanguageServerConfig {
+    const name = text.name.trim();
+    const nameError = name === "" ? "Name is required" : undefined;
+    const command = parseCommand(text.command);
+    const languages = parseLanguages(text.languages);
     const env = parseEnv(text.env);
     const settings = parseSettings(text.settings);
 
-    if (env.error !== undefined || settings.error !== undefined) {
+    if (
+        nameError !== undefined ||
+        command.error !== undefined ||
+        languages.error !== undefined ||
+        env.error !== undefined ||
+        settings.error !== undefined
+    ) {
         return {
             ok: false,
-            errors: { env: env.error, settings: settings.error },
+            errors: {
+                name: nameError,
+                command: command.error,
+                languages: languages.error,
+                env: env.error,
+                settings: settings.error,
+            },
         };
     }
 
     return {
         ok: true,
         value: {
-            command: parseCommand(text.command),
+            name,
+            command: command.value,
+            languages: languages.value,
+            rootMarkers: parseRootMarkers(text.rootMarkers),
+            settingsSections: parseSettingsSections(text.settingsSections),
             env: env.value,
             settings: settings.value,
         },
     };
 }
 
-/** Shows a saved configuration the way the dialog's text fields read it back. */
+/** Shows a configuration the way the dialog's text fields read it back. */
 export function languageServerConfigText(
-    config: Pick<LanguageServerConfig, "command" | "env" | "settings">,
+    config: Pick<
+        LanguageServerConfig,
+        | "name"
+        | "command"
+        | "languages"
+        | "rootMarkers"
+        | "settingsSections"
+        | "env"
+        | "settings"
+    >,
 ): LanguageServerConfigText {
     return {
-        command: (config.command ?? []).join(`
+        name: config.name,
+        command: config.command.join(`
 `),
+        languages: Object.entries(config.languages).map(
+            ([ext, id]) => `${ext}=${id}`,
+        ).join(`
+`),
+        rootMarkers: config.rootMarkers.join(`
+`),
+        settingsSections: config.settingsSections.join(", "),
         env: Object.entries(config.env).map(
             ([name, value]) => `${name}=${value}`,
         ).join(`
@@ -134,16 +265,88 @@ export function languageServerConfigText(
     };
 }
 
+/** Derives a stable slug id for a newly created custom language server. */
+export function slugifyServerId(
+    name: string,
+    existingIds: ReadonlySet<string>,
+): string {
+    const base =
+        name
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, "_")
+            .replace(/^_+|_+$/g, "") || "custom";
+
+    if (!existingIds.has(base)) {
+        return base;
+    }
+
+    for (let suffix = 2; ; suffix += 1) {
+        const candidate = `${base}_${String(suffix)}`;
+
+        if (!existingIds.has(candidate)) {
+            return candidate;
+        }
+    }
+}
+
+/**
+ * Returns the parent directories of an absolute path, nearest first (excluding `"/"`), so the
+ * scope picker can offer one-click widening to e.g. `/home/code/redoor-worktrees`.
+ */
+export function parentDirectories(path: string): string[] {
+    const parts = path.replace(/\/+$/, "").split("/").filter(Boolean);
+    const parents: string[] = [];
+
+    for (let length = parts.length - 1; length >= 1; length -= 1) {
+        parents.push(`/${parts.slice(0, length).join("/")}`);
+    }
+
+    return parents;
+}
+
+/** Returns the parent directory of a file path, or `"/"` for top-level files. */
+export function directoryOfFile(filePath: string): string {
+    const index = filePath.lastIndexOf("/");
+
+    return index <= 0 ? "/" : filePath.slice(0, index);
+}
+
+/** Builds a discovery spec sent to the agent for one effective config. */
+export function discoverySpec(
+    config: LanguageServerConfig,
+): LanguageServerDiscoverySpec {
+    return {
+        id: config.id,
+        name: config.name,
+        command: config.command,
+        root_markers: config.rootMarkers,
+        scope_path: config.path,
+    };
+}
+
 /** Builds the start request; the configuration travels with it, since the agent has none. */
 export function startRequest(
     config: LanguageServerConfig,
     projectRoot: string,
 ): StartLanguageServerRequest {
+    const watchExtensions = config.watchFiles
+        ? [
+              ...new Set([
+                  ...Object.keys(config.languages),
+                  ...(config.id === "typescript" ? ["json"] : []),
+              ]),
+          ]
+        : [];
+
     return {
-        kind: config.kind,
+        config_id: config.id,
+        name: config.name,
         project_root: projectRoot,
         command: config.command,
         env: config.env,
         settings: config.settings,
+        settings_sections: config.settingsSections,
+        watch_files: config.watchFiles,
+        watch_extensions: watchExtensions,
     };
 }
