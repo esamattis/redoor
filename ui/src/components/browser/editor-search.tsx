@@ -21,6 +21,10 @@ import { Button } from "#ui/components/button";
 import { InputControl } from "#ui/components/input-control";
 import { Tooltip } from "#ui/components/tooltip";
 import { ToggleButton } from "#ui/components/toggle-button";
+import {
+    HistoryEntryStore,
+    useHistoryEntryState,
+} from "#ui/history-entry-state";
 import { shortcutPriority, useShortcut } from "#ui/shortcuts";
 import { isTerminalInputTarget } from "#ui/utils/keyboard";
 
@@ -31,30 +35,112 @@ export type EditorSearchHandle = {
     findPrevious: () => boolean;
 };
 
+/** The find panel as the reader left it, kept per history entry and file. */
+type EditorSearchState = {
+    open: boolean;
+    /** Whether the replacement field and the options are shown; hidden options do not apply. */
+    advanced: boolean;
+    search: string;
+    replace: string;
+    caseSensitive: boolean;
+    regexp: boolean;
+    wholeWord: boolean;
+};
+
+/** How the panel of a newly opened file starts. */
+const CLOSED_SEARCH: EditorSearchState = {
+    open: false,
+    advanced: false,
+    search: "",
+    replace: "",
+    caseSensitive: false,
+    regexp: false,
+    wholeWord: false,
+};
+
+/**
+ * Lives in memory only, because the text searched for in an encrypted file may be part of its
+ * content and must not reach the URL or the browser's storage.
+ */
+const searchStates = new HistoryEntryStore<EditorSearchState>();
+
+/**
+ * Keeps the panel's state with the history entry and the file. The returned function changes
+ * the given fields and keeps the rest.
+ */
+function useEditorSearchState(
+    bufferKey: string,
+): [EditorSearchState, (fields: Partial<EditorSearchState>) => void] {
+    const [state, update] = useHistoryEntryState<EditorSearchState>({
+        store: searchStates,
+        scope: bufferKey,
+        // Another file's search does not follow the reader into this one.
+        initial: () => CLOSED_SEARCH,
+    });
+
+    const change = React.useCallback(
+        (fields: Partial<EditorSearchState>) =>
+            update((previous) => ({ ...previous, ...fields })),
+        [update],
+    );
+
+    return [state, change];
+}
+
+/**
+ * Focuses the search field and selects its text, once per call of the returned function. Each
+ * request is served only once, so a panel that history reopens later does not take focus.
+ */
+function useFocusOnRequest(
+    inputRef: React.RefObject<HTMLInputElement | null>,
+    open: boolean,
+) {
+    const servedRequest = React.useRef(0);
+    const [request, setRequest] = React.useState(0);
+
+    React.useLayoutEffect(() => {
+        const input = inputRef.current;
+
+        if (!open || input === null || request === servedRequest.current) {
+            return;
+        }
+
+        servedRequest.current = request;
+        input.focus();
+        input.select();
+    }, [inputRef, open, request]);
+
+    return React.useCallback(() => setRequest((count) => count + 1), []);
+}
+
 /**
  * Replaces CodeMirror's unstyled search panel with app-styled find/replace above the editor.
- * Whether the panel is open belongs to the owner, which also shows it on the toolbar, so it
- * is passed in rather than mirrored back through an effect.
+ * Going back or forward to a file brings its panel back as it was left. That marks the matches
+ * again but never moves the caret or takes focus, which would open a phone's keyboard.
  */
 export function EditorSearch(props: {
     view: EditorView | null;
+    /** The shown file's buffer, whose panel this is, since all files share one view. */
+    bufferKey: string;
     editable: boolean;
     documentRevision: number;
     handleRef: React.RefObject<EditorSearchHandle | null>;
-    open: boolean;
-    onOpenChange: (open: boolean) => void;
     captureFindKeys: boolean;
 }) {
     const searchInputRef = React.useRef<HTMLInputElement>(null);
-    const open = props.open;
-    const onOpenChange = props.onOpenChange;
-    const [advanced, setAdvanced] = React.useState(false);
-    const [focusNonce, setFocusNonce] = React.useState(0);
-    const [search, setSearch] = React.useState("");
-    const [replace, setReplace] = React.useState("");
-    const [caseSensitive, setCaseSensitive] = React.useState(false);
-    const [regexp, setRegexp] = React.useState(false);
-    const [wholeWord, setWholeWord] = React.useState(false);
+    const [state, change] = useEditorSearchState(props.bufferKey);
+
+    const {
+        open,
+        advanced,
+        search,
+        replace,
+        caseSensitive,
+        regexp,
+        wholeWord,
+    } = state;
+
+    const requestFocus = useFocusOnRequest(searchInputRef, open);
 
     const query = React.useMemo(
         () =>
@@ -93,6 +179,7 @@ export function EditorSearch(props: {
 
     const openSearch = React.useCallback(() => {
         const view = props.view;
+        const opened: Partial<EditorSearchState> = { open: true };
 
         if (view !== null) {
             const selected = view.state.sliceDoc(
@@ -101,25 +188,24 @@ export function EditorSearch(props: {
             );
 
             if (selected !== "" && !selected.includes("\n")) {
-                setSearch(selected);
+                opened.search = selected;
             }
         }
 
-        onOpenChange(true);
-        setFocusNonce((nonce) => nonce + 1);
-    }, [onOpenChange, props.view]);
+        change(opened);
+        requestFocus();
+    }, [change, props.view, requestFocus]);
 
     const closeSearch = React.useCallback(() => {
         if (!open) {
             return false;
         }
 
-        onOpenChange(false);
-        setAdvanced(false);
+        change({ open: false, advanced: false });
         props.view?.focus();
 
         return true;
-    }, [onOpenChange, open, props.view]);
+    }, [change, open, props.view]);
 
     const findNextMatch = React.useCallback(() => {
         const view = props.view;
@@ -145,7 +231,7 @@ export function EditorSearch(props: {
                 regexp: query.regexp,
                 wholeWord: query.wholeWord,
             });
-            setSearch(selected);
+            change({ search: selected });
         }
 
         if (!nextQuery.valid) {
@@ -155,7 +241,7 @@ export function EditorSearch(props: {
         applyQuery(nextQuery);
 
         return findNext(view);
-    }, [applyQuery, props.view, query, search]);
+    }, [applyQuery, change, props.view, query, search]);
 
     const findPreviousMatch = React.useCallback(() => {
         if (props.view === null || !query.valid) {
@@ -167,6 +253,8 @@ export function EditorSearch(props: {
         return findPrevious(props.view);
     }, [applyQuery, props.view, query]);
 
+    // Also runs once the view exists and when another file's state is swapped into it, since
+    // each file's state carries the query last applied to it.
     React.useEffect(() => {
         if (!open) {
             applySearchQuery(props.view, new SearchQuery({ search: "" }));
@@ -175,22 +263,7 @@ export function EditorSearch(props: {
         }
 
         applySearchQuery(props.view, query);
-    }, [open, props.view, query]);
-
-    React.useLayoutEffect(() => {
-        if (!open || focusNonce === 0) {
-            return;
-        }
-
-        const input = searchInputRef.current;
-
-        if (input === null) {
-            return;
-        }
-
-        input.focus();
-        input.select();
-    }, [focusNonce, open]);
+    }, [open, props.bufferKey, props.view, query]);
 
     useEditorSearchWindowShortcuts({
         captureFindKeys: props.captureFindKeys,
@@ -226,16 +299,14 @@ export function EditorSearch(props: {
                         canFindNext={canFindNext}
                         canReplace={canReplace}
                         editable={props.editable}
-                        onAdvancedChange={() =>
-                            setAdvanced((enabled) => !enabled)
-                        }
+                        onAdvancedChange={() => change({ advanced: !advanced })}
                         search={search}
                         replace={replace}
                         searchInputRef={searchInputRef}
                         matchCount={matchCount}
                         queryValid={query.valid}
-                        onSearchChange={setSearch}
-                        onReplaceChange={setReplace}
+                        onSearchChange={(text) => change({ search: text })}
+                        onReplaceChange={(text) => change({ replace: text })}
                         onFindNext={findNextMatch}
                         onFindPrevious={findPreviousMatch}
                         onReplaceNext={() => {
@@ -263,9 +334,15 @@ export function EditorSearch(props: {
                             caseSensitive={caseSensitive}
                             regexp={regexp}
                             wholeWord={wholeWord}
-                            onCaseSensitiveChange={setCaseSensitive}
-                            onRegexpChange={setRegexp}
-                            onWholeWordChange={setWholeWord}
+                            onCaseSensitiveChange={(checked) =>
+                                change({ caseSensitive: checked })
+                            }
+                            onRegexpChange={(checked) =>
+                                change({ regexp: checked })
+                            }
+                            onWholeWordChange={(checked) =>
+                                change({ wholeWord: checked })
+                            }
                         />
                     )}
                 </div>

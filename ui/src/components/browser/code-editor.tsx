@@ -130,8 +130,6 @@ type CodeEditorProps = {
      */
     onDoubleClick?: () => void;
     searchHandleRef: React.RefObject<EditorSearchHandle | null>;
-    isSearchOpen: boolean;
-    onSearchOpenChange: (open: boolean) => void;
     /**
      * Whether a preview hides the editor. Find keys go to the browser then, and a pending
      * focus request is dropped instead of focusing an editor nobody sees.
@@ -320,11 +318,10 @@ export function CodeEditor(props: CodeEditorProps) {
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
             <EditorSearch
                 view={view}
+                bufferKey={props.bufferKey}
                 editable={props.editable}
                 documentRevision={documentRevision}
                 handleRef={props.searchHandleRef}
-                open={props.isSearchOpen}
-                onOpenChange={props.onSearchOpenChange}
                 captureFindKeys={!props.isBehindPreview}
             />
             <div

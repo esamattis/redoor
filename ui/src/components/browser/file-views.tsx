@@ -308,9 +308,9 @@ function useDirectorySelectionSearch(args: {
 }
 
 /**
- * Owns the editor's find panel and selection search, which the editor's context menu and the
- * toolbar's actions menu both offer. The menu actions are null while they cannot run, so the
- * toolbar can show them disabled.
+ * Owns the editor's selection search and the handle to its find panel, which the editor's
+ * context menu and the toolbar's actions menu both offer. The menu actions are null while
+ * they cannot run, so the toolbar can show them disabled.
  */
 function useEditorSearchActions(args: {
     filePath: string;
@@ -318,7 +318,6 @@ function useEditorSearchActions(args: {
     /** A preview hides the editor, its find panel and its selection. */
     isPreviewShown: boolean;
 }) {
-    const [isOpen, setIsOpen] = React.useState(false);
     const handleRef = React.useRef<EditorSearchHandle | null>(null);
 
     const [selectedText, setSelectedText] = React.useState<string | null>(null);
@@ -332,8 +331,6 @@ function useEditorSearchActions(args: {
     const isEditorShown = args.hasEditor && !args.isPreviewShown;
 
     return {
-        isOpen,
-        setIsOpen,
         handleRef,
         setSelectedText,
         searchDirectory,
@@ -411,8 +408,6 @@ function FileEditorSurface(props: {
     scrollToLine?: number;
     reveal?: OpenFileReveal;
     searchHandleRef: React.RefObject<EditorSearchHandle | null>;
-    isSearchOpen: boolean;
-    onSearchOpenChange: (open: boolean) => void;
     onBecameDirty: () => void;
     onDoubleClick?: () => void;
     onFocus: () => void;
@@ -464,8 +459,6 @@ function FileEditorSurface(props: {
                         onFocus={props.onFocus}
                         onSave={props.onSave}
                         searchHandleRef={props.searchHandleRef}
-                        isSearchOpen={props.isSearchOpen}
-                        onSearchOpenChange={props.onSearchOpenChange}
                         isBehindPreview={props.preview}
                         gitGutter={props.gitGutter}
                         onSelectionChange={props.onSelectionChange}
@@ -1114,8 +1107,6 @@ export function FileEditView(props: FileEditViewProps) {
                             onFocus={reloadFile}
                             onSave={handleSave}
                             searchHandleRef={search.handleRef}
-                            isSearchOpen={search.isOpen}
-                            onSearchOpenChange={search.setIsOpen}
                             onClosePreview={previewControls.close}
                             gitGutter={gitGutter}
                             onSelectionChange={search.setSelectedText}

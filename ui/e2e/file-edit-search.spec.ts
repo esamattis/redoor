@@ -6,6 +6,7 @@ import {
     setupTestDir,
     teardownTestDir,
     encodeFilesystemPath,
+    ignoreServerEvents,
     WEB_BASE_URL,
 } from "./helpers";
 import type { TestContext } from "./helpers";
@@ -261,5 +262,95 @@ test.describe.serial("File editor search and replace", () => {
         await expect(page.getByRole("tooltip")).toHaveText(
             "Ignore letter case",
         );
+    });
+
+    test("should bring the find panel back with the history entry it was left in", async ({
+        page,
+    }) => {
+        // Parallel specs change the shared open files list, which would drop this file's buffer
+        // and its caret with it.
+        await ignoreServerEvents(page);
+        // A directory of its own, so the breadcrumb leads to a listing with only these files.
+        const dirPath = path.join(ctx.testDirPath, "history");
+        await fs.mkdir(dirPath);
+        await fs.writeFile(
+            path.join(dirPath, "searched.txt"),
+            `Foo one
+foo two
+last line`,
+        );
+        // Contains the searched text, so a query leaking into this file would show.
+        await fs.writeFile(path.join(dirPath, "other.txt"), "foo elsewhere");
+        await page.goto(
+            `${WEB_BASE_URL}/agents/${ctx.agentName}/browser/${encodeFilesystemPath(dirPath)}`,
+        );
+
+        const main = page.getByRole("main");
+
+        const searchedLink = main.getByRole("link", {
+            name: "searched.txt",
+            exact: true,
+        });
+
+        await searchedLink.click();
+        const editor = page.getByLabel("File editor", { exact: true });
+        await expect(editor).toContainText("last line");
+
+        await page.keyboard.press("ControlOrMeta+f");
+        const findInput = page.getByLabel("Find in file");
+        await findInput.fill("foo");
+        const matchCount = page.getByLabel("Search match count");
+        // Case is ignored first, which proves that the option below changes the result.
+        await expect(matchCount).toHaveText("2 matches");
+        await page
+            .getByRole("button", { name: "Advanced", exact: true })
+            .click();
+
+        const matchCase = page.getByRole("button", {
+            name: "Match case",
+            exact: true,
+        });
+
+        await matchCase.click();
+        await expect(matchCount).toHaveText("1 matches");
+        await page.getByLabel("Replace with").fill("bar");
+
+        await editor.click();
+        await page.keyboard.press("ControlOrMeta+End");
+        const caretLine = page.getByLabel("Editor caret line");
+        // Away from the match and the top, so a restored panel that jumps would be noticed.
+        await expect(caretLine).toHaveText("3");
+
+        await page
+            .getByRole("navigation", { name: "Breadcrumbs" })
+            .getByText("history", { exact: true })
+            .click();
+        await main
+            .getByRole("link", { name: "other.txt", exact: true })
+            .click();
+        await expect(editor).toContainText("foo elsewhere");
+        // A newly opened file starts without the panel of the file before it.
+        await expect(findInput).toBeHidden();
+
+        await page.goBack();
+        await expect(searchedLink).toBeVisible();
+        await page.goBack();
+        await expect(editor).toContainText("last line");
+        // The panel is back exactly as it was left.
+        await expect(findInput).toHaveValue("foo");
+        await expect(matchCase).toHaveAttribute("aria-pressed", "true");
+        await expect(page.getByLabel("Replace with")).toHaveValue("bar");
+        // The matches are counted again with the restored option.
+        await expect(matchCount).toHaveText("1 matches");
+        // Restoring neither steps to a match nor opens a phone's keyboard.
+        await expect(caretLine).toHaveText("3");
+        await expect(findInput).not.toBeFocused();
+
+        await page.goForward();
+        await expect(searchedLink).toBeVisible();
+        await page.goForward();
+        await expect(editor).toContainText("foo elsewhere");
+        // The shared editor view must not carry the restored search to the other file.
+        await expect(findInput).toBeHidden();
     });
 });
