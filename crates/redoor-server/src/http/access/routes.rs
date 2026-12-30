@@ -215,6 +215,7 @@ pub(crate) fn classify(method: &Method, matched_path: &str) -> Option<Access> {
             | "/api/v1/agents/{agent}/git/tags"
             | "/api/v1/agents/{agent}/git/worktrees"
             | "/api/v1/agents/{agent}/raw"
+            | "/api/v1/agents/{agent}/selection"
             | "/api/v1/agents/{agent}/accounts"
             | "/api/v1/agents/{agent}/trash",
         )
@@ -277,7 +278,9 @@ pub(crate) fn is_session_transfer(method: &Method, matched_path: &str) -> bool {
         (method.as_str(), path),
         (
             "GET",
-            "/api/v1/agents/{agent}/raw" | "/api/v1/agents/{agent}/git/download"
+            "/api/v1/agents/{agent}/raw"
+                | "/api/v1/agents/{agent}/git/download"
+                | "/api/v1/agents/{agent}/selection"
         ) | (
             "PUT",
             "/api/v1/agents/{agent}/raw"
@@ -402,6 +405,11 @@ mod tests {
             (
                 Method::GET,
                 "/api/v1/agents/{agent}/git/download/{*path}",
+                Access::Device(&[FilesRead]),
+            ),
+            (
+                Method::GET,
+                "/api/v1/agents/{agent}/selection/{*path}",
                 Access::Device(&[FilesRead]),
             ),
             (
@@ -583,6 +591,10 @@ mod tests {
         assert!(is_session_transfer(
             &Method::GET,
             "/api/v1/agents/{agent}/git/download"
+        ));
+        assert!(is_session_transfer(
+            &Method::GET,
+            "/api/v1/agents/{agent}/selection/{*path}"
         ));
         // Uploads do too, including encrypted ones.
         assert!(is_session_transfer(

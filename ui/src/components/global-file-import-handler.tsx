@@ -8,6 +8,7 @@ import type { UploadDraftItem, UploadSource } from "#ui/upload-plan";
 import { getErrorMessage } from "#ui/utils/error";
 import { MAX_QUEUED_UPLOADS } from "#ui/upload-queue";
 import type { UploadSourceFile } from "#ui/upload-queue";
+import { DRAG_DOWNLOAD_TYPE } from "#ui/utils/drag-download";
 import { Toast } from "./toast";
 
 /** Identifies the agent directory that can accept imported files. */
@@ -82,9 +83,14 @@ function isEditableTarget(target: EventTarget | null) {
     );
 }
 
-/** Detects file drags before the browser exposes their File objects on drop. */
+/**
+ * Detects file drags before the browser exposes their File objects on drop. Downloads being
+ * dragged out of the file list are not uploads, even when the platform shows them as files.
+ */
 function containsDraggedFiles(dataTransfer: DataTransfer | null) {
-    return Array.from(dataTransfer?.types ?? []).includes("Files");
+    const types = Array.from(dataTransfer?.types ?? []);
+
+    return types.includes("Files") && !types.includes(DRAG_DOWNLOAD_TYPE);
 }
 
 /** Generates a recognizable filename when clipboard blobs do not provide one. */

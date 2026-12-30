@@ -135,6 +135,7 @@ impl Command {
             | Self::RawDownload { .. }
             | Self::TarDownload { .. }
             | Self::GitDownload { .. }
+            | Self::SelectionDownload { .. }
             // The journal follows until its reader goes away, so it streams like exec output.
             | Self::SystemdJournal(_) => CommandPolicy::OUTPUT,
             Self::RawUpload { .. } => CommandPolicy::upload(UploadKind::RawUpload),
@@ -279,6 +280,7 @@ mod tests {
             Command::GitRefList(request::GitRefList { .. }) => 46,
             Command::GitRevisionStat(request::GitRevisionStat { .. }) => 47,
             Command::GitDownload(request::GitDownload { .. }) => 48,
+            Command::SelectionDownload(request::SelectionDownload { .. }) => 71,
             Command::GitCommitNeighbors(request::GitCommitNeighbors { .. }) => 49,
             Command::GitWorktreeList(request::GitWorktreeList { .. }) => 50,
             Command::GitWorktreeStatus(request::GitWorktreeStatus { .. }) => 51,
@@ -305,7 +307,7 @@ mod tests {
     }
 
     /// Number of variants covered by `variant_index`.
-    const VARIANT_COUNT: usize = 71;
+    const VARIANT_COUNT: usize = 72;
 
     /// Builds one instance of every command variant for table-wide policy checks.
     fn every_command() -> Vec<Command> {
@@ -540,6 +542,11 @@ mod tests {
                 path: path(),
                 rev: "HEAD".to_string(),
                 include_root: false,
+            }),
+            Command::SelectionDownload(request::SelectionDownload {
+                directory: path(),
+                names: vec!["a".to_string()],
+                rev: None,
             }),
             Command::MoveMetadata(request::MoveMetadata { path: path() }),
             Command::DeleteMoveSource(request::DeleteMoveSource {

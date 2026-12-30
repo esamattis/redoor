@@ -56,6 +56,7 @@ pub enum Command {
     GitWorktreeStatus(request::GitWorktreeStatus),
     GitRevisionStat(request::GitRevisionStat),
     GitDownload(request::GitDownload),
+    SelectionDownload(request::SelectionDownload),
     MoveMetadata(request::MoveMetadata),
     DeleteMoveSource(request::DeleteMoveSource),
     OpenPath(request::OpenPath),
@@ -247,6 +248,12 @@ impl Command {
             Self::GitDownload(request) => format!(
                 "GitDownload path={} rev={} include_root={}",
                 request.path, request.rev, request.include_root
+            ),
+            Self::SelectionDownload(request) => format!(
+                "SelectionDownload directory={} entries={} rev={:?}",
+                request.directory,
+                request.names.len(),
+                request.rev
             ),
             Self::MoveMetadata(request) => format!("MoveMetadata path={}", request.path),
             Self::DeleteMoveSource(request) => format!("DeleteMoveSource path={}", request.path),

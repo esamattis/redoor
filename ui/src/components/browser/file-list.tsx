@@ -27,8 +27,15 @@ import { Dialog } from "#ui/components/dialog";
 import { DialogActions } from "#ui/components/dialog-actions";
 import { RadioCardGroup, RadioCardOption } from "#ui/components/radio-card";
 import { TextField } from "#ui/components/text-field";
+import { Toast } from "#ui/components/toast";
 import { Tooltip } from "#ui/components/tooltip";
 import { cn } from "#ui/utils/cn";
+import {
+    getDragDownload,
+    setDragCountImage,
+    setDragDownload,
+    supportsDragDownload,
+} from "#ui/utils/drag-download";
 import {
     getSelectedFileKey,
     selectedFileKeysAtom,
@@ -375,6 +382,80 @@ function FilesystemFooter(props: { mountPoint: MountPoint | null }) {
     );
 }
 
+/**
+ * Lets a name be dragged out of the browser as a download. A selected row brings along
+ * the other selected rows shown here; selections elsewhere stay out, because they are not
+ * visible while dragging and their names could clash in one archive.
+ */
+function useDragDownload(props: {
+    agent: Agent;
+    directoryPath: string;
+    rows: FileListRow[];
+    revision: RevisionListing | undefined;
+}) {
+    const selectedFileKeys = useAtomValue(selectedFileKeysAtom);
+    const [dragError, setDragError] = React.useState<string | null>(null);
+
+    /** Offers the download when a drag starts on a name. */
+    const onDragStart = (name: string, event: React.DragEvent<HTMLElement>) => {
+        if (!supportsDragDownload()) {
+            return;
+        }
+
+        const downloadableRows = props.rows.filter(
+            (row) =>
+                row.pending === null &&
+                !props.revision?.nonTransferableNames.has(row.name),
+        );
+
+        const selectedRows = downloadableRows.filter((row) =>
+            selectedFileKeys.has(
+                getSelectedFileKey({
+                    agentId: props.agent.id,
+                    path: joinBrowserPath(props.directoryPath, row.name),
+                    rev: props.revision?.commitId,
+                }),
+            ),
+        );
+
+        const draggedRows = selectedRows.some((row) => row.name === name)
+            ? selectedRows
+            : downloadableRows.filter((row) => row.name === name);
+
+        // A committed symlink or submodule has no download, so it drags as a plain link.
+        if (draggedRows.length === 0) {
+            return;
+        }
+
+        const download = getDragDownload({
+            agent: props.agent,
+            directoryPath: props.directoryPath,
+            entries: draggedRows.map((row) => ({
+                name: row.name,
+                isDirectory: row.entry.type === "directory",
+            })),
+            commitId: props.revision?.commitId,
+        });
+
+        if (download === null) {
+            event.preventDefault();
+            setDragError(
+                `${draggedRows.length} items are too many to drag at once. Select fewer, or drag the parent directory instead.`,
+            );
+
+            return;
+        }
+
+        setDragDownload(event.dataTransfer, download);
+
+        if (draggedRows.length > 1) {
+            setDragCountImage(event.dataTransfer, draggedRows.length);
+        }
+    };
+
+    return { onDragStart, dragError, clearDragError: () => setDragError(null) };
+}
+
 /** Owns keyboard focus for the currently visible local file entries. */
 function FileTable(props: {
     agent: Agent;
@@ -442,6 +523,8 @@ function FileTable(props: {
         });
     };
 
+    const dragDownload = useDragDownload(props);
+
     const getEntries = React.useCallback(
         () =>
             Array.from(
@@ -456,6 +539,11 @@ function FileTable(props: {
 
     return (
         <div className="overflow-x-auto">
+            {dragDownload.dragError === null ? null : (
+                <Toast tone="error" onDismiss={dragDownload.clearDragError}>
+                    {dragDownload.dragError}
+                </Toast>
+            )}
             <table ref={tableRef} className="w-full min-w-[55rem]">
                 <thead>
                     <tr className="border-b border-slate-800 bg-surface-raised">
@@ -529,6 +617,7 @@ function FileTable(props: {
                                 directoryPath={props.directoryPath}
                                 entry={row.entry}
                                 onSelection={handleSelection}
+                                onDragStart={dragDownload.onDragStart}
                                 revision={props.revision}
                                 gitState={
                                     gitColumn === null
@@ -892,6 +981,7 @@ function FileEntry(props: {
     /** The entry's Git state; undefined when the column is not shown, null when clean. */
     gitState: GitDirectoryEntryState | null | undefined;
     onSelection: (name: string, selected: boolean, shiftKey: boolean) => void;
+    onDragStart: (name: string, event: React.DragEvent<HTMLElement>) => void;
 }) {
     const [now] = React.useState(Date.now);
     const selectedFileKeys = useAtomValue(selectedFileKeysAtom);
@@ -953,6 +1043,9 @@ function FileEntry(props: {
                 <Link
                     {...browserRoute(props.agent, fullPath)}
                     data-keyboard-focus-entry="true"
+                    onDragStart={(event) =>
+                        props.onDragStart(entry.name, event)
+                    }
                     className="block min-w-0 truncate font-medium text-blue-400 hover:underline"
                 >
                     {entry.name}

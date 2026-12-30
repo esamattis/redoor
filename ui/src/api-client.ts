@@ -1419,6 +1419,24 @@ export class Agent {
         return this.revisionUrl("git/download", path, rev);
     }
 
+    /**
+     * Builds the URL that downloads several entries of one directory as a single .tar.gz, from
+     * the working tree or from the commit `rev`. Names are joined with `/`, which no file name
+     * contains, to keep the URL short enough for proxies.
+     */
+    getSelectionDownloadUrl(
+        directoryPath: string,
+        names: string[],
+        rev?: string,
+    ): string {
+        const joinedNames = names.map(encodeURIComponent).join("/");
+        const url = `${this.filesystemUrl("selection", directoryPath)}?names=${joinedNames}`;
+
+        return rev === undefined
+            ? url
+            : `${url}&rev=${encodeURIComponent(rev)}`;
+    }
+
     /** Builds the authenticated browser endpoint for one ephemeral agent log tunnel. */
     getLogsWebSocketUrl(): string {
         const url = new URL(

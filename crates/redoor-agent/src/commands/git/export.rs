@@ -73,6 +73,19 @@ pub(crate) fn export(
         .map_err(GitFailure::into_command_error)
 }
 
+/// Writes the named entries of the committed `directory` into `writer` as one archive with the
+/// entries as top-level members; runs on a blocking thread like [`export`].
+pub(crate) fn export_selection(
+    directory: &str,
+    names: &[String],
+    rev: &str,
+    writer: impl Write,
+    interrupt: &AtomicBool,
+) -> Result<(), CommandError> {
+    export_selection_blocking(directory, names, rev, writer, interrupt)
+        .map_err(GitFailure::into_command_error)
+}
+
 /// Resolves the path at the revision and classifies its entry without inflating blobs.
 fn stat_blocking(
     path: &str,
@@ -159,25 +172,13 @@ fn export_blocking(
                 .map_err(|error| io_failure("stream committed file", error));
         }
     };
-    // Git records no modification times, so every member gets the commit time, like
-    // `git archive`.
-    let mtime = commit
-        .time()
-        .map(|time| u64::try_from(time.seconds).unwrap_or_default())
-        .unwrap_or_default();
     let root_name = include_root.then(|| {
         target
             .worktree_path(&target.relative)
             .file_name()
             .map_or_else(|| PathBuf::from("archive"), PathBuf::from)
     });
-    let mut archive = TreeArchive {
-        repo,
-        blobs,
-        builder: tar::Builder::new(writer),
-        mtime,
-        interrupt,
-    };
+    let mut archive = TreeArchive::new(&commit, blobs, writer, interrupt);
     let prefix = match root_name {
         Some(name) => {
             archive.append_directory(&name)?;
@@ -186,11 +187,52 @@ fn export_blocking(
         None => PathBuf::new(),
     };
     archive.append_tree(tree_id, &prefix)?;
-    archive
-        .builder
-        .into_inner()
-        .and_then(|mut writer| writer.flush())
-        .map_err(|error| io_failure("finish Git archive", error))
+    archive.finish()
+}
+
+/// Archives the named entries of one committed directory.
+///
+/// Every name is resolved before the first write, so a missing or unsupported entry fails the
+/// request instead of truncating a started download.
+fn export_selection_blocking(
+    directory: &str,
+    names: &[String],
+    rev: &str,
+    writer: impl Write,
+    interrupt: &AtomicBool,
+) -> Result<(), GitFailure> {
+    let target = RevisionPath::open(directory, rev)?;
+    let commit = target.commit()?;
+    let root = commit
+        .tree()
+        .map_err(|error| internal_failure("read Git commit tree", error))?;
+    let entries = names
+        .iter()
+        .map(|name| {
+            let relative = Path::new(&target.relative).join(name);
+            let relative = relative.to_string_lossy();
+            let entry =
+                tree_entry(&root, &relative)?.ok_or_else(|| missing_at_revision(&relative, rev))?;
+            if !entry.mode.is_tree() && !entry.mode.is_blob() {
+                return Err(GitFailure::new(
+                    CommandErrorKind::InvalidInput,
+                    "Only files and directories can be copied or downloaded from a Git revision",
+                ));
+            }
+            Ok((Path::new(name), entry))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let blobs = BlobStore::new(&target.repository.repo)?;
+    let mut archive = TreeArchive::new(&commit, blobs, writer, interrupt);
+    for (name, entry) in entries {
+        if entry.mode.is_tree() {
+            archive.append_directory(name)?;
+            archive.append_tree(entry.oid, name)?;
+        } else {
+            archive.append_blob(name, entry.oid, entry.mode.is_executable())?;
+        }
+    }
+    archive.finish()
 }
 
 /// Writes a committed tree as a tar stream, one blob at a time.
@@ -202,7 +244,38 @@ struct TreeArchive<'repo, W: Write> {
     interrupt: &'repo AtomicBool,
 }
 
-impl<W: Write> TreeArchive<'_, W> {
+impl<'repo, W: Write> TreeArchive<'repo, W> {
+    /// Starts an archive of `commit`'s content.
+    ///
+    /// Git records no modification times, so every member gets the commit time, like
+    /// `git archive`.
+    fn new(
+        commit: &gix::Commit<'_>,
+        blobs: BlobStore<'repo>,
+        writer: W,
+        interrupt: &'repo AtomicBool,
+    ) -> Self {
+        let mtime = commit
+            .time()
+            .map(|time| u64::try_from(time.seconds).unwrap_or_default())
+            .unwrap_or_default();
+        Self {
+            repo: blobs.repo,
+            blobs,
+            builder: tar::Builder::new(writer),
+            mtime,
+            interrupt,
+        }
+    }
+
+    /// Writes the end of the archive and flushes it, so a lost tail is an error.
+    fn finish(self) -> Result<(), GitFailure> {
+        self.builder
+            .into_inner()
+            .and_then(|mut writer| writer.flush())
+            .map_err(|error| io_failure("finish Git archive", error))
+    }
+
     /// Appends every member of `tree_id` below `prefix`, depth first in Git's stored order,
     /// so the same tree always produces the same archive.
     ///

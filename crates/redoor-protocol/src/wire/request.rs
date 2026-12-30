@@ -505,6 +505,17 @@ pub struct GitDownload {
     pub include_root: bool,
 }
 
+/// Streams chosen entries of one directory as a single tar archive, because a browser drag can
+/// carry only one download. The entries are top-level members, so they extract side by side.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SelectionDownload {
+    pub directory: String,
+    /// Entry names directly inside `directory`.
+    pub names: Vec<String>,
+    /// Reads the entries as committed at this revision instead of from the working tree.
+    pub rev: Option<String>,
+}
+
 /// Finds the commits before and after the one a revision names in the path's history.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GitCommitNeighbors {
@@ -838,6 +849,7 @@ agent_requests! {
     GitWorktreeStatus => GitWorktreeStatusResponse,
     GitRevisionStat => GitRevisionStatResult,
     GitDownload => (),
+    SelectionDownload => (),
     MoveMetadata => MoveMetadataResult,
     DeleteMoveSource => (),
     OpenPath => (),
@@ -915,6 +927,7 @@ mod tests {
             through_result_frame::<RawDownload>(Value::Null),
             through_result_frame::<TarDownload>(Value::Null),
             through_result_frame::<GitDownload>(Value::Null),
+            through_result_frame::<SelectionDownload>(Value::Null),
             through_result_frame::<RawUpload>(Value::Null),
             through_result_frame::<EditFile>(Value::Null),
             through_result_frame::<TarUpload>(Value::Null),

@@ -139,7 +139,8 @@ pub(crate) async fn raw_agent_handler(
             path: path.clone(),
             include_root: true,
         });
-        return stream_directory_archive(state, agent_id, path, command).await;
+        let archive_name = directory_archive_name(&path);
+        return stream_archive(state, agent_id, path, archive_name, command).await;
     }
 
     let range_option = headers.typed_get::<RangeHeader>();
@@ -238,15 +239,24 @@ pub(crate) async fn raw_agent_handler(
         .into_response())
 }
 
-/// Streams a directory as gzip-compressed tar from an agent command that emits plain tar: a
-/// worktree `TarDownload` or a `GitDownload` of a committed directory.
+/// Names the archive of a whole directory after it, with a fallback for the filesystem root.
+pub(crate) fn directory_archive_name(path: &str) -> String {
+    match path.split('/').next_back().filter(|name| !name.is_empty()) {
+        Some(name) => format!("{name}.tar.gz"),
+        None => "archive.tar.gz".to_string(),
+    }
+}
+
+/// Streams a gzip-compressed tar from an agent command that emits plain tar: a worktree
+/// `TarDownload`, a `GitDownload` of a committed directory, or a `SelectionDownload`.
 ///
 /// Compression stays on the REST edge so agent↔agent copy can keep piping plain tar without
 /// gunzip support or a second transfer payload kind.
-pub(crate) async fn stream_directory_archive(
+pub(crate) async fn stream_archive(
     state: ServerState,
     agent_id: AgentKey,
     path: String,
+    archive_name: String,
     command: Command,
 ) -> Result<Response, ApiError> {
     let mut output = OutputStream::open(
@@ -276,12 +286,6 @@ pub(crate) async fn stream_directory_archive(
         gzip_reader,
         redoor_protocol::wire::stream::CHUNK_SIZE,
     );
-
-    let leaf_name = path.split('/').next_back().filter(|name| !name.is_empty());
-    let archive_name = match leaf_name {
-        Some(name) => format!("{name}.tar.gz"),
-        None => "archive.tar.gz".to_string(),
-    };
 
     // Always attachment: directory bytes are an archive, never inline browser content.
     // application/gzip keeps the payload as a downloadable .tar.gz rather than transparent

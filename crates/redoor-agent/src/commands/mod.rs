@@ -474,6 +474,7 @@ impl RunCommand for Command {
                 rev,
                 include_root,
             }) => download::download_git_revision(path, rev, include_root, ctx).await,
+            Command::SelectionDownload(request) => download::download_selection(request, ctx).await,
             Command::MoveMetadata(request::MoveMetadata { path }) => {
                 Reply::of::<request::MoveMetadata>(fs::move_metadata(path).await)
             }

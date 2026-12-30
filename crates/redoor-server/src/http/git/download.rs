@@ -21,7 +21,9 @@ use crate::http::{
     agent_client::GitRevisionStat,
     agent_helpers::AgentFilePath,
     error::ApiError,
-    raw::{attachment_disposition, ensure_download_started, stream_directory_archive},
+    raw::{
+        attachment_disposition, directory_archive_name, ensure_download_started, stream_archive,
+    },
     services::output::OutputStream,
     state::ServerState,
 };
@@ -59,7 +61,8 @@ pub(crate) async fn git_download_handler(
                 rev: stat.commit_id,
                 include_root: true,
             });
-            return stream_directory_archive(state, agent_id, path, command).await;
+            let archive_name = directory_archive_name(&path);
+            return stream_archive(state, agent_id, path, archive_name, command).await;
         }
         GitRevisionStatKind::Symlink | GitRevisionStatKind::Submodule => {
             return Err(ApiError::bad_request(

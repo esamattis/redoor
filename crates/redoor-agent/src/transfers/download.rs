@@ -305,6 +305,50 @@ pub(crate) async fn download_git_revision(
     Reply::stream::<request::GitDownload>(outcome.stream, outcome.result)
 }
 
+/// Runs the `SelectionDownload` command for chosen entries of one directory.
+pub(crate) async fn download_selection(
+    request: request::SelectionDownload,
+    ctx: CommandCtx,
+) -> Reply {
+    let request::SelectionDownload {
+        directory,
+        names,
+        rev,
+    } = request;
+    log!(
+        Level::Info,
+        "Started selection download: request_id={}, directory={}, entries={}, rev={:?}",
+        ctx.responder.request_id(),
+        directory,
+        names.len(),
+        rev
+    );
+    let output = match ctx.into_output() {
+        Ok(output) => output,
+        Err(error) => return Reply::failure(error),
+    };
+    let driver = DownloadDriver::new(
+        "Selection download",
+        directory.clone(),
+        output.stream,
+        output.registration,
+    );
+    let outcome = match rev {
+        Some(rev) => {
+            driver
+                .run(Ok(GitRevisionSource::open_selection(directory, names, rev)))
+                .await
+        }
+        None => {
+            let source = BlockingWriterSource::spawn(move |writer| {
+                write_selection_tar(writer, Path::new(&directory), &names)
+            });
+            driver.run(Ok(source)).await
+        }
+    };
+    Reply::stream::<request::SelectionDownload>(outcome.stream, outcome.result)
+}
+
 /// Byte range of one regular file.
 pub(crate) struct FileRangeSource {
     file: File,
@@ -456,6 +500,60 @@ fn write_directory_tar<W: Write>(writer: W, source_path: &Path, include_root: bo
     // a failure to send the archive's tail an error instead of a silently short stream.
     writer.flush().context("Failed to flush tar stream")?;
     Ok(writer)
+}
+
+/// Archives the named entries of `directory` as top-level members.
+///
+/// Every name is inspected before the first write, so an entry deleted since it was selected
+/// fails the request with a proper error instead of truncating a started download. A selected
+/// symlink is followed, as when it is downloaded on its own.
+fn write_selection_tar(
+    writer: impl Write,
+    directory: &Path,
+    names: &[String],
+) -> Result<(), CommandError> {
+    let entries = names
+        .iter()
+        .map(|name| {
+            let path = directory.join(name);
+            let metadata = std::fs::metadata(&path)
+                .map_err(|error| CommandError::io(&format!("Failed to open {name}"), error))?;
+            if !metadata.is_dir() && !metadata.is_file() {
+                return Err(CommandError::new(
+                    CommandErrorKind::InvalidInput,
+                    format!("Only files and directories can be downloaded: {name}"),
+                ));
+            }
+            Ok((name, path, metadata.is_dir()))
+        })
+        .collect::<Result<Vec<_>, CommandError>>()?;
+
+    let mut builder = tar::Builder::new(writer);
+    // Matches directory archives, so the same file is stored the same way in both.
+    builder.sparse(false);
+    let mut append = || -> Result<()> {
+        for (name, path, is_dir) in &entries {
+            if *is_dir {
+                builder.append_dir(name, path)?;
+                append_directory_entries(&mut builder, path, path, Some(Path::new(name)))?;
+            } else {
+                builder.append_file(name, &mut std::fs::File::open(path)?)?;
+            }
+        }
+        builder.finish().context("Failed to finalize tar stream")
+    };
+    append().map_err(|error| {
+        redoor_core::log_failure!(
+            Level::Error,
+            "Selection archive failed: directory={}, error={:#}",
+            directory.display(),
+            error
+        );
+        CommandError::new(
+            CommandErrorKind::Internal,
+            format!("Failed to archive selection: {error:#}"),
+        )
+    })
 }
 
 /// Bridges a synchronous writer (`tar::Builder`, a Git export) into the async stream.
@@ -691,12 +789,30 @@ impl GitRevisionSource {
     /// The channel writer already coalesces writes into full chunks, so tar headers and small
     /// files do not each become a frame of their own; the export flushes it when done.
     pub(crate) fn open(path: String, rev: String, include_root: bool) -> Self {
+        Self::spawn(move |writer, interrupt| {
+            crate::commands::git::export::export(&path, &rev, include_root, writer, interrupt)
+        })
+    }
+
+    /// Starts exporting the named entries of `directory` at `rev` as one archive.
+    fn open_selection(directory: String, names: Vec<String>, rev: String) -> Self {
+        Self::spawn(move |writer, interrupt| {
+            crate::commands::git::export::export_selection(
+                &directory, &names, &rev, writer, interrupt,
+            )
+        })
+    }
+
+    /// Runs an export with the interrupt flag this source sets when it finishes.
+    fn spawn(
+        export: impl FnOnce(&mut ChannelWriter, &Arc<AtomicBool>) -> Result<(), CommandError>
+        + Send
+        + 'static,
+    ) -> Self {
         let interrupt = Arc::new(AtomicBool::new(false));
         let export = BlockingWriterSource::spawn({
             let interrupt = interrupt.clone();
-            move |writer| {
-                crate::commands::git::export::export(&path, &rev, include_root, writer, &interrupt)
-            }
+            move |writer| export(writer, &interrupt)
         });
         Self { export, interrupt }
     }

@@ -592,6 +592,14 @@ pub(crate) fn build_app(server_state: ServerState) -> Router {
                 .put(raw_agent_put_handler)
                 .delete(raw_agent_delete_handler),
         )
+        .route(
+            "/api/v1/agents/{agent}/selection",
+            get(super::selection_download::selection_download_handler),
+        )
+        .route(
+            "/api/v1/agents/{agent}/selection/{*path}",
+            get(super::selection_download::selection_download_handler),
+        )
         .route("/api/v1/agents/{agent}/edit", put(file_edit_handler))
         .route(
             "/api/v1/upload-requests/{token}",

@@ -36,6 +36,7 @@ mod raw;
 mod restart;
 mod retry_agent_start;
 pub(crate) mod routes;
+mod selection_download;
 mod server_info;
 mod server_upgrade;
 pub(crate) mod services;
