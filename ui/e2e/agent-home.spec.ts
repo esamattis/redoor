@@ -23,7 +23,7 @@ test.describe.serial("Agent home", () => {
         await expect(mounts).toBeVisible();
         // Column labels prove the section exposes both capacity values and filesystem format.
         await expect(
-            mounts.getByRole("columnheader", { name: "Used / Available" }),
+            mounts.getByRole("columnheader", { name: "Used / Total" }),
         ).toBeVisible();
         await expect(
             mounts.getByRole("columnheader", { name: "Type" }),

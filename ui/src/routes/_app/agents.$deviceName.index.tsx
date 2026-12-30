@@ -434,7 +434,7 @@ function MountPoints(props: {
                                 Path
                             </th>
                             <th scope="col" className="px-4 py-2 font-medium">
-                                Used / Available
+                                Used / Total
                             </th>
                             <th scope="col" className="px-4 py-2 font-medium">
                                 Type
@@ -470,9 +470,7 @@ function MountPoints(props: {
                                             mountPoint.available_bytes,
                                         )}{" "}
                                         /{" "}
-                                        {formatCapacity(
-                                            mountPoint.available_bytes,
-                                        )}
+                                        {formatCapacity(mountPoint.total_bytes)}
                                     </td>
                                     <td className="whitespace-nowrap px-4 py-2.5 font-mono text-xs text-slate-300">
                                         {mountPoint.mount_type ?? "Unavailable"}

@@ -353,9 +353,9 @@ function FilesystemFooter(props: { mountPoint: MountPoint | null }) {
             : null;
 
     const usage =
-        usedBytes === null || availableBytes === null
+        usedBytes === null || totalBytes === null
             ? "Unavailable"
-            : `${formatSize(usedBytes)} / ${formatSize(availableBytes)}`;
+            : `${formatSize(usedBytes)} / ${formatSize(totalBytes)}`;
 
     return (
         <footer
