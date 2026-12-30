@@ -9,12 +9,14 @@
  */
 import React from "react";
 import { useQueries, useQueryClient } from "@tanstack/react-query";
+import { useRouterState } from "@tanstack/react-router";
 import { ChevronDown, ChevronUp, Search, X } from "lucide-react";
 import type { Agent } from "#ui/api-client";
 import { IconButton } from "#ui/components/icon-button";
 import { InputControl } from "#ui/components/input-control";
 import {
     HistoryEntryStore,
+    historyEntryKey,
     useHistoryEntryState,
 } from "#ui/history-entry-state";
 import { gitDiffQueryOptions, prefetchGitDiffs } from "#ui/queries";
@@ -169,8 +171,13 @@ export function useDiffSearchMatchCount(path: string): number {
     );
 }
 
-/** What the reader typed and whether the bar is open, kept per history entry. */
-type DiffSearchState = { open: boolean; query: string };
+/** The search as the reader left it, kept per history entry. */
+type DiffSearchState = {
+    open: boolean;
+    query: string;
+    /** The `diffMatchKey` of the match last stepped to, so stepping goes on from it. */
+    currentMatchKey: string | null;
+};
 
 const searchStates = new HistoryEntryStore<DiffSearchState>();
 
@@ -296,6 +303,11 @@ function loadWorktreePatches(
         });
     }
 }
+
+/** Changes the current match of the history entry the search is shown for. */
+type UpdateCurrentMatchKey = (
+    change: (previous: string | null) => string | null,
+) => void;
 
 /** Counts each card's matches for the badges in their headers. */
 function countsByPath(matches: DiffSearchMatch[]): Map<string, number> {
@@ -426,13 +438,18 @@ function useDiffSearchResult(files: DiffSearchListFile[], query: string) {
 }
 
 /**
- * Steps through the matches: keeps the current one, marks every match on the page through
- * the highlighter, and shares the counts and the current match with the cards through the
- * store. Stepping to a match expands its file and scrolls to it once
- * its row renders, unless the reader selected that very match on screen.
+ * Steps through the matches: marks every match on the page and the current one through the
+ * highlighter, and shares the counts with the cards through the store. Stepping to a match
+ * expands its file and scrolls to it once its row renders, unless the reader selected that
+ * very match on screen. A current match that back or forward restored is only marked, since
+ * the expanded files and the scroll position are restored on their own.
  */
 function useDiffSearchNavigation(options: {
     search: ReturnType<typeof useDiffSearchResult>;
+    /** The query in the input, which `search` may not have searched yet. */
+    query: string;
+    currentMatchKey: string | null;
+    updateCurrentMatchKey: UpdateCurrentMatchKey;
     store: DiffSearchStore;
     listRef: React.RefObject<HTMLElement | null>;
     expand: (path: string) => void;
@@ -441,11 +458,11 @@ function useDiffSearchNavigation(options: {
     /** Counts requests from selected text, which may repeat the query being searched. */
     requestCount: number;
 }) {
-    const { listRef, typedQuery } = options;
+    const { listRef, typedQuery, updateCurrentMatchKey } = options;
     const { searched, result, loading } = options.search;
     const store = options.store;
     const expand = options.expand;
-    const [currentKey, setCurrentKey] = React.useState<string | null>(null);
+    const currentKey = options.currentMatchKey;
 
     const currentIndex =
         currentKey === null
@@ -454,10 +471,22 @@ function useDiffSearchNavigation(options: {
                   (match) => diffMatchKey(match) === currentKey,
               );
 
-    // Drop a match that a newer result no longer has so returning via history never revives it.
-    if (currentKey !== null && currentIndex === -1) {
-        setCurrentKey(null);
-    }
+    const currentMatch = result.matches[currentIndex] ?? null;
+
+    // Drop a match that a newer result no longer has, so a later result cannot revive it. A
+    // restored match may be missing only because its patch still loads or because the result
+    // is still the one of the previous query, so just a complete result can tell.
+    const missingKey =
+        currentMatch === null && loading === 0 && searched === options.query
+            ? currentKey
+            : null;
+
+    React.useEffect(() => {
+        if (missingKey !== null) {
+            // A step made since this render chose another match, which must stay.
+            updateCurrentMatchKey((key) => (key === missingKey ? null : key));
+        }
+    }, [missingKey, updateCurrentMatchKey]);
 
     const [highlighter, setHighlighter] =
         React.useState<DiffSearchHighlighter | null>(null);
@@ -485,20 +514,19 @@ function useDiffSearchNavigation(options: {
 
     const goTo = React.useCallback(
         (match: DiffSearchMatch, scroll: boolean) => {
-            setCurrentKey(diffMatchKey(match));
+            updateCurrentMatchKey(() => diffMatchKey(match));
             expand(match.path);
             highlighter?.setCurrent(match, scroll);
         },
-        [expand, highlighter],
+        [expand, highlighter, updateCurrentMatchKey],
     );
 
-    // Clear the current-match highlight when no match is active. It runs before the jump
-    // below, so a new query's first match replaces the old one instead of being cleared with it.
+    // Marks a restored match and clears the mark when no match is current. It runs before the
+    // jump below, so a new query's first match replaces the old one instead of being cleared
+    // with it.
     React.useEffect(() => {
-        if (currentIndex === -1) {
-            highlighter?.setCurrent(null, false);
-        }
-    }, [currentIndex, highlighter]);
+        highlighter?.setCurrent(currentMatch, false);
+    }, [currentMatch, highlighter]);
 
     // A query typed in this bar jumps to its first match on screen once it has one, which may
     // only be after the patches load. A query searched from selected text makes the selected
@@ -508,6 +536,22 @@ function useDiffSearchNavigation(options: {
     const jumpPending = React.useRef<RequestedQuery | null>(null);
     const lastSearched = React.useRef(searched);
     const requestCount = options.requestCount;
+
+    const entry = useRouterState({
+        select: (state) => historyEntryKey(state.location),
+    });
+
+    const lastEntry = React.useRef(entry);
+
+    // A jump still waiting for its search or patches ends when the reader leaves the history
+    // entry, so it neither moves the match of the next one nor runs on coming back.
+    React.useEffect(() => {
+        if (lastEntry.current !== entry) {
+            lastEntry.current = entry;
+            typedQuery.current = null;
+            jumpPending.current = null;
+        }
+    }, [entry, typedQuery]);
 
     // Runs on a new request too, since selecting another occurrence of the searched text
     // leaves the query as it is and must still move the current match.
@@ -584,9 +628,13 @@ function DiffSearchBar(props: {
     files: DiffSearchListFile[];
     query: string;
     onQueryChange: (query: string) => void;
+    currentMatchKey: string | null;
+    updateCurrentMatchKey: UpdateCurrentMatchKey;
     onClose: () => void;
-    /** Changes whenever the bar must take focus again, such as on a repeated Ctrl+F. */
-    focusRequest: number;
+    /** Whether the bar must take focus, such as after Ctrl+F, also when it is open already. */
+    focusRequested: boolean;
+    /** Ends the focus request, so a bar that back mounts again does not repeat it. */
+    onFocused: () => void;
     inputRef: React.RefObject<HTMLInputElement | null>;
     /**
      * The query last typed or requested. The search around the bar owns it, so a query
@@ -599,12 +647,15 @@ function DiffSearchBar(props: {
     /** Expands a collapsed card, so the match being stepped to can render. */
     expand: (path: string) => void;
 }) {
-    const { inputRef, typedQuery, listRef } = props;
+    const { inputRef, typedQuery, listRef, onFocused } = props;
     const queryClient = useQueryClient();
     const search = useDiffSearchResult(props.files, props.query);
 
     const navigation = useDiffSearchNavigation({
         search,
+        query: props.query,
+        currentMatchKey: props.currentMatchKey,
+        updateCurrentMatchKey: props.updateCurrentMatchKey,
         store: props.store,
         listRef,
         expand: props.expand,
@@ -612,18 +663,33 @@ function DiffSearchBar(props: {
         requestCount: props.requestCount,
     });
 
+    // The cache drops patches a while after the reader leaves the list. The current match was
+    // found with all of them loaded, so they load again to find it and its place among the
+    // others.
+    const currentIsIncomplete =
+        props.currentMatchKey !== null && search.loading > 0;
+
+    const files = props.files;
+
+    React.useEffect(() => {
+        if (currentIsIncomplete) {
+            loadWorktreePatches(queryClient, files);
+        }
+    }, [currentIsIncomplete, queryClient, files]);
+
     // Only a request focuses the input, so a bar restored by back does not open a phone's
     // keyboard by itself.
     React.useLayoutEffect(() => {
         const input = inputRef.current;
 
-        if (props.focusRequest === 0 || input === null) {
+        if (!props.focusRequested || input === null) {
             return;
         }
 
         input.focus();
         input.select();
-    }, [props.focusRequest, inputRef]);
+        onFocused();
+    }, [props.focusRequested, onFocused, inputRef]);
 
     const status = statusText({
         query: search.searched,
@@ -737,8 +803,8 @@ function DiffSearchBar(props: {
  * The search of a diff list: a floating button, or the open bar, pinned to the bottom of the
  * screen while the list is in view. Ctrl/Cmd+F opens it, and a second Ctrl/Cmd+F while its
  * input has focus falls through to the browser's own find in page, for text outside the
- * diffs. The query and whether the bar is open are kept per history entry, so back from a
- * file shows the search as it was.
+ * diffs. The query, the current match and whether the bar is open are kept per history entry,
+ * so back from a file shows the search as it was.
  */
 export function DiffSearch(props: {
     /** The list's identity, such as one commit; the query carries over to the next one. */
@@ -755,18 +821,33 @@ export function DiffSearch(props: {
         initial: (previous) => ({
             open: previous?.open ?? false,
             query: previous?.query ?? "",
+            // The match is a place in one list's patches, so another list starts without one.
+            currentMatchKey: null,
         }),
     });
 
     const inputRef = React.useRef<HTMLInputElement>(null);
     const typedQuery = React.useRef<RequestedQuery | null>(null);
-    const [focusRequest, setFocusRequest] = React.useState(0);
+    const [focusRequested, setFocusRequested] = React.useState(false);
     const [requestCount, setRequestCount] = React.useState(0);
     const queryClient = useQueryClient();
 
+    // It writes to the history entry it was created for, so a write that comes late during a
+    // navigation cannot land on the next entry.
+    const updateCurrentMatchKey: UpdateCurrentMatchKey = React.useCallback(
+        (change) =>
+            update((previous) => ({
+                ...previous,
+                currentMatchKey: change(previous.currentMatchKey),
+            })),
+        [update],
+    );
+
+    const focused = React.useCallback(() => setFocusRequested(false), []);
+
     const open = () => {
         update((previous) => ({ ...previous, open: true }));
-        setFocusRequest((count) => count + 1);
+        setFocusRequested(true);
         loadWorktreePatches(queryClient, props.files);
     };
 
@@ -777,9 +858,11 @@ export function DiffSearch(props: {
     const searchRequested = React.useEffectEvent((request: RequestedQuery) => {
         typedQuery.current = request;
         setRequestCount((count) => count + 1);
-        // An earlier Ctrl+F's request would otherwise focus the bar again when it mounts.
-        setFocusRequest(0);
-        update(() => ({ open: true, query: request.text }));
+        update((previous) => ({
+            ...previous,
+            open: true,
+            query: request.text,
+        }));
         loadWorktreePatches(queryClient, props.files);
     });
 
@@ -826,10 +909,18 @@ export function DiffSearch(props: {
                         onQueryChange={(query) =>
                             update((previous) => ({ ...previous, query }))
                         }
+                        currentMatchKey={state.currentMatchKey}
+                        updateCurrentMatchKey={updateCurrentMatchKey}
+                        // Closing ends the stepping, so a reopened bar starts from the screen.
                         onClose={() =>
-                            update((previous) => ({ ...previous, open: false }))
+                            update((previous) => ({
+                                ...previous,
+                                open: false,
+                                currentMatchKey: null,
+                            }))
                         }
-                        focusRequest={focusRequest}
+                        focusRequested={focusRequested}
+                        onFocused={focused}
                         inputRef={inputRef}
                         typedQuery={typedQuery}
                         requestCount={requestCount}

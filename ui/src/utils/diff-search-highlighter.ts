@@ -3,7 +3,7 @@
  * found in the parsed patches; this module maps them to the rows React rendered, which it
  * finds by the search keys the diff view writes on every row.
  */
-import { diffRowKey } from "#ui/utils/diff-search";
+import { diffMatchKey, diffRowKey } from "#ui/utils/diff-search";
 import type { DiffSearchMatch } from "#ui/utils/diff-search";
 
 /** The attribute that names a card's section by its path, so the search can find it. */
@@ -118,11 +118,19 @@ export class DiffSearchHighlighter {
 
     /**
      * Marks the current match and, when `scroll` is set, scrolls it into view as soon as its
-     * row is on the page, which may take a few renders while its file expands.
+     * row is on the page, which may take a few renders while its file expands. Marking the
+     * same match again without `scroll` keeps a scroll that still waits for the row, so
+     * renders in between can repeat the mark freely.
      */
     setCurrent(match: DiffSearchMatch | null, scroll: boolean) {
+        const isSame =
+            match !== null &&
+            this.currentMatch !== null &&
+            diffMatchKey(match) === diffMatchKey(this.currentMatch);
+
         this.currentMatch = match;
-        this.scrollPending = scroll && match !== null;
+        this.scrollPending =
+            match !== null && (scroll || (isSame && this.scrollPending));
 
         if (match !== null) {
             this.dirty.add(match.path);
