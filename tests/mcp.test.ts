@@ -968,6 +968,9 @@ after
             cancellation_accepted: false,
             termination_acknowledged: true,
         });
+        // The following tests name these devices, which are unknown until they reconnect.
+        const agents = [testDeviceName, secondDeviceName];
+        await api.waitForConnectedAgentNames(agents);
     });
 
     it("allows an authenticated hello call as the first request", async () => {
