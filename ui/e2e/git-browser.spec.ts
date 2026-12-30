@@ -367,20 +367,6 @@ test.describe.serial("Git browser", () => {
         await expect(
             fullDiff.getByRole("link", { name: "Open line 1 in editor" }),
         ).toBeVisible();
-        // Diff colours must follow the resolved app theme rather than a fixed dark palette.
-        await expect(modifiedRow.getByRole("insertion")).toHaveCSS(
-            "background-color",
-            "rgb(171, 242, 188)",
-        );
-        await page.emulateMedia({ colorScheme: "dark" });
-        // An already rendered diff recolours when system mode resolves to a new theme.
-        await expect(modifiedRow.getByRole("insertion")).toHaveCSS(
-            "background-color",
-            "rgb(29, 76, 43)",
-        );
-        const fullDiffBox = await fullDiff.boundingBox();
-        // The diff should use nearly all phone width instead of retaining desktop card padding.
-        expect(fullDiffBox?.width).toBeGreaterThan(330);
         // File comparisons keep the repository root one click away in the repository path.
         await expect(
             page

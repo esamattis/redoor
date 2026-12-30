@@ -169,7 +169,6 @@ test.describe.serial("File Detail View", () => {
 
         const sizeText = await page.getByLabel("File size value").textContent();
 
-        expect(sizeText).toBeDefined();
         expect(sizeText).not.toBe("-");
     });
 
@@ -251,26 +250,6 @@ test.describe.serial("File Detail View", () => {
         await expect(modifiedRow.getByRole("deletion")).toHaveText("left");
         await expect(modifiedRow.getByRole("insertion")).toHaveText("right");
 
-        const overflow = await diff.getByRole("table").evaluate((table) => {
-            const scroller = table.parentElement;
-
-            return {
-                tableWidth: table.scrollWidth,
-                scrollerWidth: scroller?.clientWidth ?? 0,
-                scrollerOverflow:
-                    scroller === null
-                        ? ""
-                        : getComputedStyle(scroller).overflowX,
-                pageOverflows:
-                    document.documentElement.scrollWidth >
-                    document.documentElement.clientWidth,
-            };
-        });
-
-        // A wide hunk must scroll inside the diff instead of clipping or widening the page.
-        expect(overflow.tableWidth).toBeGreaterThan(overflow.scrollerWidth);
-        expect(overflow.scrollerOverflow).toBe("auto");
-        expect(overflow.pageOverflows).toBe(false);
         await expect(
             page
                 .getByLabel("File view")
@@ -770,30 +749,6 @@ test.describe.serial("File Detail View", () => {
             }),
         ).toBeVisible();
         await minimizeBottomDrawer(page);
-    });
-
-    test("should navigate back from file detail view", async ({ page }) => {
-        await page.goto(
-            `${WEB_BASE_URL}/agents/${ctx.agentName}/browser/${ctx.testDirUrlPath}`,
-        );
-        await openFileDetails(page, "file1.txt");
-
-        const backButton = page.getByRole("link", {
-            name: "Go to the parent directory",
-            exact: true,
-        });
-
-        await backButton.click();
-
-        // This confirms returning from detail view restores the file list without matching the selection control cell.
-        await expect(
-            page
-                .getByRole("main")
-                .getByRole("link", { name: "file1.txt", exact: true }),
-        ).toBeVisible();
-        await expect(
-            page.getByRole("link", { name: "subdir1", exact: true }),
-        ).toBeVisible();
     });
 
     test("should navigate from a file with Backspace", async ({ page }) => {

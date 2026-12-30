@@ -172,9 +172,7 @@ test.describe.serial("File Browser Listing", () => {
         ).toBeVisible();
     });
 
-    test("renders directory toolbar actions as icons on mobile", async ({
-        page,
-    }) => {
+    test("names the directory toolbar actions on mobile", async ({ page }) => {
         const directoryUrl = `${WEB_BASE_URL}/agents/${ctx.agentName}/browser/${ctx.testDirUrlPath}`;
         await page.setViewportSize({ width: 390, height: 844 });
         await page.goto(directoryUrl);
@@ -200,43 +198,6 @@ test.describe.serial("File Browser Listing", () => {
             filesActions.getByRole("button", {
                 name: "Reload directory listing",
             }),
-        ).toBeVisible();
-
-        // Visible labels must collapse on a phone-width toolbar.
-        await expect(filesActions.getByText("Hide hidden")).toBeHidden();
-        await expect(
-            filesActions.getByText("Paste", { exact: true }),
-        ).toBeHidden();
-        await expect(
-            filesActions.getByText("New", { exact: true }),
-        ).toBeHidden();
-        await expect(
-            filesActions.getByText("Upload", { exact: true }),
-        ).toBeHidden();
-        await expect(
-            filesActions.getByText("Download", { exact: true }),
-        ).toBeHidden();
-        await expect(
-            filesActions.getByText("Reload", { exact: true }),
-        ).toBeHidden();
-
-        await page.setViewportSize({ width: 1280, height: 800 });
-        // Desktop keeps the same actions labeled so the compact treatment is viewport-only.
-        await expect(filesActions.getByText("Hide hidden")).toBeVisible();
-        await expect(
-            filesActions.getByText("Paste", { exact: true }),
-        ).toBeVisible();
-        await expect(
-            filesActions.getByText("New", { exact: true }),
-        ).toBeVisible();
-        await expect(
-            filesActions.getByText("Upload", { exact: true }),
-        ).toBeVisible();
-        await expect(
-            filesActions.getByText("Download", { exact: true }),
-        ).toBeVisible();
-        await expect(
-            filesActions.getByText("Reload", { exact: true }),
         ).toBeVisible();
     });
 

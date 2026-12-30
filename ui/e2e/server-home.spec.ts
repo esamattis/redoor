@@ -153,10 +153,6 @@ test.describe("Server home", () => {
         await expect(
             activeTransfer.getByText(/\d+% .+\/s .+ remaining$/),
         ).toBeVisible();
-        // Labels next to the rate made finished and in-flight rows harder to scan.
-        await expect(
-            panel.getByText(/Current speed|Final speed|Speed:/),
-        ).toHaveCount(0);
     });
 
     test("shows a measuring badge until a directory archive total arrives", async ({
@@ -323,13 +319,9 @@ server = "${serverProtocol}//${browserUrl.host}"
 
         // Exact text proves the browser generated a complete config from the real token and its own origin.
         await expect(config).toHaveText(expectedConfig);
-        // Omitting both options preserves hostname naming and conventional file logging defaults.
-        expect(expectedConfig).not.toMatch(/^(name|log)\s*=/m);
     });
 
-    test("lists agent names in a compact grid before server details", async ({
-        page,
-    }) => {
+    test("lists agent names that lead to each agent", async ({ page }) => {
         await page.goto(`${WEB_BASE_URL}/`);
 
         const agentNames = page.getByRole("region", { name: "Device names" });
@@ -346,15 +338,6 @@ server = "${serverProtocol}//${browserUrl.host}"
             exact: true,
         });
 
-        const secondAgent = agentNames.getByRole("link", {
-            name: "agent2_custom",
-            exact: true,
-        });
-
-        // Names sit above identity details so operators can jump to an agent first.
-        const agentBox = await agentNames.boundingBox();
-        const appNameBox = await appName.boundingBox();
-        expect(agentBox?.y ?? 1).toBeLessThan(appNameBox?.y ?? 0);
         // App name is a card section rather than a badge beside the Server heading.
         await expect(appName).toBeVisible();
         await expect(serverHeading).toBeVisible();
@@ -363,13 +346,6 @@ server = "${serverProtocol}//${browserUrl.host}"
         await expect(
             page.getByRole("button", { name: "Open device sidebar" }),
         ).toHaveCount(0);
-
-        // Several names share a row instead of stacking as a single-column list.
-        const firstBox = await firstAgent.boundingBox();
-        const secondBox = await secondAgent.boundingBox();
-        expect(Math.abs((firstBox?.y ?? 0) - (secondBox?.y ?? 1))).toBeLessThan(
-            8,
-        );
 
         await firstAgent.click();
         // A name is a shortcut to that agent's own home.

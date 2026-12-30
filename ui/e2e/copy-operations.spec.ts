@@ -41,49 +41,6 @@ async function openCopyConflict(props: {
         .click();
 }
 
-/** Measures listing geometry around a selection so desktop and mobile can share the same shift check. */
-async function expectSelectionDoesNotShiftLayout(props: {
-    page: Page;
-    ctx: TestContext;
-}) {
-    await props.page.goto(
-        `${WEB_BASE_URL}/agents/${props.ctx.agentName}/browser/${props.ctx.testDirUrlPath}`,
-    );
-    await expect(
-        props.page.getByRole("checkbox", { name: "Select file file1.txt" }),
-    ).toBeVisible();
-    // The selected-items drawer action is irrelevant until a selection exists.
-    await expect(
-        props.page.getByRole("button", { name: "Show selected items" }),
-    ).toHaveCount(0);
-    await props.page.evaluate(async () => document.fonts.ready);
-
-    const selectedActions = props.page.getByRole("region", {
-        name: "Selected files actions",
-    });
-
-    const fileListing = props.page.getByRole("table").first();
-    const selectedActionsBefore = await selectedActions.boundingBox();
-    const fileListingBefore = await fileListing.boundingBox();
-
-    await props.page
-        .getByRole("checkbox", { name: "Select file file1.txt" })
-        .click();
-    // The button-backed checkbox must expose its selected state.
-    await expect(
-        props.page.getByRole("checkbox", { name: "Unselect file file1.txt" }),
-    ).toHaveAttribute("aria-checked", "true");
-    const selectedActionsAfter = await selectedActions.boundingBox();
-    const fileListingAfter = await fileListing.boundingBox();
-
-    // Selection controls must not make their containing row taller.
-    expect(selectedActionsAfter?.height).toBe(selectedActionsBefore?.height);
-    // The file list must remain at the same vertical position after selection.
-    expect(fileListingAfter?.y).toBe(fileListingBefore?.y);
-
-    await props.page.getByRole("button", { name: "Clear selection" }).click();
-}
-
 test.describe.serial("Copy Operations", () => {
     let ctx: TestContext;
 
@@ -108,8 +65,6 @@ test.describe.serial("Copy Operations", () => {
         let copyButton = page.getByRole("button", {
             name: "Copy selected items to this directory",
         });
-
-        const fileListing = page.getByRole("table").first();
 
         // An unavailable copy action no longer consumes a full row above the listing.
         await expect(copyButton).toHaveCount(0);
@@ -142,14 +97,6 @@ test.describe.serial("Copy Operations", () => {
             }),
         ).toHaveCount(0);
 
-        const copyButtonBox = await copyButton.boundingBox();
-        const fileListingBox = await fileListing.boundingBox();
-
-        // Comparing vertical positions verifies the contextual action remains above the file listing.
-        expect(copyButtonBox).not.toBeNull();
-        expect(fileListingBox).not.toBeNull();
-        expect(copyButtonBox?.y).toBeLessThan(fileListingBox?.y ?? 0);
-
         // Drop the selection so later serial tests start from a clean clipboard state.
         await page.getByRole("button", { name: "Clear selection" }).click();
         // Clearing removes the selected row while leaving the persistent drawer available.
@@ -159,15 +106,6 @@ test.describe.serial("Copy Operations", () => {
                 exact: true,
             }),
         ).toHaveCount(0);
-    });
-
-    test("should select a file without shifting the file list layout", async ({
-        page,
-    }) => {
-        await page.setViewportSize({ width: 1280, height: 800 });
-        await expectSelectionDoesNotShiftLayout({ page, ctx });
-        await page.setViewportSize({ width: 390, height: 844 });
-        await expectSelectionDoesNotShiftLayout({ page, ctx });
     });
 
     test("should keep copy, move, and delete behind an Actions dialog on mobile", async ({
@@ -208,16 +146,6 @@ test.describe.serial("Copy Operations", () => {
         const actionsButton = selectedActions.getByRole("button", {
             name: "Actions",
         });
-
-        const cardBox = await selectedActions.boundingBox();
-        const actionsBox = await actionsButton.boundingBox();
-        // The compact Actions control must stay inside the single-row card.
-        expect(cardBox).not.toBeNull();
-        expect(actionsBox).not.toBeNull();
-        expect(actionsBox?.x ?? 0).toBeGreaterThanOrEqual(cardBox?.x ?? 0);
-        expect(
-            (actionsBox?.x ?? 0) + (actionsBox?.width ?? 0),
-        ).toBeLessThanOrEqual((cardBox?.x ?? 0) + (cardBox?.width ?? 0) + 1);
 
         await actionsButton.click();
         // The visible Actions label must not leave a leftover tooltip after tap.

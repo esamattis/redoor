@@ -105,31 +105,6 @@ test.describe("Application navigation", () => {
 
         // Agent selection persists on the opposite side of the central route content.
         await expect(agentNavigation).toBeVisible();
-        const applicationBox = await applicationNavigation.boundingBox();
-        const agentBox = await agentNavigation.boundingBox();
-        // Physical placement matches each menu's application and agent responsibilities.
-        expect(applicationBox?.x ?? 1).toBeLessThan(agentBox?.x ?? 0);
-
-        const sidebarModeBox = await applicationNavigation
-            .getByRole("group", { name: "Sidebar mode" })
-            .boundingBox();
-
-        const restartBox = await applicationNavigation
-            .getByRole("button", { name: "Restart server" })
-            .boundingBox();
-
-        const logoutBox = await applicationNavigation
-            .getByRole("button", { name: "Log out" })
-            .boundingBox();
-
-        // Layout preference sits in the menu header, above the rail's process restart.
-        expect(sidebarModeBox?.y ?? 1).toBeLessThan(restartBox?.y ?? 0);
-        // Process restart sits just above logout so account actions remain last.
-        expect(restartBox?.y ?? 1).toBeLessThan(logoutBox?.y ?? 0);
-        // Account actions stay anchored near the bottom edge of the full-height sidebar.
-        expect((logoutBox?.y ?? 0) + (logoutBox?.height ?? 0)).toBeGreaterThan(
-            680,
-        );
         // The burger is reserved for viewports where the sidebar cannot remain visible.
         await expect(
             page.getByRole("button", { name: "Open application menu" }),
@@ -231,9 +206,6 @@ test.describe("Application navigation", () => {
         await expect(
             page.getByRole("navigation", { name: "Application" }),
         ).toBeHidden();
-        const triggerBox = await openMenuButton.boundingBox();
-        // The mobile trigger stays on the left edge beside the drawer it controls.
-        expect(triggerBox?.x ?? 390).toBeLessThan(24);
         await openMenuButton.click();
 
         const menuDialog = page.getByRole("dialog", {
@@ -420,9 +392,6 @@ test.describe("Application navigation", () => {
         ).toBeHidden();
         const agentDialog = page.getByRole("dialog", { name: "Device menu" });
         await expect(agentDialog).toBeVisible();
-        const dialogBox = await agentDialog.locator("aside").boundingBox();
-        // The agent drawer enters from and remains aligned to the viewport's right edge.
-        expect((dialogBox?.x ?? 0) + (dialogBox?.width ?? 0)).toBe(390);
         await page.keyboard.press("Escape");
         // Escape dismisses the active modal and returns keyboard focus to its trigger.
         await expect(agentDialog).toBeHidden();

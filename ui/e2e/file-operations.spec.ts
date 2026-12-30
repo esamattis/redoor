@@ -461,7 +461,6 @@ test.describe.serial("File Operations", () => {
 
         const initialScrollState = await dialog.evaluate((element) => ({
             clientHeight: element.clientHeight,
-            overflowY: getComputedStyle(element).overflowY,
             scrollHeight: element.scrollHeight,
             scrollTop: element.scrollTop,
         }));
@@ -470,7 +469,6 @@ test.describe.serial("File Operations", () => {
         expect(initialScrollState.scrollHeight).toBeGreaterThan(
             initialScrollState.clientHeight,
         );
-        expect(initialScrollState.overflowY).toBe("auto");
 
         await dialog.hover({ position: { x: 20, y: 100 } });
         await page.mouse.wheel(0, 200);

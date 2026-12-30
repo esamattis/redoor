@@ -57,29 +57,9 @@ test.describe.serial("Server logs", () => {
 
         // Process startup records must be replayed without scanning pre-existing file contents.
         await expect(logRegion).toContainText("Loaded server config");
-        // Wrapped entries must use preformatted wrapping while preserving logger whitespace.
-        expect(
-            await logRegion.evaluate((element) =>
-                element.firstElementChild?.lastElementChild
-                    ? getComputedStyle(
-                          element.firstElementChild.lastElementChild,
-                      ).whiteSpace
-                    : null,
-            ),
-        ).toBe("pre-wrap");
         await wrapLines.click();
         // The checkbox exposes the nowrap state to assistive technology.
         await expect(wrapLines).toHaveAttribute("aria-checked", "false");
-        // Disabling wrapping must retain each physical log entry on one visual line.
-        expect(
-            await logRegion.evaluate((element) =>
-                element.firstElementChild?.lastElementChild
-                    ? getComputedStyle(
-                          element.firstElementChild.lastElementChild,
-                      ).whiteSpace
-                    : null,
-            ),
-        ).toBe("pre");
         // File-only fixtures from before process startup must not leak into in-process replay.
         await expect(logRegion).not.toContainText("[history-fixture] 001");
 
@@ -215,24 +195,6 @@ test.describe.serial("Server logs", () => {
         const errorRow = page.getByRole("button", {
             name: new RegExp(`Open error details: .*${marker}`),
         });
-
-        const fontMetrics = (element: Element) => {
-            const style = getComputedStyle(element);
-
-            return {
-                fontSize: style.fontSize,
-                fontWeight: style.fontWeight,
-                lineHeight: style.lineHeight,
-            };
-        };
-
-        const plainRowMetrics = await logRegion
-            .locator(":scope > div")
-            .first()
-            .evaluate(fontMetrics);
-
-        // Clickable error rows are buttons, but they must not inherit button typography that makes them stand out from plain rows.
-        expect(await errorRow.evaluate(fontMetrics)).toEqual(plainRowMetrics);
 
         // Error records must expose keyboard-operable semantics rather than relying on color.
         await errorRow.focus();

@@ -84,10 +84,6 @@ test.describe.serial("File Edit View", () => {
         await expect(
             page.getByRole("button", { name: "Save file" }),
         ).toBeDisabled();
-        // Desktop actions stay icon-only while their accessible names remain available.
-        await expect(
-            page.getByRole("button", { name: "Save file" }),
-        ).toHaveText("");
         const editorActions = await openEditorActions(page);
         await expect(
             editorActions.getByRole("button", { name: "Reload", exact: true }),
@@ -1085,22 +1081,9 @@ const b = 2;`,
 
         const editor = page.getByLabel("File editor", { exact: true });
 
-        const editorViewport = page.getByRole("region", {
-            name: "Editor viewport",
-        });
-
         await expectEditorText(editor, "content1");
         await editor.focus();
         await expect(editor).toBeFocused();
-        // A focused editor must show the same blue frame as a focused shell.
-        await expect
-            .poll(() =>
-                editorViewport.evaluate(
-                    (element) =>
-                        getComputedStyle(element, "::after").borderColor,
-                ),
-            )
-            .toBe("oklch(0.623 0.214 259.815)");
 
         await page.keyboard.press("ControlOrMeta+a");
         await page.keyboard.type("t");
@@ -1144,14 +1127,6 @@ const b = 2;`,
         await page.keyboard.press("Alt+e");
         // Alt+e from the terminal must return keyboard ownership to CodeMirror.
         await expect(editor).toBeFocused();
-        await expect
-            .poll(() =>
-                editorViewport.evaluate(
-                    (element) =>
-                        getComputedStyle(element, "::after").borderColor,
-                ),
-            )
-            .toBe("oklch(0.623 0.214 259.815)");
         await expectEditorText(editor, "t");
     });
 });

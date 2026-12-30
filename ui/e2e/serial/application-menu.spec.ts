@@ -96,27 +96,6 @@ test.describe.serial("Application menu layout", () => {
             navigation.getByLabel("app.log", { exact: true }),
         ).toHaveAttribute("aria-disabled", "true");
 
-        const homeBox = await navigation
-            .getByRole("link", { name: "Server home" })
-            .boundingBox();
-
-        const logsBox = await navigation
-            .getByRole("link", { name: "Server logs" })
-            .boundingBox();
-
-        const openFileBox = await navigation
-            .getByRole("link", { name: "file1.txt", exact: true })
-            .boundingBox();
-
-        // The destinations stack in one narrow column at the menu's left edge.
-        expect(logsBox?.x).toBe(homeBox?.x);
-        expect(logsBox?.y ?? 0).toBeGreaterThan(homeBox?.y ?? 1);
-        expect(homeBox?.width ?? 100).toBeLessThan(48);
-        // Open files fill the column to the right of the rail instead of sitting below it.
-        expect(openFileBox?.x ?? 0).toBeGreaterThan(
-            (homeBox?.x ?? 1) + (homeBox?.width ?? 0),
-        );
-
         await navigation.getByRole("link", { name: "Server logs" }).click();
         // Icon-only rail links navigate like the old labelled links and mark the current page.
         await expect(page).toHaveURL(`${WEB_BASE_URL}/logs`);

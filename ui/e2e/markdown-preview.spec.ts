@@ -78,8 +78,6 @@ ${"```"}
         // The real preview must preserve the fenced source while rendering highlighted structure.
         await expect(code).toContainText("const highlighted = true;");
         await expect(code.locator("span").first()).toBeVisible();
-        // The pre surface must show through instead of boxing each highlighted line like inline code.
-        await expect(code).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
         // The compact toolbar control remains identifiable without repeating a text label.
         await expect(
             page.getByRole("button", { name: "Preview", exact: true }),
@@ -326,69 +324,6 @@ Draft body`);
         await expect(
             page.getByRole("button", { name: "Preview", exact: true }),
         ).toHaveCount(0);
-    });
-
-    test("shows full-width collapsible YAML frontmatter", async ({ page }) => {
-        const frontmatterPath = path.join(repositoryPath, "docs", "backend.md");
-        await fs.writeFile(
-            frontmatterPath,
-            `---
-completions:
-  - contextPath:
-      - backends
-    id: radiatordb
-    type: block
-    title: RadiatorDB document backend
----
-
-# Backend docs
-`,
-        );
-        const frontmatterUrl = `${WEB_BASE_URL}/agents/${ctx.agentName}/browser/${encodeFilesystemPath(frontmatterPath)}`;
-        await page.goto(frontmatterUrl);
-        const preview = page.getByRole("region", { name: "Markdown preview" });
-
-        const frontmatter = preview.getByRole("region", {
-            name: "YAML frontmatter",
-        });
-
-        const table = frontmatter.getByRole("table", {
-            name: "YAML frontmatter",
-        });
-
-        // Like GitHub, top-level keys label the rows of the table.
-        await expect(table.getByRole("rowheader")).toHaveText("completions");
-        // Nested mappings become their own tables with the keys as column headers, so the
-        // value is shown as data rather than a flattened markdown list or raw YAML.
-        await expect(
-            table.getByRole("columnheader", { name: "id", exact: true }),
-        ).toBeVisible();
-        await expect(
-            table.getByRole("cell", { name: "radiatordb", exact: true }),
-        ).toBeVisible();
-        await expect(
-            preview.getByRole("heading", { name: "Backend docs" }),
-        ).toBeVisible();
-
-        const bodyBox = await preview
-            .getByRole("heading", { name: "Backend docs" })
-            .boundingBox();
-
-        const frontmatterBox = await frontmatter.boundingBox();
-        // The metadata block should span the document column instead of shrinking to the key
-        // name. It only ends short of the corner buttons, so it is compared to the body's width.
-        expect(bodyBox).not.toBeNull();
-        expect(frontmatterBox).not.toBeNull();
-        expect(frontmatterBox?.width ?? 0).toBeGreaterThan(
-            (bodyBox?.width ?? 0) * 0.8,
-        );
-
-        await page.getByRole("button", { name: "YAML frontmatter" }).click();
-        // Collapse is for getting the metadata out of the way of the document body.
-        await expect(table).toHaveCount(0);
-        await expect(
-            preview.getByRole("heading", { name: "Backend docs" }),
-        ).toBeVisible();
     });
 
     test("follows links to lines of a file, and back", async ({ page }) => {

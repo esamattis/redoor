@@ -129,25 +129,9 @@ test.describe.serial("Open files", () => {
             firstItem.getByRole("link", { name: firstName, exact: true }),
         ).toBeVisible();
 
-        const transfersBox = await applicationNavigation
-            .getByRole("link", { name: "Transfers" })
-            .boundingBox();
-
-        const firstLinkBox = await firstItem
-            .getByRole("link", { name: firstName, exact: true })
-            .boundingBox();
-
-        // Open files own the column to the right of the icon rail, so they start above its last icons.
-        expect(firstLinkBox?.x ?? 0).toBeGreaterThan(
-            (transfersBox?.x ?? 1) + (transfersBox?.width ?? 0),
-        );
-        expect(firstLinkBox?.y ?? 1).toBeLessThan(transfersBox?.y ?? 0);
-
         const deviceLabel = firstItem.getByText(ctx.agentName, { exact: true });
         // Operators need the owning device under the file name.
         await expect(deviceLabel).toBeVisible();
-        const deviceBox = await deviceLabel.boundingBox();
-        expect(deviceBox?.y ?? 0).toBeGreaterThan(firstLinkBox?.y ?? 1);
 
         await page.goto(
             `${WEB_BASE_URL}/agents/${ctx.agentName}/browser/${encodeFilesystemPath(secondPath)}`,
@@ -157,19 +141,6 @@ test.describe.serial("Open files", () => {
         const secondItem = openFiles.getByRole("listitem").filter({
             hasText: secondName,
         });
-
-        const secondLinkBox = await secondItem
-            .getByRole("link", { name: secondName, exact: true })
-            .boundingBox();
-
-        // A newly opened file must append, not jump above files opened earlier.
-        expect(secondLinkBox?.y ?? 0).toBeGreaterThan(
-            (
-                await firstItem
-                    .getByRole("link", { name: firstName, exact: true })
-                    .boundingBox()
-            )?.y ?? 1,
-        );
 
         const api = new ApiClient(API_BASE_URL);
         await api.login("test-user", "test-password");

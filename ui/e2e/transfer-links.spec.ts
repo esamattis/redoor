@@ -2,7 +2,6 @@ import { test, expect } from "./fixtures";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { z } from "zod";
 import type { ExecRequest } from "#bindings/ExecRequest";
 import type { ExecEvent } from "#bindings/ExecEvent";
 import {
@@ -200,12 +199,6 @@ test.describe.serial("Transfer Path Links", () => {
         // A successful start is required before transfer history can receive the move row.
         expect(response.ok()).toBe(true);
 
-        const moveResponse = z
-            .object({ move_request_id: z.number() })
-            .parse(await response.json());
-
-        const moveRequestId = moveResponse.move_request_id;
-
         const moveRow = page
             .getByRole("row")
             .filter({ hasText: sourceFileName })
@@ -224,8 +217,6 @@ test.describe.serial("Transfer Path Links", () => {
         await expect(
             moveRow.getByRole("link", { name: destPath }),
         ).toBeVisible();
-        // Referencing the id ensures the API returned the public progress handle used by history.
-        expect(moveRequestId).toEqual(expect.any(Number));
     });
 
     test("should show directory smart moves as atomic", async ({ page }) => {

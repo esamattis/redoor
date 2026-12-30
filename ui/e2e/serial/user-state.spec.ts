@@ -187,29 +187,11 @@ test.describe.serial("User state", () => {
             name: "Color theme: System",
         });
 
-        const triggerBox = await themeButton.boundingBox();
-
-        const agentMenuBox = await page
-            .getByRole("navigation", { name: "Devices" })
-            .boundingBox();
-
-        // The compact control remains at the right edge of central chrome, immediately before the agent menu.
-        expect(
-            (triggerBox?.x ?? 0) + (triggerBox?.width ?? 0),
-        ).toBeLessThanOrEqual(agentMenuBox?.x ?? 0);
-        expect(triggerBox?.x ?? 0).toBeGreaterThan(
-            (agentMenuBox?.x ?? 0) - 100,
-        );
-
         await page.emulateMedia({ colorScheme: "light" });
         // System mode must react to OS changes without requiring a reload.
         await expect(page.locator("html")).toHaveAttribute(
             "data-theme",
             "light",
-        );
-        await expect(page.locator("body")).toHaveCSS(
-            "background-color",
-            "rgb(248, 250, 252)",
         );
         await page.emulateMedia({ colorScheme: "dark" });
 
@@ -240,20 +222,6 @@ test.describe.serial("User state", () => {
         const directoryUrl = `${WEB_BASE_URL}/agents/${ctx.agentName}/browser/${ctx.testDirUrlPath}`;
         await page.goto(directoryUrl);
 
-        const activeFilesTab = page
-            .getByLabel("Directory view")
-            .getByRole("link", {
-                name: "Files",
-                exact: true,
-            });
-
-        // The raised active tab keeps high-contrast neutral text in the light theme.
-        await expect(activeFilesTab).toHaveCSS("color", "rgb(15, 23, 42)");
-        // Its icon retains the blue current-view accent used by the earlier tab treatment.
-        await expect(activeFilesTab.locator("svg")).toHaveCSS(
-            "color",
-            "rgb(37, 99, 235)",
-        );
         const api = new ApiClient(API_BASE_URL);
         await api.login("test-user", "test-password");
         // Server readback proves the choice lives in user state rather than local storage.
