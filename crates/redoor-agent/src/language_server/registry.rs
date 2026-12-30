@@ -30,6 +30,9 @@ use std::sync::{
 /// Servers one agent runs at once. Each can take gigabytes, so a forgotten project must not
 /// exhaust the device before the idle limits stop its server.
 const MAX_LIVE_SERVERS: usize = 6;
+/// How long to wait for a killed server to be gone. It takes about a millisecond unless the
+/// process is stuck in the kernel, and a restart must not wait for that.
+const REAP_LIMIT: std::time::Duration = std::time::Duration::from_millis(500);
 /// Stopped runs kept so their logs can still be read.
 const MAX_STOPPED_SERVERS: usize = 10;
 
@@ -283,6 +286,9 @@ impl LanguageServers {
             .collect();
         if !trees.is_empty() {
             signal_trees(&trees, Signal::SIGKILL);
+            for tree in trees {
+                tree.reap(REAP_LIMIT);
+            }
         }
     }
 }
@@ -491,6 +497,26 @@ mod tests {
         let refused = servers.start(request(root, &command)).await.unwrap_err();
         // A start that was under way would otherwise outlive the agent.
         assert_eq!(refused.kind, CommandErrorKind::ServiceUnavailable);
+    }
+
+    /// Killing collects the servers too, because an agent that re-executes right after could
+    /// never do it. The runtime cannot help here: this thread is the only one it has.
+    #[tokio::test]
+    async fn kill_all_leaves_no_zombie() {
+        let servers = registry();
+        let directory = redoor_core::test_support::TempDir::create();
+        let started = servers
+            .start(request(directory.path(), &["sleep", "300"]))
+            .await
+            .unwrap();
+        let leader = servers.get(started.id).unwrap().tree.unwrap().leader();
+        let leader = nix::unistd::Pid::from_raw(leader);
+        servers.kill_all();
+        // A zombie still accepts signals; only a collected process has no id anymore.
+        assert_eq!(
+            nix::sys::signal::kill(leader, None),
+            Err(nix::errno::Errno::ESRCH)
+        );
     }
 
     /// A restart replaces the project's live run, and only once its program is known.

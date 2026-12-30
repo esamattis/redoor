@@ -5,7 +5,10 @@
 //! its own OS session, whose members can be found even after the server itself is gone.
 
 use nix::{
-    sys::signal::{Signal, kill},
+    sys::{
+        signal::{Signal, kill},
+        wait::{WaitPidFlag, WaitStatus, waitpid},
+    },
     unistd::{Pid, getsid},
 };
 use redoor_core::process::AGENT_TOKEN_ENV;
@@ -14,6 +17,7 @@ use std::ffi::OsString;
 use std::os::unix::process::ExitStatusExt;
 use std::path::Path;
 use std::process::{ExitStatus, Stdio};
+use std::time::{Duration, Instant};
 use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::process::Command;
@@ -149,6 +153,23 @@ impl ProcessTree {
         }
     }
 
+    /// Collects the killed server so it does not stay a zombie when the agent re-executes: the
+    /// new image keeps the process id, and with it the child, but knows nothing to wait for.
+    ///
+    /// Blocks until the process is gone, at most `limit`, so one stuck in the kernel cannot
+    /// hold up a restart. The runtime may win the race to collect it, which is just as good.
+    pub(crate) fn reap(self, limit: Duration) {
+        let deadline = Instant::now() + limit;
+        while let Ok(WaitStatus::StillAlive) =
+            waitpid(Pid::from_raw(self.leader), Some(WaitPidFlag::WNOHANG))
+        {
+            if Instant::now() >= deadline {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
     /// Signals every member without blocking the runtime.
     pub(crate) async fn signal(self, signal: Signal) {
         let _ = tokio::task::spawn_blocking(move || signal_trees(&[self], signal)).await;
@@ -196,7 +217,6 @@ pub(crate) async fn is_executable(path: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::Duration;
     use tokio::io::{AsyncBufReadExt, BufReader};
 
     /// Stopping reaches helpers in their own process group, after the server itself exited.
