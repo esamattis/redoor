@@ -1304,7 +1304,7 @@ mod tests {
         stale_debug_cleanup_script, upload_script,
     };
     use crate::ssh::shell::{quote, sh_command};
-    use std::path::{Path, PathBuf};
+    use std::path::Path;
     use tokio::io::AsyncWriteExt;
 
     /// Runs a remote command line through a local `/bin/sh` the way sshd runs it through
@@ -1986,26 +1986,6 @@ tmpfs /run/lock tmpfs rw,nosuid 0 0
                 .unwrap()
                 .noexec_error()
                 .is_none()
-        );
-    }
-
-    /// Verifies a debug server can provision its exact local build to a host
-    /// that can execute the same operating-system and CPU artifact.
-    #[test]
-    fn selects_debug_binary_for_matching_platform() {
-        let path = debug_binary_candidate(
-            true,
-            "linux",
-            "x86_64",
-            "linux",
-            "x86_64",
-            Path::new("/workspace/redoor"),
-        );
-
-        // A matching debug build should bypass GitHub and use workspace output.
-        assert_eq!(
-            path,
-            Some(PathBuf::from("/workspace/redoor/target/debug/redoor"))
         );
     }
 

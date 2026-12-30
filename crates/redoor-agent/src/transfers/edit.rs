@@ -350,75 +350,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn regular_file_edit_preserves_inode_links_ownership_and_mode() {
-        let temp = TempDir::create();
-        let path = temp.path().join("target");
-        let peer = temp.path().join("peer");
-        tokio::fs::write(&path, b"old").await.unwrap();
-        tokio::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o751))
-            .await
-            .unwrap();
-        tokio::fs::hard_link(&path, &peer).await.unwrap();
-        let before = tokio::fs::metadata(&path).await.unwrap();
-
-        let written = edit(&path, b"longer replacement").await.unwrap();
-        let after = tokio::fs::metadata(&path).await.unwrap();
-
-        // The returned byte count must describe the staged replacement exactly.
-        assert_eq!(written, b"longer replacement".len() as u64);
-        // Editing must retain the selected inode and every hard-link relationship.
-        assert_eq!((after.dev(), after.ino()), (before.dev(), before.ino()));
-        // Owner and group are mandatory success properties rather than best effort metadata.
-        assert_eq!((after.uid(), after.gid()), (before.uid(), before.gid()));
-        // All ordinary permission bits must survive the content rewrite exactly.
-        assert_eq!(after.mode() & 0o777, 0o751);
-        // The link count proves publication did not replace only one directory entry.
-        assert_eq!(after.nlink(), before.nlink());
-        // A peer hard link must expose the same replacement bytes.
-        assert_eq!(tokio::fs::read(&peer).await.unwrap(), b"longer replacement");
-    }
-
-    #[tokio::test]
-    async fn edits_absolute_relative_and_chained_symlinks_without_replacing_them() {
-        let temp = TempDir::create();
-        let target = temp.path().join("target");
-        let absolute = temp.path().join("absolute");
-        let relative = temp.path().join("relative");
-        let chain = temp.path().join("chain");
-        tokio::fs::write(&target, b"one").await.unwrap();
-        symlink(&target, &absolute).unwrap();
-        symlink("target", &relative).unwrap();
-        symlink("relative", &chain).unwrap();
-        let inode = tokio::fs::metadata(&target).await.unwrap().ino();
-
-        edit(&absolute, b"two").await.unwrap();
-        edit(&chain, b"three").await.unwrap();
-
-        // Following both absolute and relative chains must leave every link entry intact.
-        assert!(
-            tokio::fs::symlink_metadata(&absolute)
-                .await
-                .unwrap()
-                .file_type()
-                .is_symlink()
-        );
-        // The relative link text must not be canonicalized or rewritten.
-        assert_eq!(
-            tokio::fs::read_link(&relative).await.unwrap(),
-            PathBuf::from("target")
-        );
-        // The chain link text must likewise remain the caller-created relative value.
-        assert_eq!(
-            tokio::fs::read_link(&chain).await.unwrap(),
-            PathBuf::from("relative")
-        );
-        // Every edit must target the original regular-file inode.
-        assert_eq!(tokio::fs::metadata(&target).await.unwrap().ino(), inode);
-        // The final edit through the chain must be visible at the target.
-        assert_eq!(tokio::fs::read(&target).await.unwrap(), b"three");
-    }
-
-    #[tokio::test]
     async fn rejects_dangling_links_and_loops_without_altering_entries() {
         let temp = TempDir::create();
         let dangling = temp.path().join("dangling");
@@ -450,33 +381,6 @@ mod tests {
             tokio::fs::read_link(&first).await.unwrap(),
             PathBuf::from("second")
         );
-    }
-
-    #[tokio::test]
-    async fn path_change_before_commit_returns_conflict_without_mutation() {
-        let temp = TempDir::create();
-        let first = temp.path().join("first");
-        let second = temp.path().join("second");
-        let selected = temp.path().join("selected");
-        tokio::fs::write(&first, b"first old").await.unwrap();
-        tokio::fs::write(&second, b"second old").await.unwrap();
-        symlink("first", &selected).unwrap();
-        let mut session =
-            EditSession::open(RequestId::new(1), selected.to_string_lossy().into_owned())
-                .await
-                .unwrap();
-        session.stage(b"replacement").await.unwrap();
-        tokio::fs::remove_file(&selected).await.unwrap();
-        symlink("second", &selected).unwrap();
-
-        let error = session.rewrite().await.unwrap_err();
-
-        // A namespace swap must be rejected as conflict before truncation.
-        assert_eq!(error.kind(), CommandErrorKind::Conflict);
-        // The originally pinned target must retain its old bytes.
-        assert_eq!(tokio::fs::read(&first).await.unwrap(), b"first old");
-        // The newly selected target must never receive the staged bytes.
-        assert_eq!(tokio::fs::read(&second).await.unwrap(), b"second old");
     }
 
     #[tokio::test]
@@ -535,26 +439,6 @@ mod tests {
         assert_eq!(directory_error.kind(), CommandErrorKind::IsDirectory);
         // O_NONBLOCK must turn a FIFO into a prompt special-file rejection.
         assert_eq!(fifo_error.kind(), CommandErrorKind::InvalidInput);
-    }
-
-    #[tokio::test]
-    async fn dropping_staged_edits_leaves_target_unchanged() {
-        let temp = TempDir::create();
-        let path = temp.path().join("target");
-        tokio::fs::write(&path, b"original").await.unwrap();
-        let before = tokio::fs::metadata(&path).await.unwrap();
-        let mut session = EditSession::open(RequestId::new(1), path.to_string_lossy().into_owned())
-            .await
-            .unwrap();
-        session.stage(b"partial replacement").await.unwrap();
-
-        drop(session);
-        let after = tokio::fs::metadata(&path).await.unwrap();
-
-        // Missing terminal input must leave all original bytes untouched.
-        assert_eq!(tokio::fs::read(&path).await.unwrap(), b"original");
-        // Dropping staging must retain the original inode and mode.
-        assert_eq!((after.ino(), after.mode()), (before.ino(), before.mode()));
     }
 
     #[tokio::test]

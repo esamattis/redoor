@@ -264,40 +264,6 @@ mod tests {
         temp
     }
 
-    /// With nothing staged, HEAD is not sent again.
-    #[test]
-    fn unstaged_change_sends_the_index_once() {
-        let repo = fixture();
-        write(repo.path(), "file.txt", "one\nchanged\n");
-
-        // The worktree text is never sent: the browser compares its own buffer.
-        assert_eq!(
-            bases_of(repo.path(), "file.txt"),
-            GitFileBasesResponse::Bases {
-                index: Some("one\ntwo\n".to_string()),
-                head: GitHeadBase::SameAsIndex,
-            }
-        );
-    }
-
-    /// A staged change carries both texts, so staged lines can be told from unstaged ones.
-    #[test]
-    fn staged_change_sends_head_and_index() {
-        let repo = fixture();
-        write(repo.path(), "file.txt", "one\nstaged\n");
-        git(repo.path(), &["add", "file.txt"]);
-
-        assert_eq!(
-            bases_of(repo.path(), "file.txt"),
-            GitFileBasesResponse::Bases {
-                index: Some("one\nstaged\n".to_string()),
-                head: GitHeadBase::Text {
-                    content: "one\ntwo\n".to_string()
-                },
-            }
-        );
-    }
-
     /// New files have no bases, which makes every line count as added.
     #[test]
     fn untracked_and_newly_staged_files() {

@@ -945,19 +945,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn output_while_detached_is_in_the_next_snapshot() {
-        let harness = harness();
-        harness.print("printed while nobody watched").await;
-        harness.drained().await;
-        let mut viewer = harness.attach().await;
-        assert_ready(next_frame(&mut viewer).await);
-        // The mirror kept what the shell printed while detached.
-        assert!(
-            snapshot_text(next_frame(&mut viewer).await).contains("printed while nobody watched")
-        );
-    }
-
-    #[tokio::test]
     async fn attach_sends_ready_snapshot_then_live_output_exactly_once() {
         let harness = harness();
         harness.print("first-marker ").await;

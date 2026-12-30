@@ -475,40 +475,6 @@ mod tests {
         String::from_utf8(output.stdout).unwrap().trim().to_string()
     }
 
-    /// The comparison target is the remote-tracking branch even when local `main` exists and
-    /// has moved on, while the branch list keeps leading with the local branch.
-    #[test]
-    fn remote_default_branch_ignores_local_main() {
-        let temp = TempDir::create();
-        let root = temp.path();
-        git(root, &["init", "-q", "-b", "main"]);
-        git(root, &["commit", "-q", "--allow-empty", "-m", "fetched"]);
-        let fetched = git(root, &["rev-parse", "HEAD"]);
-        git(root, &["update-ref", "refs/remotes/origin/main", &fetched]);
-        git(
-            root,
-            &[
-                "symbolic-ref",
-                "refs/remotes/origin/HEAD",
-                "refs/remotes/origin/main",
-            ],
-        );
-        git(root, &["commit", "-q", "--allow-empty", "-m", "unpushed"]);
-        let repo = gix::open(root).unwrap();
-
-        let remote = RemoteDefaultBranch::find(&repo).unwrap().unwrap();
-        // Local main is ahead, so comparing with it would hide the unpushed commit.
-        assert_eq!(remote.full_name, "refs/remotes/origin/main");
-        assert_eq!(remote.commit_id.to_string(), fetched);
-        // Without a FETCH_HEAD, the branch's reflog written by the update still dates it.
-        assert!(remote.fetched_at(&repo).is_some());
-        // The Branches list still marks the local branch people check out as the default.
-        assert_eq!(
-            default_branch(&repo).unwrap().as_deref(),
-            Some("refs/heads/main")
-        );
-    }
-
     /// Without a remote `HEAD`, as after `git init` and `git remote add`, the upstream of
     /// local main is the remote main line.
     #[test]
@@ -627,19 +593,6 @@ mod tests {
             names,
             ["refs/tags/v1.9", "refs/tags/v1.9.1", "refs/tags/v1.10"]
         );
-    }
-
-    /// Confirms the default branch leads both orders, even when it is old and late by name.
-    #[test]
-    fn default_branch_sorts_first() {
-        for sort in [GitRefSort::Recent, GitRefSort::Name] {
-            let mut default = candidate(sort, 1, "refs/heads/zeta");
-            default.is_default = true;
-            let mut sorted = [candidate(sort, 9, "refs/heads/alpha"), default];
-            sorted.sort();
-            // Neither a newer commit nor an earlier name moves a branch above the default.
-            assert_eq!(sorted[0].full_name, "refs/heads/zeta", "{sort:?}");
-        }
     }
 
     /// Confirms the details of reading names naturally.

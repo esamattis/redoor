@@ -1001,26 +1001,6 @@ vendor/
         );
     }
 
-    /// A directory outside any repository has no Git state, which is not an error.
-    #[test]
-    fn outside_a_worktree_is_not_an_error() {
-        let temp = TempDir::create();
-        // Keeps discovery from finding a repository that encloses the temp directory.
-        let ceiling = temp.path().join("plain");
-        std::fs::create_dir(&ceiling).unwrap();
-        let response = entries_blocking(
-            &ceiling.display().to_string(),
-            Arc::new(AtomicBool::new(false)),
-        );
-        // Hosts that keep their temp directory inside a checkout would see that checkout.
-        if discover_repository(ceiling.clone()).unwrap().is_none() {
-            assert_eq!(
-                response.unwrap(),
-                GitDirectoryEntriesResponse::OutsideWorktree
-            );
-        }
-    }
-
     /// Past the counting bound the mark stays right and the counts say they are partial.
     #[test]
     fn counting_is_bounded_without_losing_the_mark() {

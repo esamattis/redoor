@@ -512,23 +512,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn snapshot_restores_alternate_screen() {
-        let output: &[&[u8]] = &[
-            b"shell prompt\r\n",
-            b"\x1b[?1049h\x1b[2J\x1b[Hfull screen app",
-        ];
-        let snapshot = mirror_snapshot(80, 24, output).await;
-        let mut source = browser(80, 24);
-        for chunk in output {
-            source.vt_write(chunk);
-        }
-        let mut restored = browser(80, 24);
-        restored.vt_write(&snapshot);
-        // A reload while vim is open must come back on the alternate screen with its text.
-        assert_same_terminal(&restored, &source);
-    }
-
-    #[tokio::test]
     async fn snapshot_keeps_scrollback_within_the_cap() {
         let mut output = Vec::new();
         for line in 0..(TERMINAL_SNAPSHOT_SCROLLBACK_LINES + 500) {

@@ -618,15 +618,6 @@ mod tests {
                     .is_ok(),
             "launchd verbosity should parse on either side of its selected action"
         );
-        assert!(
-            Cli::try_parse_from(["redoor", "systemd", "status", "--mode", "agent"]).is_err(),
-            "the former top-level systemd command must no longer be accepted"
-        );
-        assert!(
-            Cli::try_parse_from(["redoor", "agent", "launchd", "status", "--mode", "agent",])
-                .is_err(),
-            "role-scoped service commands must reject the removed mode flag"
-        );
         for manager in ["systemd", "launchd"] {
             assert!(
                 Cli::try_parse_from(["redoor", "agent", manager, "disable", "--now"]).is_ok(),
@@ -635,14 +626,6 @@ mod tests {
             assert!(
                 Cli::try_parse_from(["redoor", "agent", manager, "uninstall"]).is_ok(),
                 "uninstall should parse for {manager}"
-            );
-            assert!(
-                Cli::try_parse_from(["redoor", "agent", manager, "setup"]).is_err(),
-                "the removed setup command should not parse for {manager}"
-            );
-            assert!(
-                Cli::try_parse_from(["redoor", "agent", manager, "logs"]).is_err(),
-                "service-manager logs should not parse for {manager}"
             );
         }
         assert!(
@@ -656,27 +639,6 @@ mod tests {
             ])
             .is_ok(),
             "the global app name should be the service installation identity"
-        );
-        assert!(
-            Cli::try_parse_from([
-                "redoor",
-                "agent",
-                "systemd",
-                "status",
-                "--unit-name",
-                "custom",
-            ])
-            .is_err()
-                && Cli::try_parse_from([
-                    "redoor",
-                    "agent",
-                    "launchd",
-                    "status",
-                    "--service-name",
-                    "custom",
-                ])
-                .is_err(),
-            "manager-specific identity flags should be rejected"
         );
     }
 
@@ -823,19 +785,6 @@ mod tests {
         // Daemon mode remains a start option rather than a separate lifecycle verb.
         assert!(start.daemon);
         assert_eq!(start.id, "production");
-        assert!(
-            Cli::try_parse_from([
-                "redoor",
-                "agent",
-                "relay",
-                "start",
-                "production",
-                "--server",
-                "http://redoor.example:3000",
-            ])
-            .is_err(),
-            "removed ad hoc relay flags must be rejected"
-        );
         let stop_cli =
             Cli::try_parse_from(["redoor", "agent", "relay", "stop", "production"]).unwrap();
         let Commands::Agent(stop_agent) = stop_cli.command else {

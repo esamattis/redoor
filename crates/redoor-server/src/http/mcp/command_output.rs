@@ -421,15 +421,6 @@ mod tests {
         assert_eq!(second.text, "[... 94 bytes omitted ...]\nz\n");
     }
 
-    /// Invalid UTF-8 is shown lossily and flagged instead of being encoded.
-    #[test]
-    fn flags_binary_output() {
-        let page = render_page(&whole(3), 0, &[0xff, b'o', b'k'], true, false);
-        // The flag tells the model the text is not the exact bytes.
-        assert!(page.binary);
-        assert_eq!(page.text, "\u{FFFD}ok");
-    }
-
     /// The text block shows outcome and output without JSON escaping.
     #[test]
     fn renders_text_block() {

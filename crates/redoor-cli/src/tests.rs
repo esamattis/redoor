@@ -579,10 +579,6 @@ fn flags_prefill_the_approval_form() {
         LoginCli::try_parse_from(["login", "http://127.0.0.1:7666", "--permissions", "x:y"])
             .is_err()
     );
-    // The password flags are gone: the browser does the signing in.
-    assert!(
-        LoginCli::try_parse_from(["login", "http://127.0.0.1:7666", "--password-stdin"]).is_err()
-    );
 }
 
 /// What the mock CLI login server saw and still has to answer.

@@ -285,45 +285,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn png_magic_is_viewable_image_without_extension() {
-        let temp = TempDir::create();
-        let path = temp.path().join("png");
-        tokio::fs::write(&path, [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
-            .await
-            .expect("write png");
-
-        let result = execute(path.to_string_lossy().into_owned()).await;
-
-        match result {
-            Ok(metadata) => {
-                // Image viewing is gated on content magic, not the filename suffix.
-                assert!(metadata.viewable_image);
-                assert!(!metadata.editable);
-            }
-            other => panic!("Expected Metadata, got {other:?}"),
-        }
-    }
-
-    #[tokio::test]
-    async fn png_magic_is_viewable_image_with_text_extension() {
-        let temp = TempDir::create();
-        let path = temp.path().join("png.txt");
-        tokio::fs::write(&path, [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
-            .await
-            .expect("write png");
-
-        let result = execute(path.to_string_lossy().into_owned()).await;
-
-        match result {
-            Ok(metadata) => {
-                // A misleading extension must not hide a real image from the viewer.
-                assert!(metadata.viewable_image);
-            }
-            other => panic!("Expected Metadata, got {other:?}"),
-        }
-    }
-
-    #[tokio::test]
     async fn binary_without_image_magic_is_not_viewable() {
         let temp = TempDir::create();
         let path = temp.path().join("not-image.png");

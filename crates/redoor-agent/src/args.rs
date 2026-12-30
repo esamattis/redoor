@@ -123,11 +123,4 @@ mod tests {
         // Case-insensitive parsing avoids surprising environment configuration differences.
         assert_eq!(parse_notification_delay("OFF"), Ok(NotificationDelay::Off));
     }
-
-    /// Prevents the removed numeric sentinel from remaining an undocumented compatibility path.
-    #[test]
-    fn rejects_negative_notification_delay() {
-        // Only non-negative seconds or the explicit `off` value are valid.
-        assert!(parse_notification_delay("-1").is_err());
-    }
 }

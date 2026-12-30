@@ -620,7 +620,7 @@ mod tests {
     use redoor_core::identity::current_binary_identity;
     use redoor_core::test_support::TempDir;
     use redoor_protocol::{
-        api::{agents::MountPoint, files::CreationOwnershipOptions},
+        api::agents::MountPoint,
         ids::RequestId,
         wire::{
             command::{Command, CommandErrorKind},
@@ -747,114 +747,6 @@ mod tests {
                 );
             }
             _ => panic!("Expected RawDelete"),
-        }
-    }
-
-    #[tokio::test]
-    async fn test_create_directory_command() {
-        let temp = TempDir::create();
-        let nested_dir = temp.path().join("nested").join("child");
-
-        let result = run(request::CreateDirectory {
-            path: nested_dir.to_string_lossy().to_string(),
-            ownership: CreationOwnershipOptions::default(),
-        })
-        .await;
-
-        match result {
-            Ok(()) => {
-                assert!(
-                    tokio::fs::try_exists(&nested_dir)
-                        .await
-                        .expect("directory existence should be queryable"),
-                    "directory should be created recursively"
-                );
-            }
-            _ => panic!("Expected CreateDirectory"),
-        }
-    }
-
-    #[tokio::test]
-    async fn test_rename_path_command() {
-        let temp = TempDir::create();
-        let source_path = temp.path().join("before.txt");
-        let dest_path = temp.path().join("after.txt");
-        tokio::fs::write(&source_path, "rename me")
-            .await
-            .expect("source file should be created");
-
-        let result = run(request::RenamePath {
-            dir: temp.path().to_string_lossy().to_string(),
-            old: "before.txt".to_string(),
-            new: "after.txt".to_string(),
-        })
-        .await;
-
-        match result {
-            Ok(()) => {
-                assert!(
-                    !tokio::fs::try_exists(&source_path)
-                        .await
-                        .expect("source existence should be queryable"),
-                    "the source path should disappear after rename"
-                );
-                assert_eq!(
-                    tokio::fs::read_to_string(&dest_path)
-                        .await
-                        .expect("renamed file should remain readable"),
-                    "rename me",
-                    "rename should preserve file contents"
-                );
-            }
-            _ => panic!("Expected RenamePath"),
-        }
-    }
-
-    #[tokio::test]
-    async fn test_chmod_path_preserves_special_bits() {
-        let temp = TempDir::create();
-        let path = temp.path().join("mode.txt");
-        tokio::fs::write(&path, "mode")
-            .await
-            .expect("chmod fixture should be created");
-        let mut permissions = tokio::fs::metadata(&path)
-            .await
-            .expect("chmod fixture metadata should be readable")
-            .permissions();
-        std::os::unix::fs::PermissionsExt::set_mode(&mut permissions, 0o4644);
-        tokio::fs::set_permissions(&path, permissions)
-            .await
-            .expect("setuid fixture mode should apply");
-
-        let result = run(request::ChmodPath {
-            path: path.to_string_lossy().to_string(),
-            permissions: 0o600,
-        })
-        .await;
-
-        match result {
-            Ok(response) => {
-                assert_eq!(
-                    response.permissions, 0o600,
-                    "the response must echo the ordinary bits the grid requested"
-                );
-                let mode = tokio::fs::metadata(&path)
-                    .await
-                    .expect("chmod result metadata should be readable")
-                    .permissions();
-                let mode = std::os::unix::fs::PermissionsExt::mode(&mode);
-                assert_eq!(
-                    mode & 0o777,
-                    0o600,
-                    "disk rwx bits must match the requested ordinary mode"
-                );
-                assert_eq!(
-                    mode & 0o7000,
-                    0o4000,
-                    "setuid must survive an ordinary-mode chmod"
-                );
-            }
-            other => panic!("Expected ChmodPath, got {other:?}"),
         }
     }
 

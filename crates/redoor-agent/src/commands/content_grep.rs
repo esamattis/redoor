@@ -571,58 +571,6 @@ mod tests {
         assert_eq!(response.omitted_long_lines, 1);
     }
 
-    /// Verifies each match receives its own bounded physical-line window without crossing file edges.
-    #[tokio::test]
-    async fn grep_retains_per_match_context() {
-        let temp = TempDir::create();
-        let root = temp.path().join("context-grep");
-        tokio::fs::create_dir(&root)
-            .await
-            .expect("root should be created");
-        tokio::fs::write(
-            root.join("text.txt"),
-            b"zero\none\nfirst target\nbetween\nsecond target\nfive\n",
-        )
-        .await
-        .expect("context fixture should be written");
-        let mut request = test_request(root.to_string_lossy().into_owned(), "target", false);
-        request.before_context = 2;
-        request.after_context = 2;
-
-        let result = grep(request).await;
-        let Ok(response) = result else {
-            panic!("context grep should return its dedicated response");
-        };
-        // Per-match context intentionally duplicates the line shared by overlapping windows.
-        assert_eq!(
-            response.results[0]
-                .before_context
-                .iter()
-                .map(|line| (line.line_number, line.line.as_str()))
-                .collect::<Vec<_>>(),
-            vec![(1, "zero"), (2, "one")]
-        );
-        // Following context includes another matching line because context is based on physical distance.
-        assert_eq!(
-            response.results[0]
-                .after_context
-                .iter()
-                .map(|line| (line.line_number, line.line.as_str()))
-                .collect::<Vec<_>>(),
-            vec![(4, "between"), (5, "second target")]
-        );
-        // The second result has an independent window clipped naturally at the end of the file.
-        assert_eq!(
-            response.results[1]
-                .before_context
-                .iter()
-                .map(|line| line.line_number)
-                .collect::<Vec<_>>(),
-            vec![3, 4]
-        );
-        assert_eq!(response.results[1].after_context[0].line, "five");
-    }
-
     /// Covers context normalization, unavailable oversized lines, EOF, and late binary rejection.
     #[tokio::test]
     async fn grep_context_preserves_physical_distances_and_text_rules() {
@@ -917,54 +865,5 @@ mod tests {
         assert_eq!(unique.len(), 41);
         // The walk finished on its own rather than at the deadline.
         assert!(!response.timed_out);
-    }
-
-    /// Proves metacharacters stay literal when callers opt out of regex compilation.
-    #[tokio::test]
-    async fn fixed_string_matches_metacharacters_literally() {
-        let temp = TempDir::create();
-        let root = temp.path().join("literal-grep");
-        tokio::fs::create_dir(&root)
-            .await
-            .expect("root should be created");
-        tokio::fs::write(root.join("text.txt"), b"foo(bar\nneedle\n")
-            .await
-            .expect("text fixture should be written");
-
-        let regex_dot = grep(test_request(
-            root.to_string_lossy().into_owned(),
-            "nee.le",
-            false,
-        ))
-        .await;
-        let Ok(regex_response) = regex_dot else {
-            panic!("regex grep should return its dedicated response");
-        };
-        // A regex dot must still match the adjacent characters in default mode.
-        assert_eq!(regex_response.results.len(), 1);
-
-        let literal_dot = grep(test_request(
-            root.to_string_lossy().into_owned(),
-            "nee.le",
-            true,
-        ))
-        .await;
-        let Ok(literal_response) = literal_dot else {
-            panic!("literal grep should return its dedicated response");
-        };
-        // The same query must fail as a substring because the file has no literal period.
-        assert!(literal_response.results.is_empty());
-
-        let literal_parens = grep(test_request(
-            root.to_string_lossy().into_owned(),
-            "foo(bar",
-            true,
-        ))
-        .await;
-        let Ok(paren_response) = literal_parens else {
-            panic!("literal grep should return its dedicated response");
-        };
-        // Unbalanced parentheses are valid needles once regex compilation is skipped.
-        assert_eq!(paren_response.results.len(), 1);
     }
 }

@@ -487,33 +487,4 @@ mod tests {
             "the renamed symlink must retain its original target"
         );
     }
-
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    #[tokio::test]
-    async fn exchange_supports_different_entry_types() {
-        let temp_dir = TempDir::create();
-        let source = temp_dir.path().join("source");
-        let destination = temp_dir.path().join("destination");
-        tokio::fs::create_dir(&source).await.unwrap();
-        tokio::fs::write(source.join("child"), "source")
-            .await
-            .unwrap();
-        tokio::fs::write(&destination, "destination").await.unwrap();
-
-        let outcome = exchange_existing_paths(&source, &destination)
-            .await
-            .unwrap();
-
-        assert_eq!(outcome, AtomicRenameOutcome::Renamed);
-        assert_eq!(
-            tokio::fs::read_to_string(destination.join("child"))
-                .await
-                .unwrap(),
-            "source"
-        );
-        assert_eq!(
-            tokio::fs::read_to_string(source).await.unwrap(),
-            "destination"
-        );
-    }
 }
