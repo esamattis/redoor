@@ -62,6 +62,7 @@ ${"```"}
     test("opens markdown from the listing in preview", async ({ page }) => {
         await page.goto(markdownDirectoryUrl);
         await page
+            .getByRole("main")
             .getByRole("link", { name: "README.md", exact: true })
             .click();
 

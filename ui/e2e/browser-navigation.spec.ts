@@ -184,10 +184,14 @@ test.describe.serial("File Browser Navigation", () => {
         ).toContainText(ctx.testDirName);
 
         await expect(
-            page.getByRole("link", { name: "file1.txt", exact: true }),
+            page
+                .getByRole("main")
+                .getByRole("link", { name: "file1.txt", exact: true }),
         ).toBeVisible();
         await expect(
-            page.getByRole("link", { name: "file2.txt", exact: true }),
+            page
+                .getByRole("main")
+                .getByRole("link", { name: "file2.txt", exact: true }),
         ).toBeVisible();
         await expect(
             page.getByRole("link", { name: "subdir1", exact: true }),
@@ -308,7 +312,9 @@ test.describe.serial("File Browser Navigation", () => {
         ).toBeVisible();
         // Non-matching entries must be removed from the client-side listing.
         await expect(
-            page.getByRole("link", { name: "file1.txt", exact: true }),
+            page
+                .getByRole("main")
+                .getByRole("link", { name: "file1.txt", exact: true }),
         ).not.toBeVisible();
         // File-list filtering never starts recursive transport or exposes its removed controls.
         expect(pathSearchRequests).toBe(0);
@@ -571,7 +577,9 @@ test.describe.serial("File Browser Navigation", () => {
         await page.keyboard.press("Escape");
         // Activating details replaces the child list instead of rendering both dense views together.
         await expect(
-            page.getByRole("link", { name: "file1.txt", exact: true }),
+            page
+                .getByRole("main")
+                .getByRole("link", { name: "file1.txt", exact: true }),
         ).not.toBeVisible();
         // Content-creation actions belong to the file listing rather than metadata view.
         await expect(
@@ -586,7 +594,9 @@ test.describe.serial("File Browser Navigation", () => {
         await expect(page).toHaveURL(directoryUrl);
         // The file list becomes visible again after leaving details.
         await expect(
-            page.getByRole("link", { name: "file1.txt", exact: true }),
+            page
+                .getByRole("main")
+                .getByRole("link", { name: "file1.txt", exact: true }),
         ).toBeVisible();
 
         await page.getByRole("button", { name: "Edit file path" }).click();
@@ -803,7 +813,9 @@ test.describe.serial("File Browser Navigation", () => {
 
         await breadcrumbs.getByText(ctx.testDirName, { exact: true }).click();
         await expect(
-            page.getByRole("link", { name: "file1.txt", exact: true }),
+            page
+                .getByRole("main")
+                .getByRole("link", { name: "file1.txt", exact: true }),
         ).toBeVisible();
         await expect(
             page.getByRole("link", { name: "subdir1", exact: true }),
@@ -823,10 +835,14 @@ test.describe.serial("File Browser Navigation", () => {
 
         await expect(subdir1Breadcrumbs).toContainText("subdir1");
         await expect(
-            page.getByRole("link", { name: "nested1.txt", exact: true }),
+            page
+                .getByRole("main")
+                .getByRole("link", { name: "nested1.txt", exact: true }),
         ).toBeVisible();
         await expect(
-            page.getByRole("link", { name: "nested2.txt", exact: true }),
+            page
+                .getByRole("main")
+                .getByRole("link", { name: "nested2.txt", exact: true }),
         ).toBeVisible();
     });
 
@@ -958,7 +974,9 @@ test.describe.serial("File Browser Navigation", () => {
         await expect(page).toHaveURL(directoryUrl);
         // Returning directory contents confirm the icon action completed navigation.
         await expect(
-            page.getByRole("link", { name: "file1.txt", exact: true }),
+            page
+                .getByRole("main")
+                .getByRole("link", { name: "file1.txt", exact: true }),
         ).toBeVisible();
     });
 
@@ -1015,7 +1033,9 @@ test.describe.serial("File Browser Navigation", () => {
             `${WEB_BASE_URL}/agents/${ctx.agentName}/browser/${encodeFilesystemPath(`${ctx.testDirPath}/subdir2/deep`)}`,
         );
         await expect(
-            page.getByRole("link", { name: "nested3.txt", exact: true }),
+            page
+                .getByRole("main")
+                .getByRole("link", { name: "nested3.txt", exact: true }),
         ).toBeVisible();
 
         await page

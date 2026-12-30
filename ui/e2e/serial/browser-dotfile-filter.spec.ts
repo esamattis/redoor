@@ -85,7 +85,9 @@ test.describe.serial("Dotfile filter", () => {
         // The leading dot temporarily includes hidden names for this filter only.
         await expect(hiddenFile).toBeVisible();
         await expect(
-            page.getByRole("link", { name: "file1.txt", exact: true }),
+            page
+                .getByRole("main")
+                .getByRole("link", { name: "file1.txt", exact: true }),
         ).toHaveCount(0);
 
         await filterInput.fill("");

@@ -165,7 +165,9 @@ test.describe.serial("Missing path creation", () => {
         ).not.toBeVisible();
         // Parent directory contents confirm the listing replaced the create form.
         await expect(
-            page.getByRole("link", { name: "file1.txt", exact: true }),
+            page
+                .getByRole("main")
+                .getByRole("link", { name: "file1.txt", exact: true }),
         ).toBeVisible();
         await expect(
             page.getByRole("searchbox", { name: "Filter files" }),

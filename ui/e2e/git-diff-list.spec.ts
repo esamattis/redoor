@@ -360,6 +360,7 @@ test.describe("Git diff list", () => {
         await expect(fileRows).toHaveCount(1);
 
         await page
+            .getByRole("main")
             .getByRole("link", { name: "server.ts", exact: true })
             .click();
 

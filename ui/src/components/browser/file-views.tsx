@@ -10,7 +10,7 @@ import { BrowserViewCard } from "#ui/components/browser-view-card";
 import { ViewCardHeader } from "#ui/components/view-card-header";
 import { Button } from "#ui/components/button";
 import { ConfirmationDialog } from "#ui/components/confirmation-dialog";
-import { useKeepFileOpen } from "#ui/components/browser/open-file-actions";
+import { useEditorOpenFile } from "#ui/components/browser/open-file-actions";
 import type { EditorSearchHandle } from "#ui/components/browser/editor-search";
 import type { EditorWorkspace } from "#ui/editor/editor-workspace";
 import { PersistentPathActions } from "#ui/components/browser/path-actions";
@@ -928,15 +928,15 @@ export function FileEditView(props: FileEditViewProps) {
     const saveMutation = buffer.saveMutation;
     const isDirty = buffer.isDirty;
 
-    // Viewing a file does not open it; the first change away from the device text or a double
-    // click in the editor does.
-    const keepOpen = useKeepFileOpen({
+    // Viewing a working file adds it as a preview; editing or double-clicking promotes it.
+    const keepOpen = useEditorOpenFile({
         file: {
             agentId: props.agent.id,
             path: props.filePath,
             name: props.fileName,
             agentName: props.agent.name,
         },
+        enabled: !buffer.readOnly,
     });
 
     // Saving must not flip CodeMirror read-only, or Mod-s and :w steal editor focus.

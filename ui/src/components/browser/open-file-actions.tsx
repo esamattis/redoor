@@ -14,12 +14,12 @@ import { useAgents } from "#ui/use-agents";
 import { useBrowserLocation } from "#ui/use-browser-location";
 import type { BrowserLocation } from "#ui/use-browser-location";
 import {
-    getOpenFileKey,
-    isFileOpen,
+    isPreviewOpenFile,
     openFile,
     openFileAtLine,
-    useUserState,
-} from "#ui/user-state";
+    openPreviewFile,
+} from "#ui/open-files-state";
+import { getOpenFileKey, useUserState } from "#ui/user-state";
 import type { OpenFile } from "#ui/user-state";
 import { cn } from "#ui/utils/cn";
 import { getErrorMessage } from "#ui/utils/error";
@@ -47,17 +47,70 @@ export function isOpenFileShown(
 }
 
 /**
- * Opens the file without leaving it. The editor calls it on the first edit, so unsaved text
- * is kept and listed without a click, and on a double click, which is how a file is kept
- * open before it has been changed.
+ * Manages the editor's open-file lifecycle for a viewed working file: registers it as a
+ * temporary preview on mount (evicting the oldest clean preview past the cap) and returns a
+ * callback to promote it to a permanent open file on edit or double-click. Depends only on
+ * `enabled` and file identity — never on `openFiles` — so closing the active preview cannot
+ * re-open it before navigation finishes.
  */
-export function useKeepFileOpen(props: { file: OpenFile }) {
+export function useEditorOpenFile(props: { file: OpenFile; enabled: boolean }) {
+    const queryClient = useQueryClient();
     const [, setUserState] = useUserState();
-    const file = props.file;
+    const agentId = props.file.agentId;
+    const path = props.file.path;
+    const name = props.file.name;
+    const agentName = props.file.agentName;
+    const enabled = props.enabled;
+
+    React.useEffect(() => {
+        if (!enabled) {
+            return;
+        }
+
+        const evictedKeys: string[] = [];
+
+        setUserState((current) => {
+            const openFiles = openPreviewFile(current.openFiles, {
+                agentId,
+                path,
+                name,
+                agentName,
+            });
+
+            if (openFiles === current.openFiles) {
+                return current;
+            }
+
+            const nextKeys = new Set(
+                openFiles.map((entry) => getOpenFileKey(entry)),
+            );
+
+            for (const entry of current.openFiles) {
+                const key = getOpenFileKey(entry);
+
+                if (!nextKeys.has(key)) {
+                    evictedKeys.push(key);
+                }
+            }
+
+            return { ...current, openFiles };
+        });
+
+        for (const key of evictedKeys) {
+            queryClient.removeQueries({
+                queryKey: queryKeys.editorBuffer(key),
+            });
+        }
+    }, [agentId, agentName, enabled, name, path, queryClient, setUserState]);
 
     return React.useCallback(() => {
         setUserState((current) => {
-            const openFiles = openFile(current.openFiles, file);
+            const openFiles = openFile(current.openFiles, {
+                agentId,
+                path,
+                name,
+                agentName,
+            });
 
             if (openFiles === current.openFiles) {
                 return current;
@@ -65,7 +118,7 @@ export function useKeepFileOpen(props: { file: OpenFile }) {
 
             return { ...current, openFiles };
         });
-    }, [file, setUserState]);
+    }, [agentId, agentName, name, path, setUserState]);
 }
 
 /**
@@ -377,7 +430,14 @@ export function useBackgroundOpen(
     file: OpenFile | null,
 ): BackgroundOpen | null {
     const [userState, setUserState] = useUserState();
-    const isOpen = file !== null && isFileOpen(userState.openFiles, file);
+    // A preview entry is not pinned yet, so the background-open button stays available to promote it.
+    const isOpen =
+        file !== null &&
+        userState.openFiles.some(
+            (entry) =>
+                getOpenFileKey(entry) === getOpenFileKey(file) &&
+                !isPreviewOpenFile(entry),
+        );
 
     const open = React.useCallback(
         (line?: number) => {

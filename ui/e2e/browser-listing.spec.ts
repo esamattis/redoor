@@ -73,6 +73,7 @@ test.describe.serial("File Browser Listing", () => {
             .click();
         await page.goto(agent2DirectoryUrl);
         await page
+            .getByRole("main")
             .getByRole("link", { name: "nested3.txt", exact: true })
             .click();
         // Opening a file must make that exact file the second tab's destination.
@@ -119,7 +120,9 @@ test.describe.serial("File Browser Listing", () => {
         const directoryUrl = `${WEB_BASE_URL}/agents/${ctx.agentName}/browser/${ctx.testDirUrlPath}`;
         await page.goto(directoryUrl);
         await expect(
-            page.getByRole("link", { name: "file1.txt", exact: true }),
+            page
+                .getByRole("main")
+                .getByRole("link", { name: "file1.txt", exact: true }),
         ).toBeVisible();
 
         const appearedPath = path.join(
@@ -145,7 +148,9 @@ test.describe.serial("File Browser Listing", () => {
         const directoryUrl = `${WEB_BASE_URL}/agents/${ctx.agentName}/browser/${ctx.testDirUrlPath}`;
         await page.goto(directoryUrl);
         await expect(
-            page.getByRole("link", { name: "file1.txt", exact: true }),
+            page
+                .getByRole("main")
+                .getByRole("link", { name: "file1.txt", exact: true }),
         ).toBeVisible();
 
         const appearedPath = path.join(

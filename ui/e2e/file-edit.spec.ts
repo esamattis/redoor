@@ -65,6 +65,7 @@ test.describe.serial("File Edit View", () => {
             .click();
 
         await page
+            .getByRole("main")
             .getByRole("link", { name: "file1.txt", exact: true })
             .click();
 
@@ -105,6 +106,7 @@ test.describe.serial("File Edit View", () => {
             .click();
 
         await page
+            .getByRole("main")
             .getByRole("link", { name: "file1.txt", exact: true })
             .click();
         const fileView = page.getByLabel("File view");

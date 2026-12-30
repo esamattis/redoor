@@ -90,7 +90,9 @@ test.describe.serial("User state", () => {
         ).toHaveAttribute("aria-pressed", "false");
         await expect(hiddenFile).toHaveCount(0);
         await expect(
-            page.getByRole("link", { name: "file1.txt", exact: true }),
+            page
+                .getByRole("main")
+                .getByRole("link", { name: "file1.txt", exact: true }),
         ).toBeVisible();
     });
 

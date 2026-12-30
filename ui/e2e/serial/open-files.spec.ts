@@ -11,7 +11,7 @@ import {
 
 import { ApiClient } from "#ui/api-client";
 import { parseStoredBuffer } from "#ui/editor/stored-buffer";
-import { defaultUserState } from "#ui/user-state";
+import { defaultUserState, userStateSchema } from "#ui/user-state";
 import { BackgroundTabs } from "../background-tabs";
 import {
     API_BASE_URL,
@@ -72,11 +72,26 @@ test.describe.serial("Open files", () => {
      * reloaded page would miss it.
      */
     async function keepOpen(page: Page) {
-        const openPersisted = page.waitForResponse(
-            (response) =>
-                response.request().method() === "PUT" &&
-                response.url().includes("/api/v1/user/state"),
-        );
+        const openPersisted = page.waitForResponse((response) => {
+            if (
+                response.request().method() !== "PUT" ||
+                !response.url().includes("/api/v1/user/state")
+            ) {
+                return false;
+            }
+
+            const raw: unknown = response.request().postDataJSON();
+            const parsed =
+                typeof raw === "object" && raw !== null && "state" in raw
+                    ? userStateSchema.safeParse(raw.state)
+                    : null;
+            const last = parsed?.success
+                ? parsed.data.openFiles.at(-1)
+                : undefined;
+
+            // Wait for the promoted (non-preview) write, not the initial preview write on mount.
+            return last !== undefined && last.preview !== true;
+        });
 
         await page.getByRole("region", { name: "Editor viewport" }).dblclick();
         await openPersisted;
@@ -221,7 +236,7 @@ test.describe.serial("Open files", () => {
         // The emptied section stays and says how to open files again, since they are the column's content.
         await expect(
             applicationNavigation.getByText(
-                "No open files — edit or double-click a file in the editor to list it here",
+                "No open files — open a file in the editor to list it here",
             ),
         ).toBeVisible();
     });
@@ -379,7 +394,7 @@ test.describe.serial("Open files", () => {
         // Confirming closes the file.
         await expect(
             drawer.getByText(
-                "No open files — edit or double-click a file in the editor to list it here",
+                "No open files — open a file in the editor to list it here",
             ),
         ).toBeVisible();
         // The closed file was on screen, so the page goes to its directory.
@@ -396,7 +411,7 @@ test.describe.serial("Open files", () => {
             .toMatchObject({ openFiles: [] });
     });
 
-    test("opens a file on its first edit or a double click and asks before closing it with unsaved edits", async ({
+    test("opens a viewed file as a preview, promotes it on edit or double click, and asks before closing unsaved edits", async ({
         page,
     }) => {
         const fileName = "file1.txt";
@@ -414,20 +429,19 @@ test.describe.serial("Open files", () => {
             name: "Open files",
         });
 
-        // Viewing a file in the editor must not open a file that has not been changed.
-        await expect(openFiles).toHaveCount(0);
+        const row = openFiles.getByRole("listitem", {
+            name: `Open file ${fileName} on ${ctx.agentName}`,
+        });
+
+        // Viewing a file adds it as a preview entry before any edit or double click.
+        await expect(row).toBeVisible();
+        await expect(row).toHaveAttribute("data-preview", "true");
 
         const editor = page.getByLabel("File editor", { exact: true });
         await editor.click();
         await page.keyboard.type("x");
-        // The first change away from the saved text opens the file without using the button.
-        await expect(
-            openFiles.getByRole("link", { name: fileName, exact: true }),
-        ).toBeVisible();
-
-        const row = openFiles.getByRole("listitem", {
-            name: `Open file ${fileName} on ${ctx.agentName}`,
-        });
+        // The first change away from the saved text promotes the preview to a permanent open file.
+        await expect(row).not.toHaveAttribute("data-preview", "true");
 
         const confirmation = page.getByRole("dialog", {
             name: "Discard unsaved changes?",
@@ -460,6 +474,8 @@ test.describe.serial("Open files", () => {
         );
         // The discarded draft is gone, so the file shows the device text again.
         await expect(editor).toHaveText("content1");
+        // Re-visiting opens it as a preview again.
+        await expect(row).toHaveAttribute("data-preview", "true");
 
         const api = new ApiClient(API_BASE_URL);
         await api.login("test-user", "test-password");
@@ -474,10 +490,8 @@ test.describe.serial("Open files", () => {
 
         await editor.click();
         await page.keyboard.type("y");
-        // A new edit opens the file again, since editing is what keeps a file open.
-        await expect(
-            openFiles.getByRole("link", { name: fileName, exact: true }),
-        ).toBeVisible();
+        // A new edit promotes the preview again.
+        await expect(row).not.toHaveAttribute("data-preview", "true");
 
         await row
             .getByRole("button", { name: `Close open file ${fileName}` })
@@ -490,9 +504,10 @@ test.describe.serial("Open files", () => {
         await page.goto(
             `${WEB_BASE_URL}/agents/${ctx.agentName}/browser/${encodeFilesystemPath(filePath)}`,
         );
+        await expect(row).toHaveAttribute("data-preview", "true");
         await page.getByRole("region", { name: "Editor viewport" }).dblclick();
-        // A double click opens the file without editing it.
-        await expect(row).toBeVisible();
+        // A double click promotes the preview without editing it.
+        await expect(row).not.toHaveAttribute("data-preview", "true");
         // The double click only selects a word, so the device text stays unchanged.
         await expect(editor).toHaveText("content1");
         await expect(

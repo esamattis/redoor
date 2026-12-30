@@ -65,6 +65,12 @@ export const openFileSchema = z.object({
      * follows the user to another computer. A buffer loaded in the page reports its own state.
      */
     dirty: z.boolean().optional().catch(undefined),
+    /**
+     * Whether the file was opened automatically by viewing it, rather than explicitly kept
+     * open by editing, double-clicking, or opening in the background. Preview entries are
+     * dimmed in the list and capped so browsing files does not crowd out pinned ones.
+     */
+    preview: z.boolean().optional().catch(undefined),
 });
 
 export type OpenFile = z.infer<typeof openFileSchema>;
@@ -828,55 +834,6 @@ export function isFileOpen(
 }
 
 /**
- * Appends a newly opened file so later files stay below earlier ones.
- * Opening a file that is already open keeps its place instead of jumping to the bottom.
- */
-export function openFile(
-    openFiles: OpenFile[],
-    file: OpenFile,
-    now = Date.now(),
-) {
-    if (isFileOpen(openFiles, file)) {
-        return openFiles;
-    }
-
-    return [...openFiles, { ...file, touchedAt: now }];
-}
-
-/**
- * Opens a file without going to it, from a diff or search result. With a line, the file is
- * also asked to show that line the next time it is shown; an already open file keeps its
- * place in the list and only gets the new line, since the user asked to look there now. The
- * shown caret line moves along at once, so the menu confirms the click before any visit.
- */
-export function openFileAtLine(
-    openFiles: OpenFile[],
-    file: OpenFile,
-    reveal: OpenFileReveal | undefined,
-) {
-    const now = Date.now();
-
-    if (reveal === undefined) {
-        return openFile(openFiles, file, now);
-    }
-
-    if (!isFileOpen(openFiles, file)) {
-        return [
-            ...openFiles,
-            { ...file, reveal, line: reveal.line, touchedAt: now },
-        ];
-    }
-
-    const targetKey = getOpenFileKey(file);
-
-    return openFiles.map((entry) =>
-        getOpenFileKey(entry) === targetKey
-            ? { ...entry, reveal, line: reveal.line, touchedAt: now }
-            : entry,
-    );
-}
-
-/**
  * Records where an open file's caret is and whether it has unsaved edits, as its buffer is
  * written, and that the file was touched, since a buffer is only written when the user edits
  * or scrolls it. An unchanged line and unsaved state with a recent touch keeps the same list,
@@ -1286,63 +1243,4 @@ export function usePreviewApproval(
     );
 
     return [approved, setApproved];
-}
-
-/**
- * Finds, for open files that share a name, the fewest parent directories that tell them
- * apart, so the open files list does not show several identical `SKILL.md` rows. Files with
- * a unique name get no entry. The same path on two devices cannot be told apart by its
- * directories, so those copies are left to the device name the row already shows.
- */
-export function getOpenFileParentLabels(
-    openFiles: readonly OpenFile[],
-): Map<string, string> {
-    const labels = new Map<string, string>();
-    const pathsByName = new Map<string, Set<string>>();
-
-    for (const file of openFiles) {
-        const paths = pathsByName.get(file.name) ?? new Set<string>();
-        paths.add(file.path);
-        pathsByName.set(file.name, paths);
-    }
-
-    for (const file of openFiles) {
-        const others = [...(pathsByName.get(file.name) ?? [])].flatMap(
-            (path) => (path === file.path ? [] : [getParentSegments(path)]),
-        );
-
-        if (others.length === 0) {
-            continue;
-        }
-
-        const parents = getParentSegments(file.path);
-
-        // Grows the shown suffix of parents until no other path ends with the same one.
-        for (let count = 1; count <= parents.length; count += 1) {
-            const suffix = parents.slice(-count);
-
-            const isShared = others.some(
-                (other) =>
-                    other.length >= count &&
-                    other
-                        .slice(-count)
-                        .every((segment, index) => segment === suffix[index]),
-            );
-
-            if (!isShared || count === parents.length) {
-                labels.set(getOpenFileKey(file), suffix.join("/"));
-                break;
-            }
-        }
-    }
-
-    return labels;
-}
-
-/** Splits a path into its directory names, without the file name or empty segments. */
-function getParentSegments(path: string): string[] {
-    return path
-        .split("/")
-        .filter((segment) => segment !== "")
-        .slice(0, -1);
 }

@@ -14,7 +14,10 @@ import type { TestContext } from "./helpers";
 
 /** Waits for file navigation to replace the previous directory view before opening details. */
 async function openFileDetails(page: Page, fileName: string) {
-    await page.getByRole("link", { name: fileName, exact: true }).click();
+    await page
+        .getByRole("main")
+        .getByRole("link", { name: fileName, exact: true })
+        .click();
     await expect(page.getByLabel("File editor", { exact: true })).toBeVisible();
     await page.getByRole("link", { name: "Details", exact: true }).click();
 }
@@ -784,7 +787,9 @@ test.describe.serial("File Detail View", () => {
 
         // This confirms returning from detail view restores the file list without matching the selection control cell.
         await expect(
-            page.getByRole("link", { name: "file1.txt", exact: true }),
+            page
+                .getByRole("main")
+                .getByRole("link", { name: "file1.txt", exact: true }),
         ).toBeVisible();
         await expect(
             page.getByRole("link", { name: "subdir1", exact: true }),
@@ -807,7 +812,9 @@ test.describe.serial("File Detail View", () => {
             `${WEB_BASE_URL}/agents/${ctx.agentName}/browser/${ctx.testDirUrlPath}`,
         );
         await expect(
-            page.getByRole("link", { name: "file1.txt", exact: true }),
+            page
+                .getByRole("main")
+                .getByRole("link", { name: "file1.txt", exact: true }),
         ).toBeVisible();
     });
 
@@ -851,10 +858,14 @@ test.describe.serial("File Detail View", () => {
 
         // These assertions verify the nested directory listing is restored after using the back link.
         await expect(
-            page.getByRole("link", { name: "nested1.txt", exact: true }),
+            page
+                .getByRole("main")
+                .getByRole("link", { name: "nested1.txt", exact: true }),
         ).toBeVisible();
         await expect(
-            page.getByRole("link", { name: "nested2.txt", exact: true }),
+            page
+                .getByRole("main")
+                .getByRole("link", { name: "nested2.txt", exact: true }),
         ).toBeVisible();
     });
 

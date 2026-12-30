@@ -66,7 +66,9 @@ test.describe.serial("rd-open", () => {
         await terminalInput.press("Enter");
         // A directory opens in the file browser.
         await expect(
-            page.getByRole("link", { name: "nested1.txt", exact: true }),
+            page
+                .getByRole("main")
+                .getByRole("link", { name: "nested1.txt", exact: true }),
         ).toBeVisible();
         expect(decodeURIComponent(new URL(page.url()).pathname)).toBe(
             `/agents/${ctx.agentName}/browser${path.join(ctx.testDirPath, "subdir1")}`,

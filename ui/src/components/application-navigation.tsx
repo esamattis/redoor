@@ -54,11 +54,11 @@ import { formatKeyChord } from "#ui/utils/keyboard";
 import { changedFilesOutlineAtom } from "#ui/components/browser/changed-files-outline";
 import { ChangedFiles } from "#ui/components/browser/changed-files-list";
 import {
-    getOpenFileKey,
     getOpenFileParentLabels,
-    reorderOpenFiles,
-    useUserState,
-} from "#ui/user-state";
+    isPreviewOpenFile,
+    openFile,
+} from "#ui/open-files-state";
+import { getOpenFileKey, reorderOpenFiles, useUserState } from "#ui/user-state";
 import type { OpenFile } from "#ui/user-state";
 
 const rootRouteApi = getRouteApi("__root__");
@@ -679,6 +679,18 @@ function OpenFiles(props: {
         });
     };
 
+    const promote = (promoted: OpenFile) => {
+        setUserState((current) => {
+            const next = openFile(current.openFiles, promoted);
+
+            if (next === current.openFiles) {
+                return current;
+            }
+
+            return { ...current, openFiles: next };
+        });
+    };
+
     return (
         <div
             ref={rootRef}
@@ -716,8 +728,7 @@ function OpenFiles(props: {
                         className="h-4 w-4 text-slate-400"
                         aria-hidden="true"
                     />
-                    No open files — edit or double-click a file in the editor to
-                    list it here
+                    No open files — open a file in the editor to list it here
                 </p>
             ) : (
                 <SortableList
@@ -756,6 +767,7 @@ function OpenFiles(props: {
                                 onClose={(closed) =>
                                     closer.requestClose([closed])
                                 }
+                                onPromote={promote}
                             />
                         ))}
                     </ul>
@@ -815,6 +827,7 @@ function OpenFileRow(props: {
     /** Phones get taller rows, because a finger needs a bigger target than a pointer. */
     isCompact: boolean;
     onClose: (file: OpenFile) => void;
+    onPromote: (file: OpenFile) => void;
 }) {
     const closeMenu = useCloseSideMenu();
     const browser = useBrowserLocation();
@@ -822,21 +835,25 @@ function OpenFileRow(props: {
     const deviceName = props.agent?.name ?? props.file.agentName;
     // Dimming tells the user before clicking that the file cannot be read right now.
     const isOffline = props.agent?.status !== "connected";
+    const isPreview = isPreviewOpenFile(props.file);
 
     const isActive = isOpenFileShown(browser, props.file);
 
     const itemId = getOpenFileKey(props.file);
 
+    const primaryTextClass = isPreview
+        ? isActive
+            ? "text-slate-300"
+            : "text-slate-400"
+        : isActive
+          ? "text-slate-100"
+          : "text-slate-200";
+
     const label = (
         <span className={cn("block min-w-0", isOffline && "opacity-60")}>
             <span className="flex min-w-0 items-baseline text-sm">
                 {props.parentLabel === null ? (
-                    <span
-                        className={cn(
-                            "truncate",
-                            isActive ? "text-slate-100" : "text-slate-200",
-                        )}
-                    >
+                    <span className={cn("truncate", primaryTextClass)}>
                         {props.file.name}
                     </span>
                 ) : (
@@ -846,12 +863,17 @@ function OpenFileRow(props: {
                         <span
                             className={cn(
                                 "max-w-[75%] shrink-0 truncate",
-                                isActive ? "text-slate-100" : "text-slate-200",
+                                primaryTextClass,
                             )}
                         >
                             {props.parentLabel}
                         </span>
-                        <span className="min-w-0 truncate text-[11px] text-slate-400">
+                        <span
+                            className={cn(
+                                "min-w-0 truncate text-[11px]",
+                                isPreview ? "text-slate-500" : "text-slate-400",
+                            )}
+                        >
                             /{props.file.name}
                         </span>
                     </>
@@ -862,7 +884,10 @@ function OpenFileRow(props: {
                 {props.file.line === undefined ? null : (
                     <span
                         aria-label={`Caret line ${String(props.file.line)}`}
-                        className="shrink-0 text-slate-500"
+                        className={cn(
+                            "shrink-0",
+                            isPreview ? "text-slate-500/75" : "text-slate-500",
+                        )}
                     >
                         :{props.file.line}
                     </span>
@@ -875,7 +900,12 @@ function OpenFileRow(props: {
                     />
                 ) : null}
             </span>
-            <span className="flex min-w-0 items-center gap-1.5 text-[11px] leading-tight text-slate-500">
+            <span
+                className={cn(
+                    "flex min-w-0 items-center gap-1.5 text-[11px] leading-tight",
+                    isPreview ? "text-slate-500/75" : "text-slate-500",
+                )}
+            >
                 {props.agent ? (
                     <AgentStatusDot agent={props.agent} />
                 ) : (
@@ -900,6 +930,12 @@ function OpenFileRow(props: {
                 <li
                     {...item.dragProps}
                     aria-label={`Open file ${props.file.name} on ${deviceName}`}
+                    data-preview={isPreview ? "true" : undefined}
+                    onDoubleClick={
+                        isPreview
+                            ? () => props.onPromote(props.file)
+                            : undefined
+                    }
                     ref={item.setNodeRef}
                     style={item.style}
                     className={cn(
@@ -917,7 +953,9 @@ function OpenFileRow(props: {
                         className="min-w-0 flex-1"
                         content={
                             props.agent
-                                ? props.file.path
+                                ? isPreview
+                                    ? `${props.file.path} (preview — double-click or edit to keep open)`
+                                    : props.file.path
                                 : `${deviceName} is not available`
                         }
                     >

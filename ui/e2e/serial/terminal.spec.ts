@@ -74,6 +74,7 @@ test.describe.serial("Terminal panel lifecycle", () => {
             .getByRole("link", { name: ctx.testDirName, exact: true })
             .click();
         await page
+            .getByRole("main")
             .getByRole("link", { name: "file1.txt", exact: true })
             .click();
         const editor = page.getByLabel("File editor", { exact: true });
@@ -446,7 +447,9 @@ test.describe.serial("Terminal panel lifecycle", () => {
             .click();
         // The file listing proves the directory loader has committed before cwd is captured.
         await expect(
-            page.getByRole("link", { name: "file1.txt", exact: true }),
+            page
+                .getByRole("main")
+                .getByRole("link", { name: "file1.txt", exact: true }),
         ).toBeVisible();
         await page.getByRole("tab", { name: "Terminal" }).click();
         await page
@@ -492,6 +495,7 @@ test.describe.serial("Terminal panel lifecycle", () => {
 
         await minimizeBottomDrawer(page);
         await page
+            .getByRole("main")
             .getByRole("link", { name: "file1.txt", exact: true })
             .click();
         // The editor proves the file loader has committed before cwd is captured.
@@ -888,7 +892,9 @@ test.describe.serial("Terminal panel lifecycle", () => {
             .click();
         // The file listing proves the directory loader has committed before cwd is captured.
         await expect(
-            page.getByRole("link", { name: "file1.txt", exact: true }),
+            page
+                .getByRole("main")
+                .getByRole("link", { name: "file1.txt", exact: true }),
         ).toBeVisible();
         await page.keyboard.press("t");
         await expect(

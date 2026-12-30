@@ -1,14 +1,20 @@
 import { expect, test } from "vitest";
 
 import {
+    getOpenFileParentLabels,
+    isPreviewOpenFile,
+    MAX_PREVIEW_OPEN_FILES,
+    openFile,
+    openFileAtLine,
+    openPreviewFile,
+} from "#ui/open-files-state";
+import {
     commitDeviceOrder,
     defaultUserState,
     deleteLanguageServerConfig,
     effectiveLanguageServerConfigs,
-    getOpenFileParentLabels,
     getStaleOpenFiles,
     isPreviewApproved,
-    openFileAtLine,
     PREMADE_LANGUAGE_SERVERS,
     premadeLanguageServer,
     PREVIEW_APPROVAL_TTL_MS,
@@ -268,11 +274,111 @@ test("a caret written before a line request is shown keeps the requested line", 
 
 test("a malformed line request keeps the open file", () => {
     const parsed = userStateSchema.parse({
-        openFiles: [{ ...openEntry("a", "one"), reveal: { line: "x" } }],
+        openFiles: [
+            { ...openEntry("a", "one"), reveal: { line: "x" }, preview: "bad" },
+            { ...openEntry("a", "two"), preview: true },
+        ],
     });
 
-    // Only the line is lost; dropping the whole list would close every open file.
-    expect(parsed.openFiles).toEqual([openEntry("a", "one")]);
+    // Only the malformed fields are lost; dropping the whole list would close every open file.
+    expect(parsed.openFiles).toEqual([
+        openEntry("a", "one"),
+        { ...openEntry("a", "two"), preview: true },
+    ]);
+    expect(
+        isPreviewOpenFile(parsed.openFiles[0] ?? openEntry("a", "one")),
+    ).toBe(false);
+    expect(
+        isPreviewOpenFile(parsed.openFiles[1] ?? openEntry("a", "two")),
+    ).toBe(true);
+});
+
+test("preview open files cap at 5, evict the oldest preview first, and keep permanent files", () => {
+    let files: OpenFile[] = [{ ...openEntry("a", "pinned"), touchedAt: 1 }];
+
+    for (let index = 1; index <= MAX_PREVIEW_OPEN_FILES; index += 1) {
+        files = openPreviewFile(
+            files,
+            openEntry("a", `p${String(index)}`),
+            index * 10,
+        );
+    }
+
+    // All 5 previews fit alongside the permanent file without evicting anything.
+    expect(files.map((file) => file.name)).toEqual([
+        "pinned",
+        "p1",
+        "p2",
+        "p3",
+        "p4",
+        "p5",
+    ]);
+    expect(files[0]?.preview).toBeUndefined();
+    expect(files.slice(1).every((file) => isPreviewOpenFile(file))).toBe(true);
+
+    // Viewing a permanent file never demotes it to a preview.
+    expect(openPreviewFile(files, openEntry("a", "pinned"), 999)).toBe(files);
+
+    // Revisiting p1 refreshes its touch time in place so p2 becomes the oldest preview.
+    const revisited = openPreviewFile(files, openEntry("a", "p1"), 60);
+    expect(revisited.map((file) => file.name)).toEqual([
+        "pinned",
+        "p1",
+        "p2",
+        "p3",
+        "p4",
+        "p5",
+    ]);
+    expect(revisited[1]?.touchedAt).toBe(60);
+
+    // Opening a 6th preview evicts p2 (the oldest preview), never the older permanent file.
+    const afterSixth = openPreviewFile(revisited, openEntry("a", "p6"), 70);
+    expect(afterSixth.map((file) => file.name)).toEqual([
+        "pinned",
+        "p1",
+        "p3",
+        "p4",
+        "p5",
+        "p6",
+    ]);
+
+    // Tie-breaking by list order evicts the earliest preview when timestamps match.
+    const tied: OpenFile[] = [
+        { ...openEntry("a", "t1"), preview: true, touchedAt: 10 },
+        { ...openEntry("a", "t2"), preview: true, touchedAt: 10 },
+        { ...openEntry("a", "t3"), preview: true, touchedAt: 20 },
+        { ...openEntry("a", "t4"), preview: true, touchedAt: 30 },
+        { ...openEntry("a", "t5"), preview: true, touchedAt: 40 },
+    ];
+    expect(
+        openPreviewFile(tied, openEntry("a", "t6"), 50).map((f) => f.name),
+    ).toEqual(["t2", "t3", "t4", "t5", "t6"]);
+});
+
+test("openFile and openFileAtLine promote preview entries in place", () => {
+    const files: OpenFile[] = [
+        { ...openEntry("a", "p1"), preview: true, touchedAt: 10 },
+        { ...openEntry("a", "p2"), preview: true, touchedAt: 20 },
+    ];
+
+    const promoted = openFile(files, openEntry("a", "p1"), 50);
+    // Promotion clears preview while preserving list order.
+    expect(promoted.map((file) => file.name)).toEqual(["p1", "p2"]);
+    expect(promoted[0]?.preview).toBeUndefined();
+    expect(promoted[0]?.touchedAt).toBe(50);
+    expect(promoted[1]).toBe(files[1]);
+    // Calling openFile again on a permanent entry is a no-op.
+    expect(openFile(promoted, openEntry("a", "p1"), 60)).toBe(promoted);
+
+    const promotedAtLine = openFileAtLine(promoted, openEntry("a", "p2"), {
+        line: 12,
+        id: "r1",
+    });
+    // Background-opening a preview at a line promotes it in place and attaches the reveal.
+    expect(promotedAtLine.map((file) => file.name)).toEqual(["p1", "p2"]);
+    expect(promotedAtLine[1]?.preview).toBeUndefined();
+    expect(promotedAtLine[1]?.line).toBe(12);
+    expect(promotedAtLine[1]?.reveal).toEqual({ line: 12, id: "r1" });
 });
 
 /** Builds an open file at a path, named after its last segment like the editor does. */

@@ -335,10 +335,14 @@ test.describe.serial("Copy Operations", () => {
 
         await page.reload();
         await expect(
-            page.getByRole("link", { name: "file1.txt", exact: true }),
+            page
+                .getByRole("main")
+                .getByRole("link", { name: "file1.txt", exact: true }),
         ).toBeVisible();
         await expect(
-            page.getByRole("link", { name: "file2.txt", exact: true }),
+            page
+                .getByRole("main")
+                .getByRole("link", { name: "file2.txt", exact: true }),
         ).toBeVisible();
         // Filesystem contents verify both copies landed in the newly created destination.
         await expect(
@@ -960,7 +964,9 @@ test.describe.serial("Copy Operations", () => {
 
         // Seeing the copied file in the destination directory proves the copy landed in the right place.
         await expect(
-            page.getByRole("link", { name: "file1.txt", exact: true }),
+            page
+                .getByRole("main")
+                .getByRole("link", { name: "file1.txt", exact: true }),
         ).toBeVisible();
 
         const copiedContent = await fs.readFile(copiedFilePath, "utf-8");
@@ -1025,7 +1031,9 @@ test.describe.serial("Copy Operations", () => {
 
         // Seeing the copied file in the destination agent proves the cross-agent copy landed in the right place.
         await expect(
-            page.getByRole("link", { name: "file1.txt", exact: true }),
+            page
+                .getByRole("main")
+                .getByRole("link", { name: "file1.txt", exact: true }),
         ).toBeVisible();
 
         const copiedContent = await fs.readFile(crossAgentCopiedPath, "utf-8");

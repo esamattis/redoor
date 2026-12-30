@@ -65,7 +65,7 @@ test.describe.serial("Persistent terminal sessions", () => {
         // Clicking a tab means the user wants to type in it, so its shell takes the keyboard.
         await expectTerminalFocused(firstTerminal);
 
-        const fileLink = page.getByRole("link", {
+        const fileLink = page.getByRole("main").getByRole("link", {
             name: "file1.txt",
             exact: true,
         });
@@ -218,6 +218,7 @@ test.describe.serial("Persistent terminal sessions", () => {
             .getByRole("link", { name: ctx.testDirName, exact: true })
             .click();
         await page
+            .getByRole("main")
             .getByRole("link", { name: "file1.txt", exact: true })
             .click();
         const editor = page.getByLabel("File editor", { exact: true });
