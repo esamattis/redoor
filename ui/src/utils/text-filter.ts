@@ -1,14 +1,22 @@
 /**
- * A file name query as typed into a diff list's filter. Every word must appear in a path for
- * it to stay listed, and a word with a leading dash must not appear, so `-test` hides the
- * test files of a change set. Quotes keep a word literal, so `"-test"` looks for names that
- * contain a dash and `"two words"` keeps its space. Matching ignores case, because file name
- * conventions mix it and a filter is typed quickly.
+ * What makes a leading dash exclude a word: something a name or a quoted phrase starts with.
+ * Before anything else the dash belongs to the word, since code is full of operators such as
+ * `->` and `-=`, and typing one must not hide every text that contains `>` or `=`.
  */
-export class FileNameFilter {
-    /** Lowercased words every listed path must contain. */
+const EXCLUDING_DASH = /^-(?=[\p{L}\p{N}_./"])/u;
+
+/**
+ * A free-text query as typed into the filter field of a list, such as the file names of a
+ * diff list. Every word must appear in a text for it to stay listed, and a word with a
+ * leading dash must not appear, so `-test` hides the test files of a change set. Quotes keep
+ * a word literal, so `"-test"` looks for texts that contain a dash and `"two words"` keeps
+ * its space. Matching ignores case, because naming conventions mix it and a filter is typed
+ * quickly.
+ */
+export class TextFilter {
+    /** Lowercased words every listed text must contain. */
     readonly include: readonly string[];
-    /** Lowercased words no listed path may contain. */
+    /** Lowercased words no listed text may contain. */
     readonly exclude: readonly string[];
 
     private constructor(include: string[], exclude: string[]) {
@@ -21,7 +29,7 @@ export class FileNameFilter {
      * not jump while `-test` or `"…"` is still being typed, and an unclosed quote runs to the
      * end of the query for the same reason.
      */
-    static parse(query: string): FileNameFilter {
+    static parse(query: string): TextFilter {
         const include: string[] = [];
         const exclude: string[] = [];
         let index = 0;
@@ -32,7 +40,7 @@ export class FileNameFilter {
                 continue;
             }
 
-            const negated = query.charAt(index) === "-";
+            const negated = EXCLUDING_DASH.test(query.slice(index));
 
             if (negated) {
                 index += 1;
@@ -56,6 +64,10 @@ export class FileNameFilter {
                 }
 
                 word = query.slice(start, index);
+
+                if (word === "-") {
+                    continue;
+                }
             }
 
             if (word === "") {
@@ -65,7 +77,7 @@ export class FileNameFilter {
             (negated ? exclude : include).push(word.toLowerCase());
         }
 
-        return new FileNameFilter(include, exclude);
+        return new TextFilter(include, exclude);
     }
 
     /** Whether the query has any word, so views can tell a filtered list from a full one. */
@@ -73,13 +85,13 @@ export class FileNameFilter {
         return this.include.length > 0 || this.exclude.length > 0;
     }
 
-    /** Whether a path contains every included word and none of the excluded ones. */
-    matches(path: string): boolean {
-        const lowerPath = path.toLowerCase();
+    /** Whether a text contains every included word and none of the excluded ones. */
+    matches(text: string): boolean {
+        const lowerText = text.toLowerCase();
 
         return (
-            this.include.every((word) => lowerPath.includes(word)) &&
-            !this.exclude.some((word) => lowerPath.includes(word))
+            this.include.every((word) => lowerText.includes(word)) &&
+            !this.exclude.some((word) => lowerText.includes(word))
         );
     }
 }

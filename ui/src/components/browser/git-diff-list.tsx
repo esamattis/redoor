@@ -48,7 +48,8 @@ import {
     useHistoryEntryState,
 } from "#ui/history-entry-state";
 import { cn } from "#ui/utils/cn";
-import { FileNameFilter } from "#ui/utils/file-name-filter";
+import type { TextFilter } from "#ui/utils/text-filter";
+import { useTextFilter } from "#ui/utils/use-text-filter";
 import { useUserState } from "#ui/user-state";
 
 /** How one diff card shows its patch, as chosen in the card's header. */
@@ -236,8 +237,7 @@ const filterQueries = new HistoryEntryStore<string>();
  * history entry because a filtered list has another height than the full one.
  *
  * The input shows `query` as typed, while the list is narrowed by `filter`, which follows it
- * through `useDeferredValue`. Narrowing a long list of expanded patches is slow, so typing
- * must not wait for it, and React can drop a list render that a newer keystroke made stale.
+ * a little later, so typing does not wait for a long list of expanded patches to narrow.
  */
 export function useGitDiffFilterQuery(scope: string) {
     const [query, update] = useHistoryEntryState<string>({
@@ -246,12 +246,9 @@ export function useGitDiffFilterQuery(scope: string) {
         initial: (previous) => previous ?? "",
     });
 
-    const shownQuery = React.useDeferredValue(query);
-
-    const filter = React.useMemo(
-        () => FileNameFilter.parse(shownQuery),
-        [shownQuery],
-    );
+    // `update` is another function for every history entry and scope, so it tells a query
+    // that back restored from one the reader is typing.
+    const filter = useTextFilter(query, update);
 
     return {
         query,
@@ -268,7 +265,7 @@ export function useGitDiffFilterQuery(scope: string) {
 export function GitDiffFilterField(props: {
     query: string;
     onChange: (query: string) => void;
-    filter: FileNameFilter;
+    filter: TextFilter;
     shownCount: number;
     totalCount: number;
 }) {
@@ -603,7 +600,7 @@ export function GitDiffList(props: {
     /** Omitted for a lone file, which is always shown and has no chevron to fold it. */
     collapsed?: CollapsedGitDiffs;
     /** Omitted where the list has no filter field, which then shows every file. */
-    filter?: FileNameFilter;
+    filter?: TextFilter;
     /** The list's identity for remembering each file's layout, such as one commit. */
     scope: string;
 }) {
