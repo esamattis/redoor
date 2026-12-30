@@ -6,7 +6,12 @@ import type { APIRequestContext } from "../fixtures";
 import type { AgentInfoResponse } from "#bindings/AgentInfoResponse";
 import type { AgentListResponse } from "#bindings/AgentListResponse";
 import type { ManagedSshAgentConfigurationResponse } from "#bindings/ManagedSshAgentConfigurationResponse";
-import { encodeFilesystemPath, WEB_BASE_URL } from "../helpers";
+import {
+    encodeFilesystemPath,
+    WEB_BASE_URL,
+    SERVER_HOME,
+    SERVER_LOG_PATH,
+} from "../helpers";
 
 const VALID_AGENT = "lazy_managed";
 
@@ -27,8 +32,6 @@ const EDITED_LOCAL_AGENT = `playwright-local-edit-${process.pid}`;
 const EDITED_AGENT = `playwright-edit-${process.pid}`;
 
 const RUNNING_EDIT_AGENT = `playwright-running-edit-${process.pid}`;
-
-const SERVER_LOG = path.resolve("log/playwright-redoor.log");
 
 // SSH connects provision the agent binary over the fixture and wait up to 60 seconds, so the
 // tests doing them need more than the default 30-second budget under full-suite load.
@@ -804,7 +807,7 @@ test.describe.serial("Agent management", () => {
             .click();
         await expect(failing).toContainText("stopped");
 
-        const log = await fs.readFile(SERVER_LOG, "utf8");
+        const log = await fs.readFile(SERVER_LOG_PATH, "utf8");
         // Absence of registration proves the valid managed child was not launched at server startup.
         expect(log).not.toContain(`agent_name=${VALID_AGENT},`);
     });
@@ -813,7 +816,7 @@ test.describe.serial("Agent management", () => {
         page,
         context,
     }) => {
-        const home = path.resolve(".test-playwright-home/lazy-agent");
+        const home = path.join(SERVER_HOME, "lazy-agent");
         const firstPath = path.join(home, "queued first.txt");
         const secondPath = path.join(home, "queued second.txt");
         await fs.writeFile(firstPath, "First queued file");
@@ -876,7 +879,7 @@ test.describe.serial("Agent management", () => {
     test("opens an offline markdown tab in preview on connection", async ({
         page,
     }) => {
-        const home = path.resolve(".test-playwright-home/lazy-agent");
+        const home = path.join(SERVER_HOME, "lazy-agent");
         const markdownPath = path.join(home, "queued notes.md");
         await fs.writeFile(markdownPath, "# Queued heading\n");
         const markdownUrl = `${WEB_BASE_URL}/agents/${VALID_AGENT}/browser/${encodeFilesystemPath(markdownPath)}`;

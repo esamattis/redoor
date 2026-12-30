@@ -25,7 +25,7 @@
         "format:check": "cd ui && prettier --check .",
         "generate-icons": "node scripts/generate-logo-assets.mts",
         "preplaywright": "node scripts/test/ensure-test-ports.mts playwright",
-        "playwright": "playwright test --reporter=line --config ui/playwright.config.ts",
+        "playwright": "node scripts/test/run-playwright-tests.mts",
         "audit:crates": "cargo deny check advisories",
         "audit:npm": "pnpm audit",
         "audit:all": "pnpm audit:crates; crates=$?; pnpm audit:npm && exit $crates",

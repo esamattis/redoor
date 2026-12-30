@@ -6,6 +6,7 @@ import { $ } from "zx";
 import { z } from "zod";
 import { isErrorCode } from "#error-utils";
 import { VITEST_PORT_COUNT } from "../../integration-test-lanes.ts";
+import { PLAYWRIGHT_PORT_COUNT } from "../../playwright-lanes.ts";
 
 const reservedPortsSchema = z.object({
     vitest: z.number().int(),
@@ -35,7 +36,7 @@ function portRange(firstPort: number, count: number): number[] {
 
 /**
  * Picks a random block of `count` free high ports so separate worktrees are unlikely to
- * collide. The integration suite needs a block because every worker runs its own server.
+ * collide. Both suites need a block because their workers or lanes run servers of their own.
  */
 async function getRandomFreePorts(
     count: number,
@@ -174,23 +175,30 @@ function suitesToClean(): Suite[] {
 
 /** Every port a suite's servers listen on, given its reserved port. */
 function suitePorts(suite: Suite, reservedPort: number): number[] {
-    // Each integration worker listens on its own port after the reserved one.
-    return suite === "vitest"
-        ? portRange(reservedPort, VITEST_PORT_COUNT)
-        : [reservedPort];
+    // Each integration worker and Playwright lane listens on its own port after the reserved one.
+    return portRange(
+        reservedPort,
+        suite === "vitest" ? VITEST_PORT_COUNT : PLAYWRIGHT_PORT_COUNT,
+    );
 }
 
 /**
  * Clears leftover listeners on the already-reserved worktree ports of the given suites.
- * Returns false without cleaning anything when the port file predates the current worker
- * count and its Vitest port block now overlaps the Playwright port, so it must be recreated.
+ * Returns false without cleaning anything when the port file predates the current worker and
+ * lane counts and the port blocks of the suites now overlap, so it must be recreated.
  */
 async function freeExistingTestPorts(suites: Suite[]): Promise<boolean> {
     const ports = reservedPortsSchema.parse(
         JSON.parse(await readFile(TEST_PORTS_PATH, "utf8")),
     );
 
-    if (suitePorts("vitest", ports.vitest).includes(ports.playwright)) {
+    const playwrightPorts = suitePorts("playwright", ports.playwright);
+
+    if (
+        suitePorts("vitest", ports.vitest).some((port) =>
+            playwrightPorts.includes(port),
+        )
+    ) {
         return false;
     }
 
@@ -225,7 +233,7 @@ async function ensureTestPorts(): Promise<void> {
     const vitest = await getRandomFreePorts(VITEST_PORT_COUNT, new Set());
 
     const playwright = await getRandomFreePorts(
-        1,
+        PLAYWRIGHT_PORT_COUNT,
         new Set(portRange(vitest, VITEST_PORT_COUNT)),
     );
 

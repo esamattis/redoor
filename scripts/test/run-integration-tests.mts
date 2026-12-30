@@ -2,12 +2,11 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createInterface } from "node:readline";
-import type { Readable, Writable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { $ } from "zx";
 import { z } from "zod";
 import type { IntegrationLane } from "../../integration-test-lanes.ts";
+import { forwardLines } from "./lane-output.mts";
 import { stageTestBinary } from "./stage-test-binary.mts";
 
 const PROJECT_ROOT = fileURLToPath(new URL("../../", import.meta.url));
@@ -34,17 +33,6 @@ async function lanesToRun(arguments_: string[]): Promise<IntegrationLane[]> {
     const files = listedFilesSchema.parse(JSON.parse(listing.stdout));
 
     return [...new Set(files.map((file) => file.projectName))];
-}
-
-/** Copies a lane's output line by line with its name, so two concurrent lanes stay readable. */
-async function forwardLines(
-    input: Readable,
-    output: Writable,
-    lane: IntegrationLane,
-): Promise<void> {
-    for await (const line of createInterface({ input, crlfDelay: Infinity })) {
-        output.write(`[${lane}] ${line}\n`);
-    }
 }
 
 /**

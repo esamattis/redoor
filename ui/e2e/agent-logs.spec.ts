@@ -1,20 +1,15 @@
 import fs from "node:fs/promises";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { expect, test } from "./fixtures";
 import type { WebSocket as PlaywrightWebSocket } from "./fixtures";
 
-import { WEB_BASE_URL, setupTestDir, teardownTestDir } from "./helpers";
+import {
+    AGENT1_LOG_PATH,
+    SERVER_LOG_PATH,
+    WEB_BASE_URL,
+    setupTestDir,
+    teardownTestDir,
+} from "./helpers";
 import type { TestContext } from "./helpers";
-
-const projectRoot = path.join(
-    path.dirname(fileURLToPath(import.meta.url)),
-    "../..",
-);
-
-const agentLogPath = path.join(projectRoot, "log/playwright-agent1_src.log");
-
-const serverLogPath = path.join(projectRoot, "log/playwright-redoor.log");
 
 let context: TestContext;
 
@@ -27,7 +22,7 @@ function isAgentLogSocket(socket: PlaywrightWebSocket): boolean {
 
 /** Returns the newest lifecycle identifier after Strict Mode transient streams settle. */
 async function latestStartedStreamId(): Promise<string | undefined> {
-    const contents = await fs.readFile(agentLogPath, "utf8");
+    const contents = await fs.readFile(AGENT1_LOG_PATH, "utf8");
 
     return Array.from(
         contents.matchAll(/Agent log stream started: stream=(\d+)/g),
@@ -212,11 +207,11 @@ test.describe.serial("Agent logs", () => {
         expect(sockets).toHaveLength(socketCount);
 
         await expect
-            .poll(async () => fs.readFile(agentLogPath, "utf8"))
+            .poll(async () => fs.readFile(AGENT1_LOG_PATH, "utf8"))
             // The agent marker proves its logger receiver and active task were released.
             .toContain(`Agent log stream stopped: stream=${streamId}`);
         await expect
-            .poll(async () => fs.readFile(serverLogPath, "utf8"))
+            .poll(async () => fs.readFile(SERVER_LOG_PATH, "utf8"))
             // The server marker proves no detached paired relay survived browser teardown.
             .toContain(
                 `Agent log relay stopped: agent_id=${context.agentId}, stream=${streamId}`,

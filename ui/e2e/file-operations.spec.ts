@@ -11,6 +11,7 @@ import {
     confirmUpload,
     uploadDialog,
     WEB_BASE_URL,
+    SERVER_HOME,
 } from "./helpers";
 import type { TestContext } from "./helpers";
 
@@ -1101,8 +1102,9 @@ test.describe.serial("File Operations", () => {
             name: `Trashed item ${secondName}`,
         });
 
-        const expectedTrashPayload = path.resolve(
-            ".test-playwright-home/agent1-trash/files",
+        const expectedTrashPayload = path.join(
+            SERVER_HOME,
+            "agent1-trash/files",
             secondName,
         );
 

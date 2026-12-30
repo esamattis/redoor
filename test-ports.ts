@@ -2,10 +2,12 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { VITEST_PORT_COUNT } from "./integration-test-lanes.ts";
+import { PLAYWRIGHT_PORT_COUNT } from "./playwright-lanes.ts";
 
 export type TestPorts = {
     /** First of the `VITEST_PORT_COUNT` consecutive ports the integration test workers use. */
     vitest: number;
+    /** First of the `PLAYWRIGHT_PORT_COUNT` consecutive ports the Playwright lanes use. */
     playwright: number;
 };
 
@@ -20,11 +22,11 @@ const testPortsSchema = z
     })
     .refine(
         (ports) =>
-            ports.playwright < ports.vitest ||
+            ports.playwright + PLAYWRIGHT_PORT_COUNT <= ports.vitest ||
             ports.playwright >= ports.vitest + VITEST_PORT_COUNT,
         {
             message:
-                "the playwright port must lie outside the vitest worker port range",
+                "the playwright ports must lie outside the vitest worker port range",
         },
     );
 

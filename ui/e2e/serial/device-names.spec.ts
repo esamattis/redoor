@@ -12,9 +12,10 @@ import {
     deviceBrowserUrl,
     simulateTabRefocus,
     WEB_BASE_URL,
+    SERVER_HOME,
 } from "../helpers";
 
-const HOME_ROOT = path.resolve(".test-playwright-home/device-names");
+const HOME_ROOT = path.join(SERVER_HOME, "device-names");
 
 const RENAME_FROM = `pw-rename-${process.pid}`;
 
@@ -135,7 +136,7 @@ test.describe.serial("Device names in URLs", () => {
         // zsh opens its first-run wizard there, which would swallow the typed command.
         await fs
             .writeFile(
-                path.resolve(".test-playwright-home/.zshrc"),
+                path.join(SERVER_HOME, ".zshrc"),
                 "# Playwright fixture\n",
                 { flag: "wx" },
             )

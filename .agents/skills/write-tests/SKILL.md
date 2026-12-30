@@ -10,7 +10,7 @@ Tests run under heavy parallel load (`pn test` runs the Playwright and integrati
 ## Isolation
 
 - Integration test files run concurrently in several workers (see `integration-test-lanes.ts`). Use `VITEST_SERVER_PORT` (never `testPorts.vitest`) and per-file names for agents, logs and data dirs. Files that use the shared SSH test host go into `SERIAL_INTEGRATION_TEST_FILES`.
-- Playwright specs in `ui/e2e/` run in parallel and must use their own fixtures and directories. Specs that mutate state shared by all specs (server or agent restarts, the device list, user settings such as theme, the hidden-file filter, bookmarks or pins, ...) go in `ui/e2e/serial/` with a top comment saying why; they run one at a time after the parallel specs.
+- Playwright specs in `ui/e2e/` run in parallel and must use their own fixtures and directories. Specs that mutate state shared by all specs (server or agent restarts, the device list, user settings such as theme, the hidden-file filter, bookmarks or pins, ...) go in `ui/e2e/serial/` with a top comment saying why; they run one at a time, next to the parallel specs but against servers of their own (see `playwright-lanes.ts`). Take server paths such as the log file and home directory from `ui/e2e/helpers.ts`, because they differ per lane. New specs that connect to the SSH test host go into `DEVICE_LANE_SPECS`.
 - Tests own their environment: a fixture shell instead of the user's shell, dedicated credentials for rate-limited APIs, per-file dirs and names, and no reuse of HTTP connections across a server restart.
 
 ## Timing

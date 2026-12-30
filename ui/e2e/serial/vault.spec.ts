@@ -13,6 +13,8 @@ import {
     teardownTestDir,
     uploadDialog,
     WEB_BASE_URL,
+    SERVER_HOME,
+    SERVER_LOG_PATH,
 } from "../helpers";
 import type { TestContext } from "../helpers";
 
@@ -21,14 +23,12 @@ const PASSPHRASE = "correct horse battery staple";
 const MAGIC = Buffer.from("REDOORENCRYPTED\0", "latin1");
 
 /** The Playwright server's data directories, where the account's vault file lives. */
-const SERVER_SHARE = path.resolve(".test-playwright-home/.local/share");
+const SERVER_SHARE = path.join(SERVER_HOME, ".local/share");
 
 /** The Playwright server's log, whose startup lines prove a restart ran. */
-const SERVER_LOG = path.resolve("log/playwright-redoor.log");
-
 /** Counts server startups in its log, so a restart can be told apart from a no-op. */
 async function countServerStartups(): Promise<number> {
-    const log = await fs.readFile(SERVER_LOG, "utf8").catch(() => "");
+    const log = await fs.readFile(SERVER_LOG_PATH, "utf8").catch(() => "");
 
     return (log.match(/Loaded server config/g) ?? []).length;
 }

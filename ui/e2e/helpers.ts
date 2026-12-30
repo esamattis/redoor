@@ -9,6 +9,7 @@ import { z } from "zod";
 import { ApiClient } from "#ui/api/api-client.ts";
 import { encodeFilesystemPath } from "#ui/api/api-paths.ts";
 import { testPorts } from "#test-ports";
+import { currentLaneFixture } from "../../playwright-lanes.ts";
 
 export { encodeFilesystemPath };
 
@@ -16,11 +17,30 @@ const __filename = fileURLToPath(import.meta.url);
 
 const __dirname = path.dirname(__filename);
 
-const BASE_TEST_DIR = path.join(__dirname, "..", "..", ".test");
+const PROJECT_ROOT = path.join(__dirname, "..", "..");
+
+const BASE_TEST_DIR = path.join(PROJECT_ROOT, ".test");
+
+const LANE = currentLaneFixture();
+
+/** Home directory of this lane's server, which also holds the fixtures of its agents. */
+export const SERVER_HOME = path.join(PROJECT_ROOT, LANE.home);
+
+/** Log file of this lane's server. */
+export const SERVER_LOG_PATH = path.join(
+    PROJECT_ROOT,
+    `${LANE.logPrefix}-redoor.log`,
+);
+
+/** Log file of this lane's `agent1_src`. */
+export const AGENT1_LOG_PATH = path.join(
+    PROJECT_ROOT,
+    `${LANE.logPrefix}-agent1_src.log`,
+);
 
 // The UI is served from the same redoor server as the API, so both
 // the browser and the API client target the same origin.
-export const WEB_BASE_URL = `http://localhost:${testPorts.playwright}`;
+export const WEB_BASE_URL = `http://localhost:${testPorts.playwright + LANE.portOffset}`;
 
 export const API_BASE_URL = WEB_BASE_URL;
 

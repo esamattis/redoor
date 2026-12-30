@@ -1,13 +1,19 @@
 import { fileURLToPath } from "node:url";
 import { defineConfig, devices } from "@playwright/test";
+import type { PlaywrightTestProject } from "@playwright/test";
 import { testPorts } from "#test-ports";
+import { currentLaneFixture, DEVICE_LANE_SPECS } from "../playwright-lanes.ts";
 
 /**
  * Specs in `e2e/serial/` change state every other spec shares: the one server process and
  * its agents, the device list, or the single user's server-side settings document
  * (`PUT /api/v1/user/state` replaces the whole document from the page's cached copy, so one
- * spec's write also clobbers keys another spec just set). They run one at a time after all
- * other specs, each with a comment at its top saying why it is serial.
+ * spec's write also clobbers keys another spec just set). They run one at a time, each with a
+ * comment at its top saying why it is serial.
+ *
+ * `scripts/test/run-playwright-tests.mts` runs the suite in lanes, each a Playwright process
+ * with a server of its own (see `playwright-lanes.ts`): one for the parallel specs and two
+ * for the serial ones. Without a lane, one server runs the serial specs after all others.
  *
  * Every other spec runs in parallel, so it may only touch its own `setupTestDir` directory
  * and uniquely named files. Editing a file auto-pins it and deleting a path unpins it; those
@@ -23,6 +29,61 @@ const serialSpecPattern = /\/e2e\/serial\//;
 // suite evicts the startup fixtures.
 const earlyLogSpecPattern = /\/server-logs\.spec\.ts$/;
 
+/** Matches the serial specs of the `devices` lane; the `settings` lane runs the others. */
+const deviceLanePattern = new RegExp(
+    `/e2e/serial/(${DEVICE_LANE_SPECS.join("|")})\\.spec\\.ts$`,
+);
+
+const lane = currentLaneFixture();
+
+/**
+ * The projects this process's lane runs.
+ *
+ * The projects of one server run one after another: early logs, then everything isolated in
+ * parallel, then the shared-state specs one at a time so they never overlap with anything.
+ * The chain also means a failure in an earlier project skips the later ones.
+ */
+function laneProjects(): PlaywrightTestProject[] {
+    const use = { ...devices["Desktop Chrome"] };
+
+    const parallel: PlaywrightTestProject[] = [
+        {
+            name: "chromium-early-logs",
+            use,
+            testMatch: earlyLogSpecPattern,
+            workers: 1,
+        },
+        {
+            name: "chromium-parallel",
+            use,
+            testIgnore: [earlyLogSpecPattern, serialSpecPattern],
+            dependencies: ["chromium-early-logs"],
+        },
+    ];
+
+    const serial: PlaywrightTestProject = {
+        name: "chromium-serial",
+        use,
+        testDir: "./e2e/serial",
+        workers: 1,
+    };
+
+    switch (lane.lane) {
+        case "parallel":
+            return parallel;
+        case "devices":
+            return [{ ...serial, testMatch: deviceLanePattern }];
+        case "settings":
+            return [{ ...serial, testIgnore: deviceLanePattern }];
+        case null:
+            // On a shared server, restarts and settings changes must not race the others.
+            return [
+                ...parallel,
+                { ...serial, dependencies: ["chromium-parallel"] },
+            ];
+    }
+}
+
 // Keeps the developer's own git config out of the spec repos: settings such as
 // `tag.gpgsign` turn a plain `git tag` into a signed tag that needs a message. Set on
 // `process.env` because every worker loads this file and the web server inherits it.
@@ -37,6 +98,8 @@ process.env.GIT_CONFIG_NOSYSTEM = "1";
  */
 export default defineConfig({
     testDir: "./e2e",
+    // Playwright empties this directory on start, so lanes cannot share it.
+    outputDir: `test-results/${lane.lane ?? "all"}`,
     globalSetup: "./e2e/global-setup.ts",
     // Files run in parallel, but the tests of one file stay in one worker in order: many
     // files share a `beforeAll`/`beforeEach` test directory between their tests.
@@ -48,7 +111,7 @@ export default defineConfig({
     // Each worker drives its own Chromium against the one shared server. `pn test` runs this
     // suite next to the vitest integration suite on an 8-core / 8 GB machine, and more
     // workers mostly add memory pressure and timing flakiness there, while most specs finish
-    // in under two seconds so three workers already keep the CPU busy.
+    // in under two seconds. The two serial lanes add a worker each while they run.
     workers: 3,
     /* Reporter to use. See https://playwright.dev/docs/test-reporters */
     reporter: "html",
@@ -64,36 +127,12 @@ export default defineConfig({
         // two browsers as a stolen copy.
     },
 
-    // The projects run one after another: early logs, then everything isolated in parallel,
-    // then the shared-state specs one at a time so they never overlap with anything. The
-    // chain also means a failure in an earlier project skips the later ones.
-    projects: [
-        {
-            name: "chromium-early-logs",
-            use: { ...devices["Desktop Chrome"] },
-            testMatch: earlyLogSpecPattern,
-            workers: 1,
-        },
-        {
-            name: "chromium-parallel",
-            use: { ...devices["Desktop Chrome"] },
-            testIgnore: [earlyLogSpecPattern, serialSpecPattern],
-            dependencies: ["chromium-early-logs"],
-        },
-        {
-            name: "chromium-serial",
-            use: { ...devices["Desktop Chrome"] },
-            testDir: "./e2e/serial",
-            // Runs after the parallel project so restarts and settings changes cannot race it.
-            dependencies: ["chromium-parallel"],
-            workers: 1,
-        },
-    ],
+    projects: laneProjects(),
 
     /* Run your local dev server before starting the tests */
     webServer: {
         command: "node ../scripts/test/playwright-dev.mts",
-        url: `http://localhost:${testPorts.playwright}/`,
+        url: `http://localhost:${testPorts.playwright + lane.portOffset}/`,
         reuseExistingServer: false,
         env: {
             // The server and its agents inherit this to avoid flashing the developer's desktop.

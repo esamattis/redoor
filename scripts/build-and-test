@@ -50,7 +50,7 @@ run_test_suites() {
     silent_unless_error node scripts/test/ensure-test-ports.mts
     silent_unless_error pn exec node scripts/test/run-integration-tests.mts &
     local integration_pid=$!
-    playwright_unless_error env REDOOR_TEST_PREBUILT=1 pn exec playwright test --reporter=line --config ui/playwright.config.ts &
+    playwright_unless_error env REDOOR_TEST_PREBUILT=1 pn exec node scripts/test/run-playwright-tests.mts &
     local playwright_pid=$!
     local exit_code=0
     # Wait for both suites even after a failure, so the command never leaves a suite running.

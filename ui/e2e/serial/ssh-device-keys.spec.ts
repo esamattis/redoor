@@ -13,7 +13,7 @@ import type { ManagedSshAgentConfigurationResponse } from "#bindings/ManagedSshA
 import type { SshHostKeyResponse } from "#bindings/SshHostKeyResponse";
 import type { SshKeyRemovalResponse } from "#bindings/SshKeyRemovalResponse";
 import type { SshKeyStatusResponse } from "#bindings/SshKeyStatusResponse";
-import { WEB_BASE_URL } from "../helpers";
+import { WEB_BASE_URL, SERVER_HOME } from "../helpers";
 
 // Only the password user is used here: the integration tests enroll keys for `redoor`, and
 // two suites rewriting the same authorized_keys at once would race.
@@ -30,7 +30,7 @@ const MANUAL_DEVICE = `playwright-ssh-key-manual-${process.pid}`;
 const PASSPHRASE = "correct horse battery staple";
 
 /** The Playwright server's data directories, where the account's vault file lives. */
-const SERVER_SHARE = path.resolve(".test-playwright-home/.local/share");
+const SERVER_SHARE = path.join(SERVER_HOME, ".local/share");
 
 /** Deletes the account's vault, so the vault test starts and ends without one. */
 async function removeVault() {

@@ -11,11 +11,20 @@ import { fileURLToPath } from "node:url";
 import { $ } from 'zx';
 import type { ProcessPromise } from 'zx';
 import { z } from "zod";
+import { currentLaneFixture } from "../../playwright-lanes.ts";
 import { stageTestBinary } from "./stage-test-binary.mts";
 
 const PROJECT_ROOT = fileURLToPath(new URL("../../", import.meta.url));
 
-const HOME_DIRECTORY = join(PROJECT_ROOT, ".test-playwright-home");
+const LANE = currentLaneFixture();
+
+const HOME_DIRECTORY = join(PROJECT_ROOT, LANE.home);
+
+const SERVER_LOG = `${LANE.logPrefix}-redoor.log`;
+
+const AGENT1_LOG = `${LANE.logPrefix}-agent1_src.log`;
+
+const AGENT2_LOG = `${LANE.logPrefix}-agent2_custom.log`;
 
 const STAGED_BINARY = join(HOME_DIRECTORY, "redoor-test-binary");
 
@@ -27,15 +36,13 @@ const portsSchema = z.object({ playwright: z.number().int().positive() });
 
 type Child = { name: string; process: ProcessPromise };
 
-/** Removes only logs owned by this Playwright fixture. */
+/** Removes only logs owned by this lane, because the other lanes may be writing theirs. */
 async function clearPlaywrightLogs(): Promise<void> {
-    const logDirectory = join(PROJECT_ROOT, "log");
-
-    for await (const fileName of glob("playwright-*.log", {
-        cwd: logDirectory,
-    })) {
-        await rm(join(logDirectory, fileName), { force: true });
-    }
+    await Promise.all(
+        [SERVER_LOG, AGENT1_LOG, AGENT2_LOG].map((log) =>
+            rm(join(PROJECT_ROOT, log), { force: true }),
+        ),
+    );
 }
 
 /** Seeds enough history to verify bounded latest-log reads without prior suite activity. */
@@ -57,11 +64,11 @@ async function seedLogFixtures(): Promise<void> {
 
     await Promise.all([
         writeFile(
-            join(PROJECT_ROOT, "log/playwright-redoor.log"),
+            join(PROJECT_ROOT, SERVER_LOG),
             lines.join(newline) + newline,
         ),
         writeFile(
-            join(PROJECT_ROOT, "log/playwright-agent1_src.log"),
+            join(PROJECT_ROOT, AGENT1_LOG),
             agentLines.join(newline) + newline,
         ),
     ]);
@@ -97,7 +104,7 @@ exec sh -i
     await clearPlaywrightLogs();
     await seedLogFixtures();
     await writeFile(
-        join(PROJECT_ROOT, ".test-playwright-config.toml"),
+        join(PROJECT_ROOT, LANE.config),
         `[server]
 username = "test-user"
 password = "test-password"
@@ -130,16 +137,16 @@ password = "test-password"
                 agents: [
                     {
                         kind: "local",
-                        id: "dev_playwrightlazyaaaaaa",
+                        id: `dev_playwrightlazy${LANE.deviceIdSuffix}`,
                         name: "lazy_managed",
-                        home: ".test-playwright-home/lazy-agent",
+                        home: `${LANE.home}/lazy-agent`,
                         terminal_env: {},
                     },
                     {
                         kind: "local",
-                        id: "dev_playwrightfailaaaaaa",
+                        id: `dev_playwrightfail${LANE.deviceIdSuffix}`,
                         name: "failing_managed",
-                        home: ".test-playwright-home/missing-agent-directory",
+                        home: `${LANE.home}/missing-agent-directory`,
                         terminal_env: {},
                     },
                 ],
@@ -156,7 +163,7 @@ password = "test-password"
         ),
     );
 
-    return ports.playwright;
+    return ports.playwright + LANE.portOffset;
 }
 
 /** Starts one owned child with inherited output so failures retain their original logs. */
@@ -243,7 +250,7 @@ async function supervise(): Promise<void> {
     const port = await prepareFixtures();
 
     const agent1Environment: NodeJS.ProcessEnv = {
-        REDOOR_APP_NAME: "redoor-playwright-agent1",
+        REDOOR_APP_NAME: `${LANE.agentAppName}-agent1`,
     };
 
     if (process.platform === "linux") {
@@ -257,11 +264,11 @@ async function supervise(): Promise<void> {
             [
                 "server",
                 "--config",
-                ".test-playwright-config.toml",
+                LANE.config,
                 "--port",
                 String(port),
                 "--log",
-                "log/playwright-redoor.log",
+                SERVER_LOG,
             ],
             {
                 HOME: HOME_DIRECTORY,
@@ -282,7 +289,7 @@ async function supervise(): Promise<void> {
                 "--home",
                 PROJECT_ROOT,
                 "--log",
-                "log/playwright-agent1_src.log",
+                AGENT1_LOG,
             ],
             agent1Environment,
         ),
@@ -298,9 +305,9 @@ async function supervise(): Promise<void> {
                 "--home",
                 join(PROJECT_ROOT, "dev_agents/agent2"),
                 "--log",
-                "log/playwright-agent2_custom.log",
+                AGENT2_LOG,
             ],
-            { REDOOR_APP_NAME: "redoor-playwright-agent2" },
+            { REDOOR_APP_NAME: `${LANE.agentAppName}-agent2` },
         ),
     ];
 

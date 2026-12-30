@@ -1,14 +1,9 @@
 // Serial: restarts the server and agent1_src, which nearly every other spec uses.
 import fs from "node:fs/promises";
-import path from "node:path";
 
 import { expect, test } from "../fixtures";
 
-import { WEB_BASE_URL } from "../helpers";
-
-const SERVER_LOG_PATH = path.resolve("log/playwright-redoor.log");
-
-const AGENT_LOG_PATH = path.resolve("log/playwright-agent1_src.log");
+import { WEB_BASE_URL, SERVER_LOG_PATH, AGENT1_LOG_PATH } from "../helpers";
 
 /** Counts startup log lines so a post-restart increase proves self-exec ran. */
 async function countLoadedConfigLines(): Promise<number> {
@@ -24,7 +19,7 @@ async function countLoadedConfigLines(): Promise<number> {
 /** Counts process startup lines so the list control proves the agent self-exec ran. */
 async function countAgentStartupLines(): Promise<number> {
     try {
-        const log = await fs.readFile(AGENT_LOG_PATH, "utf8");
+        const log = await fs.readFile(AGENT1_LOG_PATH, "utf8");
 
         return (log.match(/Starting agent/g) ?? []).length;
     } catch {
