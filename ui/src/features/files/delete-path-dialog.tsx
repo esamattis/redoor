@@ -12,7 +12,7 @@ import { unselectFileAtom } from "#ui/features/transfers/selected-files.ts";
 import {
     closeFile,
     getOpenFileKey,
-} from "#ui/features/editor/open-file-list.ts";
+} from "#ui/features/editor/open-files/open-file-list.ts";
 import { useUserState } from "#ui/state/user-state.ts";
 
 const rootRouteApi = getRouteApi("__root__");

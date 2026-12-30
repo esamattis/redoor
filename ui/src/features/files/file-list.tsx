@@ -65,7 +65,7 @@ import {
 } from "#ui/features/transfers/archive.ts";
 import type { UnarchiveDestination } from "#ui/features/transfers/archive.ts";
 import { useTerminals } from "#ui/features/terminal/use-terminals.ts";
-import type { RevisionListing } from "#ui/features/git/revision.tsx";
+import type { RevisionListing } from "#ui/features/git/revision/revision.tsx";
 import {
     gitColumnData,
     gitColumnNote,

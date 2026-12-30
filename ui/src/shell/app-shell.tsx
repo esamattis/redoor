@@ -4,7 +4,7 @@ import { Outlet, getRouteApi } from "@tanstack/react-router";
 import { useRememberAgentTabLocation } from "#ui/features/agents/agent-tab-locations.ts";
 import { AgentNavigation } from "./agent-navigation.tsx";
 import { ApplicationNavigation } from "./application-navigation.tsx";
-import { useOpenFileShortcuts } from "#ui/features/editor/open-file-actions.tsx";
+import { useOpenFileShortcuts } from "#ui/features/editor/open-files/open-file-actions.tsx";
 import { useOpenFilesAutoClose } from "./open-files-auto-close.tsx";
 import { ContextualTopBar } from "./contextual-top-bar.tsx";
 import { GlobalFileImportHandler } from "#ui/features/transfers/global-file-import-handler.tsx";

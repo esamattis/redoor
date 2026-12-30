@@ -6,14 +6,20 @@ import { DelayedActivity } from "./activity.ts";
 import type {
     LanguageServerClient,
     LanguageServerClientOptions,
-} from "./client.ts";
+} from "#ui/features/language-server/client/client.ts";
 import type { LanguageServerOrigins } from "./origins.ts";
-import type { ReferenceRequest } from "./references.ts";
+import type { ReferenceRequest } from "#ui/features/language-server/references/references.ts";
 import { languageServerTargetKey } from "./selection.ts";
 import type { LanguageServerTarget } from "./selection.ts";
-import type { FileLocation, ServerDocument } from "./server-document.ts";
-import { LanguageServerTransport } from "./transport.ts";
-import type { LanguageServerSocket, TransportEnd } from "./transport.ts";
+import type {
+    FileLocation,
+    ServerDocument,
+} from "#ui/features/language-server/client/server-document.ts";
+import { LanguageServerTransport } from "#ui/features/language-server/client/transport.ts";
+import type {
+    LanguageServerSocket,
+    TransportEnd,
+} from "#ui/features/language-server/client/transport.ts";
 import { getErrorMessage } from "#ui/utils/error.ts";
 import { ExternalStore } from "#ui/utils/external-store.ts";
 

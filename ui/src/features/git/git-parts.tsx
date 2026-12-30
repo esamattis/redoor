@@ -7,7 +7,7 @@ import { LinkButton } from "#ui/components/link-button.tsx";
 import { Tooltip } from "#ui/components/tooltip.tsx";
 import { formatModifiedAge } from "#ui/utils/modified-age.ts";
 import { cn } from "#ui/utils/cn.ts";
-import { shortCommitId } from "./revisions.ts";
+import { shortCommitId } from "#ui/features/git/revision/revisions.ts";
 
 /** Every state a changed file can be listed in, worktree status and commits alike. */
 export type GitChangeKind = GitChangeState | "conflicted" | "untracked";

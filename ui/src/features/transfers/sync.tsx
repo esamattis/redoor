@@ -21,9 +21,9 @@ import { Select } from "#ui/components/select.tsx";
 import { Tooltip } from "#ui/components/tooltip.tsx";
 import { ViewCardHeader } from "#ui/components/view-card-header.tsx";
 import { DestinationConflictDialog } from "./destination-conflict.tsx";
-import { UnifiedDiff } from "#ui/features/git/unified-diff.tsx";
-import { GitDiffList } from "#ui/features/git/git-diff-list.tsx";
-import type { GitDiffListFile } from "#ui/features/git/git-diff-list.tsx";
+import { UnifiedDiff } from "#ui/features/git/diff/unified-diff.tsx";
+import { GitDiffList } from "#ui/features/git/diff/git-diff-list.tsx";
+import type { GitDiffListFile } from "#ui/features/git/diff/git-diff-list.tsx";
 import { getPathLoadError } from "#ui/features/files/path-load-error.ts";
 import {
     WATCHED_TRANSFER_POLL_MS,

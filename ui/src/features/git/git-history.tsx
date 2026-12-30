@@ -16,7 +16,7 @@ import type { Agent } from "#ui/api/api-client.ts";
 import { browserRoute } from "#ui/state/browser-route.ts";
 import { Button } from "#ui/components/button.tsx";
 import { Checkbox } from "#ui/components/checkbox.tsx";
-import { CopyableGitRef } from "./copyable-git-ref.tsx";
+import { CopyableGitRef } from "#ui/features/git/revision/copyable-git-ref.tsx";
 import { IconLinkButton } from "#ui/components/icon-button.tsx";
 import { LinkButton } from "#ui/components/link-button.tsx";
 import { Tooltip } from "#ui/components/tooltip.tsx";
@@ -28,7 +28,10 @@ import {
     GitPanelBar,
     ListMessage,
 } from "./git-parts.tsx";
-import { commitRunRevision, shortCommitId } from "./revisions.ts";
+import {
+    commitRunRevision,
+    shortCommitId,
+} from "#ui/features/git/revision/revisions.ts";
 import {
     HistoryEntryStore,
     useHistoryEntryState,

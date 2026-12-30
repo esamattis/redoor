@@ -10,7 +10,7 @@ import {
 } from "../reorder";
 
 import { ApiClient } from "#ui/api/api-client.ts";
-import { parseStoredBuffer } from "#ui/features/editor/stored-buffer.ts";
+import { parseStoredBuffer } from "#ui/features/editor/open-files/stored-buffer.ts";
 import { defaultUserState, userStateSchema } from "#ui/state/user-state.ts";
 import { BackgroundTabs } from "../background-tabs";
 import {

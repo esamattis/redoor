@@ -3,15 +3,18 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, FileDiff, ListChecks } from "lucide-react";
 import type { Agent } from "#ui/api/api-client.ts";
 import { SegmentedControl } from "#ui/components/segmented-control.tsx";
-import { UnifiedDiff } from "./unified-diff.tsx";
+import { UnifiedDiff } from "#ui/features/git/diff/unified-diff.tsx";
 import {
     GitDiffCollapseControls,
     GitDiffFilterField,
     GitDiffList,
     useCollapsedGitDiffs,
     useGitDiffFilterQuery,
-} from "./git-diff-list.tsx";
-import type { GitDiffBodyView, GitDiffListFile } from "./git-diff-list.tsx";
+} from "#ui/features/git/diff/git-diff-list.tsx";
+import type {
+    GitDiffBodyView,
+    GitDiffListFile,
+} from "#ui/features/git/diff/git-diff-list.tsx";
 import {
     ChangeBadge,
     GitPanelBar,

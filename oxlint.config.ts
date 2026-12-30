@@ -16,12 +16,11 @@ const uiLayers = {
 /**
  * Keeps UI imports pointing down the layers, since nothing else stops shared code from slowly
  * growing dependencies on the features that use it. Parent-relative imports are refused too,
- * as they would get past the check. Tests may reach up to exercise layers together.
+ * as they would get past the check and could pull in test helpers from `ui/tests`.
  */
 const uiLayerOverrides = Object.entries(uiLayers).map(
     ([layer, above]): OxlintOverride => ({
         files: [`ui/src/${layer}/**`],
-        excludeFiles: ["**/*.test.{ts,tsx}"],
         rules: {
             "no-restricted-imports": [
                 "error",

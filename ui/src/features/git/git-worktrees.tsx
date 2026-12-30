@@ -9,10 +9,10 @@ import {
 import { useRef, useState } from "react";
 import type { Agent } from "#ui/api/api-client.ts";
 import { browserRoute } from "#ui/state/browser-route.ts";
-import { CopyableGitRef } from "./copyable-git-ref.tsx";
+import { CopyableGitRef } from "#ui/features/git/revision/copyable-git-ref.tsx";
 import { IconLinkButton } from "#ui/components/icon-button.tsx";
 import { CommitAge, GitPanelBar, ListMessage } from "./git-parts.tsx";
-import { shortCommitId } from "./revisions.ts";
+import { shortCommitId } from "#ui/features/git/revision/revisions.ts";
 import {
     gitWorktreeStatusQueryOptions,
     gitWorktreesQueryOptions,

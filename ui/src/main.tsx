@@ -17,22 +17,22 @@ import {
 import { TerminalSessions } from "#ui/features/terminal/terminal-sessions.ts";
 import { findCachedAgent } from "#ui/features/agents/agent-queries.ts";
 import { invalidateAllAgentData } from "#ui/api/query-cache.ts";
-import { UploadQueue } from "#ui/features/transfers/upload-queue.ts";
+import { UploadQueue } from "#ui/features/transfers/uploads/upload-queue.ts";
 import { formatEditorPosition } from "#ui/utils/editor-position.ts";
-import { saveFilesInBackground } from "#ui/features/editor/save-in-background.ts";
-import { EditorWorkspace } from "#ui/features/editor/editor-workspace.ts";
+import { saveFilesInBackground } from "#ui/features/editor/open-files/save-in-background.ts";
+import { EditorWorkspace } from "#ui/features/editor/open-files/editor-workspace.ts";
 import { invalidateLanguageServers } from "#ui/features/language-server/queries.ts";
 import { LanguageServerOrigins } from "#ui/features/language-server/origins.ts";
 import { LanguageServers } from "#ui/features/language-server/language-servers.ts";
 import { browserRoute } from "#ui/state/browser-route.ts";
 import { historyEntryKey } from "#ui/state/history-entry-state.ts";
-import { ReferenceSearches } from "#ui/features/language-server/reference-searches.ts";
+import { ReferenceSearches } from "#ui/features/language-server/references/reference-searches.ts";
 import { VaultSession } from "#ui/features/vault/vault-session.ts";
 import { MermaidRenderer } from "#ui/features/preview/mermaid-renderer.ts";
 import {
     getOpenFileKey,
     setOpenFileLine,
-} from "#ui/features/editor/open-file-list.ts";
+} from "#ui/features/editor/open-files/open-file-list.ts";
 import { updateUserState } from "#ui/state/user-state.ts";
 
 // The API lives on the same origin as the page: the redoor binary
@@ -149,7 +149,7 @@ const languageServers: LanguageServers = new LanguageServers({
         ),
     createClient: async (options) => {
         const { LanguageServerClient } =
-            await import("#ui/features/language-server/client.ts");
+            await import("#ui/features/language-server/client/client.ts");
 
         return new LanguageServerClient(options);
     },

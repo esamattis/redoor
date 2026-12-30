@@ -5,13 +5,16 @@ import { getRouteApi } from "@tanstack/react-router";
 import { useAtomValue } from "jotai";
 import { EditorContextMenu } from "./editor-context-menu.tsx";
 import type { SelectionSearch } from "./file-views.tsx";
-import { EditorSearch } from "./editor-search.tsx";
-import type { EditorSearchHandle } from "./editor-search.tsx";
+import { EditorSearch } from "#ui/features/editor/codemirror/editor-search.tsx";
+import type { EditorSearchHandle } from "#ui/features/editor/codemirror/editor-search.tsx";
 import { parseEditorPosition } from "#ui/utils/editor-position.ts";
 import type { EditorLink } from "#ui/utils/editor-position.ts";
-import type { EditorHandlers, LineTargets } from "./editor-workspace.ts";
-import type { GitGutterSource } from "./git-line-marks.ts";
-import type { StoredBuffer } from "./stored-buffer.ts";
+import type {
+    EditorHandlers,
+    LineTargets,
+} from "#ui/features/editor/open-files/editor-workspace.ts";
+import type { GitGutterSource } from "#ui/features/editor/codemirror/git-line-marks.ts";
+import type { StoredBuffer } from "#ui/features/editor/open-files/stored-buffer.ts";
 import { shortcutPriority, useShortcut } from "#ui/utils/shortcuts.ts";
 import { resolvedThemeAtom } from "#ui/state/theme-state.ts";
 import { useTerminals } from "#ui/features/terminal/use-terminals.ts";

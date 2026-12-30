@@ -34,12 +34,12 @@ import { MissingPathCreationForm } from "#ui/features/files/missing-path.tsx";
 import { DirectoryFilesActions } from "#ui/features/files/directory-actions.tsx";
 import { SelectedFilesCard } from "#ui/features/transfers/selected-files-card.tsx";
 import { FileList } from "#ui/features/files/file-list.tsx";
-import { WaitingUploads } from "#ui/features/transfers/upload-queue-list.tsx";
+import { WaitingUploads } from "#ui/features/transfers/uploads/upload-queue-list.tsx";
 import {
     DirectoryDetailView,
     FileDetailView,
 } from "#ui/features/files/metadata.tsx";
-import { RevisionDetailView } from "#ui/features/git/revision-details.tsx";
+import { RevisionDetailView } from "#ui/features/git/revision/revision-details.tsx";
 import { SyncView } from "#ui/features/transfers/sync.tsx";
 import { GitDirectoryView, GitFileView } from "#ui/features/git/git.tsx";
 import { GitView, WorktreeGitView } from "#ui/features/git/git-view.tsx";
@@ -54,8 +54,8 @@ import {
     RevisionListingNotice,
     revisionListing,
     revisionListingEntries,
-} from "#ui/features/git/revision.tsx";
-import type { RevisionListing } from "#ui/features/git/revision.tsx";
+} from "#ui/features/git/revision/revision.tsx";
+import type { RevisionListing } from "#ui/features/git/revision/revision.tsx";
 import { getImmediateParentPath } from "#ui/utils/path.ts";
 import { getPathLoadError } from "#ui/features/files/path-load-error.ts";
 import { sortFileEntries } from "#ui/features/files/file-order.ts";
@@ -81,7 +81,7 @@ import type { GitDiffMode } from "#bindings/GitDiffMode";
 import {
     isEditableRevisionEntry,
     loadRevision,
-} from "#ui/features/git/browser-revision-loader.ts";
+} from "#ui/features/git/revision/browser-revision-loader.ts";
 import { prefetchWorktreeGitView } from "#ui/features/git/browser-git-loader.ts";
 import {
     SystemdFileView,

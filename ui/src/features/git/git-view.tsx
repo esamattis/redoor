@@ -15,7 +15,7 @@ import type { Agent } from "#ui/api/api-client.ts";
 import { browserRoute } from "#ui/state/browser-route.ts";
 import type { GitTab } from "#ui/features/files/browser-search.ts";
 import { BrowserViewCard } from "#ui/components/browser-view-card.tsx";
-import { CopyableGitRef } from "./copyable-git-ref.tsx";
+import { CopyableGitRef } from "#ui/features/git/revision/copyable-git-ref.tsx";
 import { GitCommitList, GitRefList } from "./git-history.tsx";
 import { GitWorktreeList } from "./git-worktrees.tsx";
 import {
@@ -23,7 +23,7 @@ import {
     displayRevision,
     revisionRefKind,
     shortCommitId,
-} from "./revisions.ts";
+} from "#ui/features/git/revision/revisions.ts";
 import { Tooltip } from "#ui/components/tooltip.tsx";
 import { gitContextQueryOptions } from "./git-queries.ts";
 import { cn } from "#ui/utils/cn.ts";

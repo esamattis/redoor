@@ -4,7 +4,7 @@ import { agentSearchSchema } from "#ui/features/search/agent-search.ts";
 import { useReloadUnavailableRoutes } from "#ui/features/agents/agent-unavailable.ts";
 import { useRememberProvisioningStatus } from "#ui/features/agents/provisioning-status.ts";
 import { DeviceNotFound } from "#ui/features/agents/device-not-found.tsx";
-import { ReferencesDialog } from "#ui/features/language-server/references-dialog.tsx";
+import { ReferencesDialog } from "#ui/features/language-server/references/references-dialog.tsx";
 import { SearchDialog } from "#ui/features/search/search-dialog.tsx";
 import { RouteError } from "#ui/components/route-error.tsx";
 import {

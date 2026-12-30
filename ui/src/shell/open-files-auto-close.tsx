@@ -6,9 +6,9 @@ import { useStore } from "jotai";
 import type { createStore } from "jotai";
 
 import type { ApiClient } from "#ui/api/api-client.ts";
-import { isOpenFileShown } from "#ui/features/editor/open-file-actions.tsx";
-import type { EditorWorkspace } from "#ui/features/editor/editor-workspace.ts";
-import { editorBufferQueryOptions } from "#ui/features/editor/stored-buffer.ts";
+import { isOpenFileShown } from "#ui/features/editor/open-files/open-file-actions.tsx";
+import type { EditorWorkspace } from "#ui/features/editor/open-files/editor-workspace.ts";
+import { editorBufferQueryOptions } from "#ui/features/editor/open-files/stored-buffer.ts";
 import { queryKeys } from "#ui/api/query-cache.ts";
 import { useBrowserLocation } from "#ui/features/files/use-browser-location.ts";
 import {
@@ -23,7 +23,7 @@ import {
     getStaleOpenFiles,
     stampUntouchedOpenFiles,
     touchOpenFiles,
-} from "#ui/features/editor/open-file-list.ts";
+} from "#ui/features/editor/open-files/open-file-list.ts";
 import type { OpenFile, UserState } from "#ui/state/user-state.ts";
 
 const rootRouteApi = getRouteApi("__root__");

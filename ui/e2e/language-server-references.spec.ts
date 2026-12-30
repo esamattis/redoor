@@ -5,7 +5,7 @@ import type { Agent } from "#ui/api/api-client.ts";
 import {
     languageServerTimeouts,
     startRequest,
-} from "#ui/features/language-server/config.ts";
+} from "#ui/features/language-server/config/config.ts";
 import { defaultUserState } from "#ui/state/user-state.ts";
 import { premadeLanguageServer } from "#ui/state/language-server-schema.ts";
 import { expect, test } from "./fixtures";

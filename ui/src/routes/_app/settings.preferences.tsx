@@ -11,8 +11,8 @@ import {
 } from "lucide-react";
 
 import { Checkbox } from "#ui/components/checkbox.tsx";
-import { LanguageServerConfigList } from "#ui/features/language-server/config-list.tsx";
-import { parseVimConfig } from "#ui/features/editor/vim-config.ts";
+import { LanguageServerConfigList } from "#ui/features/language-server/config/config-list.tsx";
+import { parseVimConfig } from "#ui/features/editor/codemirror/vim-config.ts";
 import { TextareaControl } from "#ui/components/textarea-control.tsx";
 import { Select } from "#ui/components/select.tsx";
 import { Toast } from "#ui/components/toast.tsx";

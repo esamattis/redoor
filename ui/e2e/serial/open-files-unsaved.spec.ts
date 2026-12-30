@@ -5,7 +5,7 @@ import { expect, test } from "../fixtures";
 
 import { ApiClient } from "#ui/api/api-client.ts";
 import { defaultUserState, userStateSchema } from "#ui/state/user-state.ts";
-import { getOpenFileKey } from "#ui/features/editor/open-file-list.ts";
+import { getOpenFileKey } from "#ui/features/editor/open-files/open-file-list.ts";
 import {
     API_BASE_URL,
     WEB_BASE_URL,

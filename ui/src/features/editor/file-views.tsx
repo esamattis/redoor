@@ -10,9 +10,9 @@ import { BrowserViewCard } from "#ui/components/browser-view-card.tsx";
 import { ViewCardHeader } from "#ui/components/view-card-header.tsx";
 import { Button } from "#ui/components/button.tsx";
 import { ConfirmationDialog } from "#ui/components/confirmation-dialog.tsx";
-import { useEditorOpenFile } from "./open-file-actions.tsx";
-import type { EditorSearchHandle } from "./editor-search.tsx";
-import type { EditorWorkspace } from "./editor-workspace.ts";
+import { useEditorOpenFile } from "#ui/features/editor/open-files/open-file-actions.tsx";
+import type { EditorSearchHandle } from "#ui/features/editor/codemirror/editor-search.tsx";
+import type { EditorWorkspace } from "#ui/features/editor/open-files/editor-workspace.ts";
 import { PersistentPathActions } from "#ui/features/files/path-actions.tsx";
 import { getErrorMessage } from "#ui/utils/error.ts";
 import { cn } from "#ui/utils/cn.ts";
@@ -34,23 +34,23 @@ import {
 } from "#ui/utils/keyboard.ts";
 import type { KeyChord } from "#ui/utils/keyboard.ts";
 import { useAgentSearchNavigation } from "#ui/features/search/search-navigation.ts";
-import { getOpenFileKey } from "./open-file-list.ts";
+import { getOpenFileKey } from "#ui/features/editor/open-files/open-file-list.ts";
 import { usePreviewApproval } from "#ui/features/preview/preview-approval.ts";
 import { useUserState } from "#ui/state/user-state.ts";
 import type { OpenFileReveal } from "#ui/state/user-state.ts";
-import { editorBufferQueryOptions } from "./stored-buffer.ts";
-import type { StoredBuffer } from "./stored-buffer.ts";
+import { editorBufferQueryOptions } from "#ui/features/editor/open-files/stored-buffer.ts";
+import type { StoredBuffer } from "#ui/features/editor/open-files/stored-buffer.ts";
 import {
     GIT_GUTTER_EMPTY,
     GIT_GUTTER_HIDDEN,
     gitGutterSource,
-} from "./git-line-marks.ts";
+} from "#ui/features/editor/codemirror/git-line-marks.ts";
 import type { EditorLink } from "#ui/utils/editor-position.ts";
-import type { GitGutterSource } from "./git-line-marks.ts";
+import type { GitGutterSource } from "#ui/features/editor/codemirror/git-line-marks.ts";
 import { SandboxedPreview } from "#ui/features/preview/sandboxed-preview.tsx";
 import { filePreviewKind } from "#ui/features/preview/sandboxed-preview-document.ts";
 import type { FilePreviewKind } from "#ui/features/preview/sandboxed-preview-document.ts";
-import { useEditorLanguageServerChrome } from "#ui/features/language-server/editor-chrome.tsx";
+import { useEditorLanguageServerChrome } from "#ui/features/language-server/editor/editor-chrome.tsx";
 import { FileEditHeader } from "./file-edit-toolbar.tsx";
 import {
     useVaultFile,

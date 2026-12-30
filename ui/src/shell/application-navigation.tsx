@@ -52,19 +52,19 @@ import { useIsBelowBreakpoint } from "#ui/utils/use-breakpoint.ts";
 import {
     isOpenFileShown,
     useCloseOpenFiles,
-} from "#ui/features/editor/open-file-actions.tsx";
+} from "#ui/features/editor/open-files/open-file-actions.tsx";
 import { formatKeyChord } from "#ui/utils/keyboard.ts";
-import { changedFilesOutlineAtom } from "#ui/features/git/changed-files-outline.tsx";
-import { ChangedFiles } from "#ui/features/git/changed-files-list.tsx";
+import { changedFilesOutlineAtom } from "#ui/features/git/changes/changed-files-outline.tsx";
+import { ChangedFiles } from "#ui/features/git/changes/changed-files-list.tsx";
 import {
     getOpenFileParentLabels,
     isPreviewOpenFile,
     openFile,
-} from "#ui/features/editor/open-files-state.ts";
+} from "#ui/features/editor/open-files/open-files-state.ts";
 import {
     getOpenFileKey,
     reorderOpenFiles,
-} from "#ui/features/editor/open-file-list.ts";
+} from "#ui/features/editor/open-files/open-file-list.ts";
 import { useUserState } from "#ui/state/user-state.ts";
 import type { OpenFile } from "#ui/state/user-state.ts";
 

@@ -16,12 +16,12 @@ import {
 import type { Agent } from "#ui/api/api-client.ts";
 import type { GitContextResponse } from "#bindings/GitContextResponse";
 import { Button } from "#ui/components/button.tsx";
-import { CopyableGitRef } from "#ui/features/git/copyable-git-ref.tsx";
+import { CopyableGitRef } from "#ui/features/git/revision/copyable-git-ref.tsx";
 import { PathBreadcrumbs } from "#ui/components/path-breadcrumbs.tsx";
 import { IconLinkButton } from "#ui/components/icon-button.tsx";
 import { SearchButton } from "#ui/features/search/search-button.tsx";
 import { Tooltip } from "#ui/components/tooltip.tsx";
-import { shortCommitId } from "#ui/features/git/revisions.ts";
+import { shortCommitId } from "#ui/features/git/revision/revisions.ts";
 import { useViewToolbarSlotRef } from "./view-toolbar-slot.tsx";
 import type { PathLoadError } from "./path-load-error.ts";
 import { browserRoute } from "#ui/state/browser-route.ts";

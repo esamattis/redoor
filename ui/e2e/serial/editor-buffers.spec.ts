@@ -5,7 +5,7 @@ import path from "node:path";
 import { expect, signedInStorageState, test } from "../fixtures";
 
 import { ApiClient } from "#ui/api/api-client.ts";
-import { parseStoredBuffer } from "#ui/features/editor/stored-buffer.ts";
+import { parseStoredBuffer } from "#ui/features/editor/open-files/stored-buffer.ts";
 import {
     API_BASE_URL,
     WEB_BASE_URL,

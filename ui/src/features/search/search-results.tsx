@@ -9,11 +9,11 @@ import type { Agent } from "#ui/api/api-client.ts";
 import {
     OpenInBackgroundButton,
     useBackgroundOpen,
-} from "#ui/features/editor/open-file-actions.tsx";
+} from "#ui/features/editor/open-files/open-file-actions.tsx";
 import { IconButton } from "#ui/components/icon-button.tsx";
 import { resultRoute, resultTargetAttributes } from "./use-restored-results.ts";
 import type { ResultTarget } from "./use-restored-results.ts";
-import type { LineSpan } from "#ui/features/language-server/references.ts";
+import type { LineSpan } from "#ui/features/language-server/references/references.ts";
 import { cn } from "#ui/utils/cn.ts";
 import { getBaseName, getParentPath } from "#ui/utils/path.ts";
 

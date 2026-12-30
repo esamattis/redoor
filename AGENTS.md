@@ -30,7 +30,7 @@
 - Tests that run `git` must never sign commits or tags. Point `GIT_CONFIG_GLOBAL` at `tests/gitconfig` and set `GIT_CONFIG_NOSYSTEM=1` in the environment instead of passing `--no-gpg-sign` or reading the developer's config: the vitest and Playwright configs already do this, and Rust tests use `redoor_core::test_support::git_command()`
 - Never sleep in tests. Instead wait for a log message to appear or poll some API until the desired state is set
 - Integration tests for the server and agent are in the `tests` directory. The tests are authored in Typescript and vitest. Run with `pn integration-test`
-- UI unit tests live next to the source in `ui/src` as `*.test.ts(x)`. Run with `pn test:unit` (also part of `pn test`)
+- UI unit tests live in `ui/tests` as `*.test.ts(x)`, at the same path as the source they cover in `ui/src`. Helpers used only by them go to `ui/tests/helpers`. Run with `pn test:unit` (also part of `pn test`)
 - Run Rust unit tests with `cargo nextest run --locked` (also part of `pn test`). Install the pinned runner with `mise install`.
 - Add comments to test assertions why they are there
 - Add integration tests for all REST API features
@@ -62,11 +62,13 @@ Code in `ui/src` is grouped by feature, in layers that only import downwards. `o
 
 1. `routes/`: route definitions, loaders and page composition
 2. `shell/`: the chrome around every page, such as navigation, side menus, top bar and bottom drawer
-3. `features/<name>/`: everything one feature needs: components, hooks, queries, logic and tests. Features may import each other
+3. `features/<name>/`: everything one feature needs: components, hooks, queries and logic. Features may import each other
 4. `api/` (REST client, query keys and cache helpers), `state/` (app-wide state, user state and URL builders) and `components/` (generic components that know no feature)
 5. `utils/`: helpers that know nothing about Redoor
 
 - Put new code in the feature it belongs to. Move it down to a shared layer only when it is generic, not merely because two features use it
+- Give a feature a subdirectory when it has grown past about 20 files and at least four of them form a clear group, such as `features/git/diff/`. Keep the feature's entry points at its root and do not nest deeper
+- Move a unit test in `ui/tests` along with the source file it covers
 - Query options live in the feature's `*queries.ts`. Every cache key is defined in `queryKeys` in `ui/src/api/query-cache.ts`
 - Import from another directory with `#ui/` and from the same directory with `./`, always with the file extension. Do not add `index.ts` re-export files
 

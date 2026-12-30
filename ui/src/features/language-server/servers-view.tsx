@@ -14,18 +14,18 @@ import {
 import type { LanguageServerInfo } from "#bindings/LanguageServerInfo";
 import type { Agent } from "#ui/api/api-client.ts";
 import { Button } from "#ui/components/button.tsx";
-import { LanguageServerConfigDialog } from "./config-dialog.tsx";
-import { LanguageServerConfigList } from "./config-list.tsx";
+import { LanguageServerConfigDialog } from "#ui/features/language-server/config/config-dialog.tsx";
+import { LanguageServerConfigList } from "#ui/features/language-server/config/config-list.tsx";
 import { LanguageServerLog } from "./server-log.tsx";
 import { Toast } from "#ui/components/toast.tsx";
 import { Tooltip } from "#ui/components/tooltip.tsx";
 import { activityText } from "./activity.ts";
-import { languageServerTimeouts } from "./config.ts";
+import { languageServerTimeouts } from "#ui/features/language-server/config/config.ts";
 import { polledLanguageServerListQueryOptions } from "./queries.ts";
 import { isLiveServer } from "./selection.ts";
 import { stopText } from "./status.ts";
 import { useLanguageServerActions } from "./use-language-server-actions.ts";
-import { resolveLanguageServerConfig } from "./config-scopes.ts";
+import { resolveLanguageServerConfig } from "#ui/features/language-server/config/config-scopes.ts";
 import { useUserState } from "#ui/state/user-state.ts";
 import type { LanguageServerConfig } from "#ui/state/language-server-schema.ts";
 import {

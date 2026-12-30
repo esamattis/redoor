@@ -9,7 +9,7 @@ import {
     displayRevision,
     revisionRange,
     WORKTREE_REVISION,
-} from "./revisions.ts";
+} from "#ui/features/git/revision/revisions.ts";
 import { gitRefsQueryOptions } from "./git-queries.ts";
 import { cn } from "#ui/utils/cn.ts";
 import type { GitRef } from "#bindings/GitRef";

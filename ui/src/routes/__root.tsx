@@ -5,11 +5,11 @@ import type { QueryClient } from "@tanstack/react-query";
 
 import type { ApiClient } from "#ui/api/api-client.ts";
 import type { TerminalSessions } from "#ui/features/terminal/terminal-sessions.ts";
-import type { UploadQueue } from "#ui/features/transfers/upload-queue.ts";
-import type { EditorWorkspace } from "#ui/features/editor/editor-workspace.ts";
+import type { UploadQueue } from "#ui/features/transfers/uploads/upload-queue.ts";
+import type { EditorWorkspace } from "#ui/features/editor/open-files/editor-workspace.ts";
 import type { VaultSession } from "#ui/features/vault/vault-session.ts";
 import type { LanguageServers } from "#ui/features/language-server/language-servers.ts";
-import type { ReferenceSearches } from "#ui/features/language-server/reference-searches.ts";
+import type { ReferenceSearches } from "#ui/features/language-server/references/reference-searches.ts";
 import type { MermaidRenderer } from "#ui/features/preview/mermaid-renderer.ts";
 
 interface AppRouterContext {

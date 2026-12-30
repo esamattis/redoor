@@ -8,7 +8,7 @@ import { Button } from "#ui/components/button.tsx";
 import { Toast } from "#ui/components/toast.tsx";
 import type { OpenPathEvent } from "./refresh-listener.ts";
 import { useAgents } from "#ui/features/agents/use-agents.ts";
-import { getOpenFileKey } from "#ui/features/editor/open-file-list.ts";
+import { getOpenFileKey } from "#ui/features/editor/open-files/open-file-list.ts";
 
 const rootRouteApi = getRouteApi("__root__");
 

@@ -1,13 +1,19 @@
 import React from "react";
 import { ClipboardPaste, Upload } from "lucide-react";
 import type { Agent } from "#ui/api/api-client.ts";
-import { UploadDialog } from "./upload-dialog.tsx";
-import type { PendingUpload } from "./upload-dialog.tsx";
-import { countUploadFiles, createUploadItems } from "./upload-plan.ts";
-import type { UploadDraftItem, UploadSource } from "./upload-plan.ts";
+import { UploadDialog } from "#ui/features/transfers/uploads/upload-dialog.tsx";
+import type { PendingUpload } from "#ui/features/transfers/uploads/upload-dialog.tsx";
+import {
+    countUploadFiles,
+    createUploadItems,
+} from "#ui/features/transfers/uploads/upload-plan.ts";
+import type {
+    UploadDraftItem,
+    UploadSource,
+} from "#ui/features/transfers/uploads/upload-plan.ts";
 import { getErrorMessage } from "#ui/utils/error.ts";
-import { MAX_QUEUED_UPLOADS } from "./upload-queue.ts";
-import type { UploadSourceFile } from "./upload-queue.ts";
+import { MAX_QUEUED_UPLOADS } from "#ui/features/transfers/uploads/upload-queue.ts";
+import type { UploadSourceFile } from "#ui/features/transfers/uploads/upload-queue.ts";
 import { DRAG_DOWNLOAD_TYPE } from "./drag-download.ts";
 import { Toast } from "#ui/components/toast.tsx";
 

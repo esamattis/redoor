@@ -41,7 +41,7 @@ import type {
 } from "./selected-files-transfer-dialog.tsx";
 import { activateBottomDrawerTabAtom } from "#ui/state/bottom-drawer-state.ts";
 import { useIsContentBelow } from "#ui/utils/use-breakpoint.ts";
-import { AffectedPathsList } from "#ui/features/git/affected-paths-list.tsx";
+import { AffectedPathsList } from "#ui/features/git/changes/affected-paths-list.tsx";
 import { CreateArchiveDialog } from "./create-archive-dialog.tsx";
 import { getCreateArchiveSelectionError } from "./archive.ts";
 import type { ArchiveSource } from "./archive.ts";
