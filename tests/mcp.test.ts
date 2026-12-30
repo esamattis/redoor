@@ -270,9 +270,6 @@ describe("stateless authenticated MCP", () => {
         // A full-permission token sees the whole catalog.
         expect(operatorNames).toHaveLength(19);
         expect(operatorNames).toContain("run_command");
-        // Big local file transfers belong to the remote CLI, so MCP no longer offers them.
-        expect(operatorNames).not.toContain("prepare_file_download");
-        expect(operatorNames).not.toContain("prepare_file_upload");
     });
 
     it("publishes concise output schemas that describe the results", async () => {

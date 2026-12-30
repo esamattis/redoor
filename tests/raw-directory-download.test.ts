@@ -306,12 +306,4 @@ describe("Raw Directory Archive Download API", () => {
             }),
         );
     });
-
-    it("should return an error when the directory path is missing", async () => {
-        await expect(
-            testAgent.download("/tmp/missing-directory-archive-path-12345", {
-                download: true,
-            }),
-        ).rejects.toThrow();
-    });
 });

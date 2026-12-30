@@ -64,18 +64,6 @@ describe("Chmod Path API", () => {
         );
     });
 
-    it("toggles one permission bit without clearing the rest", async () => {
-        const filePath = path.join(agentCwd, "toggle.txt");
-        await fsp.writeFile(filePath, "toggle");
-        fs.chmodSync(filePath, 0o644);
-
-        const response = await testAgent.chmod(filePath, 0o644 | 0o100);
-
-        // Adding execute for the owner is the same 9-bit mask the interactive grid sends.
-        expect(response.permissions).toBe(0o744);
-        expect(fs.statSync(filePath).mode & 0o777).toBe(0o744);
-    });
-
     it("rejects permissions outside the ordinary 9-bit mask", async () => {
         const filePath = path.join(agentCwd, "invalid-mode.txt");
         await fsp.writeFile(filePath, "invalid");

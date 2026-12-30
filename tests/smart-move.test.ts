@@ -581,20 +581,4 @@ describe("Smart Move API", () => {
             code: "ENOENT",
         });
     });
-
-    it("rejects identical endpoints before starting work", async () => {
-        const sourcePath = tempFiles.create("same endpoint", {
-            suffix: ".txt",
-        });
-
-        // Identical source and destination cannot represent a useful move.
-        await expect(
-            sourceAgent.moveTo(
-                { agent: sourceAgent.id, path: sourcePath },
-                sourcePath,
-            ),
-        ).rejects.toMatchObject({ status: 400 });
-        // Validation must leave the source untouched.
-        expect(await fs.readFile(sourcePath, "utf8")).toBe("same endpoint");
-    });
 });

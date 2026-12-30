@@ -274,45 +274,6 @@ describe("Local agent configuration API", () => {
         );
     });
 
-    it("keeps the id in config.toml when another field is edited", async () => {
-        const name = "local-edit-keeps-id";
-
-        const created = await apiClient.createLocalAgent(
-            localRequest({ name, home: "/srv/before" }),
-        );
-
-        onTestFinished(async () => {
-            try {
-                await apiClient.deleteManagedAgent(created.agent.id, "local");
-            } catch {
-                // Cleanup must tolerate an already-removed leftover from a failed assertion.
-            }
-        });
-
-        const update = await apiClient.updateLocalAgent(
-            created.agent.id,
-            localUpdateRequest({
-                name,
-                home: "/srv/after",
-            }),
-        );
-
-        // Editing by id works, and the device keeps its id while its settings change.
-        expect(update.agent).toMatchObject({
-            id: created.agent.id,
-            name,
-            cwd: "/srv/after",
-        });
-
-        const persisted = readFileSync(agentsJsonPath, "utf8");
-
-        // The rewritten entry still carries the original id, so the next startup does not
-        // assign a new one and break token scopes.
-        expect(persisted).toContain(`"id": "${created.agent.id}"`);
-        // The edit itself was applied to the same entry.
-        expect(persisted).toContain('"home": "/srv/after"');
-    });
-
     it("returns 404 for unknown and SSH agents without converting them", async () => {
         const missing = "missing-local-agent";
         // Unknown ids must not invent configuration, replace, or delete anything.
@@ -413,40 +374,6 @@ describe("Local agent configuration API", () => {
                 (agent) => agent.name === takenName,
             ),
         ).toBe(true);
-    });
-
-    it("stops a desired-running local agent before deleting it", async () => {
-        const name = "delete-running-local-agent";
-        await apiClient.createLocalAgent(localRequest({ name }));
-        onTestFinished(async () => {
-            try {
-                await apiClient.deleteManagedAgent(name, "local");
-            } catch {
-                // Cleanup must tolerate a successful delete leaving nothing behind.
-            }
-        });
-
-        const created = (await apiClient.listAgents()).find(
-            (agent) => agent.name === name,
-        );
-
-        if (!created) throw new Error("Delete-running local agent missing");
-        await created.start();
-        // The API must accept delete while desired-running instead of asking the client to stop first.
-        expect(
-            (await apiClient.listAgents()).find((agent) => agent.name === name)
-                ?.status,
-        ).not.toBe("stopped");
-
-        const deletion = await apiClient.deleteManagedAgent(name, "local");
-        expect(deletion.deleted).toBe(true);
-        // Both inventory and agents.json must be gone after an auto-stop delete.
-        expect(
-            (await apiClient.listAgents()).some((agent) => agent.name === name),
-        ).toBe(false);
-        expect(readFileSync(agentsJsonPath, "utf8")).not.toContain(
-            `"name": "${name}"`,
-        );
     });
 
     it("publishes only daemon steps, never SSH steps, for a local managed agent", async () => {

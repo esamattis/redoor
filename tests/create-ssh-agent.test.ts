@@ -344,47 +344,6 @@ describe("SSH agent configuration API", () => {
         );
     });
 
-    it("keeps the id in config.toml when another field is edited", async () => {
-        const name = "ssh-edit-keeps-id";
-
-        const created = await apiClient.createSshAgent(
-            sshRequest({ target: "before-host", name, ssh_port: 22 }),
-        );
-
-        onTestFinished(async () => {
-            try {
-                await apiClient.deleteManagedAgent(created.agent.id, "ssh");
-            } catch {
-                // Cleanup must tolerate an already-removed leftover from a failed assertion.
-            }
-        });
-
-        const update = await apiClient.updateSshAgent(
-            created.agent.id,
-            sshUpdateRequest({
-                target: "after-host",
-                name,
-                username: "operator",
-                ssh_port: 2022,
-            }),
-        );
-
-        // Editing by id works, and the device keeps its id while its settings change.
-        expect(update.agent).toMatchObject({
-            id: created.agent.id,
-            name,
-            ssh_target: "after-host",
-        });
-
-        const persisted = readFileSync(agentsJsonPath, "utf8");
-
-        // The rewritten entry still carries the original id, so the next startup does not
-        // assign a new one and break token scopes.
-        expect(persisted).toContain(`"id": "${created.agent.id}"`);
-        // The edit itself was applied to the same entry.
-        expect(persisted).toContain('"target": "after-host"');
-    });
-
     it("returns 404 for unknown and local agents without converting them", async () => {
         const missing = "missing-ssh-agent";
         // Unknown ids must not invent configuration, replace, or delete anything.

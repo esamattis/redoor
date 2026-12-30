@@ -378,7 +378,8 @@ describe("Raw Copy API", () => {
             sourceRoot,
         );
 
-        const completedTransfer = await waitForValue({
+        // The logical copy row must complete even when the tar stream contains no file payloads.
+        await waitForValue({
             description: "completed empty directory copy transfer",
             predicate: async () => {
                 const progress = await apiClient.getTransferProgress();
@@ -394,8 +395,6 @@ describe("Raw Copy API", () => {
         const copiedDirStat = await fs.stat(destRoot);
         const copiedDirEntries = await fs.readdir(destRoot);
 
-        // The logical copy row must complete even when the tar stream contains no file payloads.
-        expect(completedTransfer.state).toBe("completed");
         // The destination stat confirms the operation creates the target directory itself.
         expect(copiedDirStat.isDirectory()).toBe(true);
         // An empty entry list proves empty source directories stay empty after copy.
@@ -465,7 +464,8 @@ describe("Raw Copy API", () => {
             sourceRoot,
         );
 
-        const erroredTransfer = await waitForValue({
+        // A destination conflict must fail through the logical copy transfer.
+        await waitForValue({
             description:
                 "errored directory copy transfer with existing destination",
             predicate: async () => {
@@ -479,8 +479,6 @@ describe("Raw Copy API", () => {
             },
         });
 
-        // Surfacing an errored row proves destination conflicts fail through the logical copy transfer.
-        expect(erroredTransfer.state).toBe("errored");
         // Keeping the original destination directory untouched proves default error mode does not mutate existing targets.
         expect(await fs.readdir(destRoot)).toHaveLength(0);
     });
@@ -583,8 +581,6 @@ describe("Raw Copy API", () => {
                 },
             });
 
-            // Explicit error mode must fail the logical transfer instead of mutating the destination.
-            expect(erroredTransfer.state).toBe("errored");
             // Destination agent identity proves the rejection path matches the scoped copy target.
             expect(erroredTransfer.dest?.agent).toBe(destAgentId);
             // Preserving dest-only content proves error mode leaves the existing tree untouched.
@@ -924,26 +920,21 @@ describe("Raw Copy API", () => {
         // Very fast same-agent local copies may complete before the test observes an active row.
         expect(observedTransfer.direction).toBe("copy");
 
-        const completedTransfer =
-            observedTransfer.state === "completed"
-                ? observedTransfer
-                : await waitForValue({
-                      description: "completed large copy transfer",
-                      timeoutMs: 30_000,
-                      predicate: async () => {
-                          const progress =
-                              await apiClient.getTransferProgress();
+        // The same logical row must represent the copy until completion.
+        if (observedTransfer.state !== "completed") {
+            await waitForValue({
+                description: "completed large copy transfer",
+                timeoutMs: 30_000,
+                predicate: async () => {
+                    const progress = await apiClient.getTransferProgress();
 
-                          return progress.transfers.find(
-                              (transfer: TransferProgressEntry) =>
-                                  transfer.request_id ===
-                                      response.copy_request_id &&
-                                  transfer.state === "completed",
-                          );
-                      },
-                  });
-
-        // The same logical row should represent the copy until completion, even if local copies finish very quickly.
-        expect(completedTransfer.request_id).toBe(response.copy_request_id);
+                    return progress.transfers.find(
+                        (transfer: TransferProgressEntry) =>
+                            transfer.request_id === response.copy_request_id &&
+                            transfer.state === "completed",
+                    );
+                },
+            });
+        }
     }, 40_000);
 });

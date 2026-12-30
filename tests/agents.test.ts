@@ -318,11 +318,8 @@ describe("Agents API", () => {
         // Config path is empty without TOML, otherwise it must identify an absolute file.
         expect(result.config_path).toMatch(/^$|^\//);
         // Verify OS, arch, hostname are non-empty strings
-        expect(result.os).toBeDefined();
         expect(result.os.length).toBeGreaterThan(0);
-        expect(result.arch).toBeDefined();
         expect(result.arch.length).toBeGreaterThan(0);
-        expect(result.hostname).toBeDefined();
         expect(result.hostname.length).toBeGreaterThan(0);
         // When routing discovers an external address, it must not return an empty value.
         expect(
@@ -437,8 +434,6 @@ describe("Agents API", () => {
                 );
             }
 
-            // Looking up the created file proves the agent listed the cwd we prepared for this test.
-            expect(firstFile).toBeDefined();
             // The deterministic fixture name proves file names survive transport unchanged.
             expect(firstFile.name).toBe(listedFileName);
             // File kinds must remain within the variants understood by browser clients.

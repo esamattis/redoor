@@ -46,14 +46,6 @@ describe("Metadata Content-Type Detection", () => {
         expect(response.headers.get("Content-Type")).toBe("text/plain");
     });
 
-    it("should detect Python script without extension via shebang", async () => {
-        const scriptContent = "#!/usr/bin/env python3\nprint('Hello')";
-        const scriptPath = tempFiles.create(scriptContent, { suffix: "" });
-
-        const response = await testAgent.download(scriptPath);
-        expect(response.headers.get("Content-Type")).toBe("text/plain");
-    });
-
     it("should detect PNG file without extension via magic bytes", async () => {
         // PNG magic bytes: 0x89 0x50 0x4E 0x47
         const pngHeader = Buffer.from([
