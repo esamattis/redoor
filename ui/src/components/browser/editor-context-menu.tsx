@@ -27,7 +27,7 @@ import { languageServerActions } from "#ui/language-server/editor-actions";
 import type { LanguageServerActions } from "#ui/language-server/editor-actions";
 import { getErrorMessage } from "#ui/utils/error";
 import { formatFileReference } from "#ui/utils/file-reference";
-import { formatKeyChord } from "#ui/utils/keyboard";
+import { formatKeyChord, isApplePlatform } from "#ui/utils/keyboard";
 
 /** The clipboard work behind each menu action, so one mutation reports all their failures. */
 type EditorClipboardAction =
@@ -291,17 +291,21 @@ export function EditorContextMenu(props: {
                         {props.position !== null &&
                         actions.hasLanguageServer() ? (
                             <>
-                                <ContextMenuItem
-                                    icon={
-                                        <CornerRightDown className="h-4 w-4" />
-                                    }
-                                    shortcut="F12"
-                                    onClick={() =>
-                                        askLanguageServer("goToDefinition")
-                                    }
+                                <Tooltip
+                                    content={`Also with ${isApplePlatform() ? "⌘" : "Ctrl"}+click on a word`}
                                 >
-                                    Go to definition
-                                </ContextMenuItem>
+                                    <ContextMenuItem
+                                        icon={
+                                            <CornerRightDown className="h-4 w-4" />
+                                        }
+                                        shortcut="F12"
+                                        onClick={() =>
+                                            askLanguageServer("goToDefinition")
+                                        }
+                                    >
+                                        Go to definition
+                                    </ContextMenuItem>
+                                </Tooltip>
                                 <ContextMenuItem
                                     icon={<Info className="h-4 w-4" />}
                                     onClick={() =>

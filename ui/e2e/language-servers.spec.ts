@@ -17,6 +17,7 @@ import {
     clickWord,
     createProject,
     openMenuOn,
+    pointOfWord,
     statusButton,
 } from "./language-server-helpers";
 
@@ -230,6 +231,30 @@ export function libraryThing() {
 
         await page.goBack();
         await expect(editor).toContainText("libraryThing();");
+        // The caret starts elsewhere, so the jump can only be about the clicked word.
+        await clickWord(page, editor, "BROKEN");
+        const point = await pointOfWord(editor, "otherThing");
+        const link = editor.getByRole("link", {
+            name: "otherThing",
+            exact: true,
+        });
+        await page.mouse.move(point.x, point.y);
+        await page.keyboard.down("ControlOrMeta");
+        // The pointer already rests on the word, so the key alone must reveal the link.
+        await expect(link).toBeVisible();
+        await page.keyboard.up("ControlOrMeta");
+        // Without the key a click only places the caret, so it must not look like a link.
+        await expect(link).toBeHidden();
+        await page.keyboard.down("ControlOrMeta");
+        await clickWord(page, editor, "otherThing");
+        await page.keyboard.up("ControlOrMeta");
+        // The same jump as with F12, without placing the caret first.
+        await expect(editor).toContainText("export function otherThing");
+
+        await page.goBack();
+        await expect(editor).toContainText("libraryThing();");
+        // Back returns to the clicked word's line, not to where the caret was before.
+        await expect(page.getByLabel("Editor caret line")).toHaveText("2");
         const menu = await openMenuOn(page, editor, "libraryThing");
         await menu.getByRole("button", { name: "Go to definition" }).click();
         await expect(editor).toContainText("a library outside the project");

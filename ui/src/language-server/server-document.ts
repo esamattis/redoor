@@ -23,6 +23,7 @@ import {
     offsetAt,
     rangeSchema,
 } from "#ui/language-server/document-diagnostics";
+import { definitionLinks } from "#ui/language-server/definition-link";
 import { languageServerActions } from "#ui/language-server/editor-actions";
 import {
     createHoverTooltip,
@@ -171,6 +172,26 @@ async function goToDefinition(view: EditorView, position: number) {
     }
 }
 
+/**
+ * Tells whether `goToDefinition` would lead somewhere. Nobody asked for it explicitly, so it
+ * neither reports problems nor makes the answer to an explicit question unwanted.
+ */
+async function hasDefinition(view: EditorView, position: number) {
+    const replies = await Promise.all(
+        view.state
+            .facet(attachedDocuments)
+            .filter((document) => document.findsDefinitions)
+            .map((document) => document.definition(view, position)),
+    );
+
+    return replies.some(
+        (reply) =>
+            reply?.type === "answer" &&
+            reply.answer !== null &&
+            pathFromFileUri(reply.answer.uri) !== null,
+    );
+}
+
 /** Shows what all servers know about a position, and its problems, until the reader moves on. */
 async function showHover(view: EditorView, position: number) {
     const attached = view.state.facet(attachedDocuments);
@@ -311,6 +332,13 @@ const tooltipTheme = EditorView.theme({
 const sharedExtension: Extension = [
     diagnosticsPainter,
     explicitHover,
+    // After the open tooltip's handler, which must see every click to close it.
+    definitionLinks({
+        isNavigable: hasDefinition,
+        follow: (view, position) => {
+            void goToDefinition(view, position);
+        },
+    }),
     tooltipTheme,
     tooltipBounds,
     languageServerActions.of({
