@@ -8,13 +8,13 @@ import {
     test,
     vi,
 } from "vitest";
+import { currentCompletions, startCompletion } from "@codemirror/autocomplete";
 import { diagnosticCount, forEachDiagnostic } from "@codemirror/lint";
 import type { EditorView } from "@codemirror/view";
 import { QueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 
 import { EditorWorkspace } from "#ui/editor/editor-workspace";
-import type { FileLocation } from "./client";
 import { ACTIVITY_DELAY_MS } from "./activity";
 import { LanguageServerClient } from "./client";
 import { languageServerActions } from "./editor-actions";
@@ -27,6 +27,8 @@ import {
 } from "./language-servers";
 import { LanguageServerOrigins } from "./origins";
 import { languageServerTargetKey } from "./selection";
+import type { LanguageServerTarget } from "./selection";
+import type { FileLocation } from "./server-document";
 
 // JSDOM does not measure text ranges, while CodeMirror only needs stable stubs here.
 Range.prototype.getClientRects = () => document.body.getClientRects();
@@ -102,6 +104,14 @@ afterEach(() => {
     container.remove();
 });
 
+/** What a test's server says it can do, besides taking documents. */
+type Capabilities = {
+    definitionProvider?: boolean;
+    hoverProvider?: boolean;
+    completionProvider?: { triggerCharacters?: string[] };
+    signatureHelpProvider?: { triggerCharacters: string[] };
+};
+
 /** The real editor workspace and LSP client over sockets the test drives as the server. */
 async function setup() {
     const editor = new EditorWorkspace(
@@ -148,7 +158,11 @@ async function setup() {
     });
 
     /** Shows a file the way the editor component and the hook do. */
-    const show = (name: string, content: string) => {
+    const show = (
+        name: string,
+        content: string,
+        targets: readonly LanguageServerTarget[] = [target],
+    ) => {
         const path = `/app/${name}`;
         const view = editor.activate({
             container,
@@ -175,7 +189,14 @@ async function setup() {
             },
         });
 
-        servers.showFile({ bufferKey: `a:${path}`, path, target });
+        servers.showFile({
+            bufferKey: `a:${path}`,
+            path,
+            servers: targets.map((entry) => ({
+                target: entry,
+                languageId: "typescript",
+            })),
+        });
 
         return view;
     };
@@ -192,25 +213,26 @@ async function setup() {
     };
 
     /** Completes the handshake on the latest socket. */
-    const accept = async () => {
+    const accept = async (
+        capabilities: Capabilities = {
+            definitionProvider: true,
+            hoverProvider: true,
+        },
+    ) => {
         const { socket } = latest();
         socket.event({ type: "ready" });
         await settle();
         answer(socket, "initialize", {
-            capabilities: {
-                textDocumentSync: 2,
-                definitionProvider: true,
-                hoverProvider: true,
-            },
+            capabilities: { textDocumentSync: 2, ...capabilities },
         });
         await settle();
 
         return socket;
     };
 
-    /** The page's standing with the project's server. */
-    const connection = () =>
-        servers.getSnapshot().connections.get(languageServerTargetKey(target));
+    /** The page's standing with the project's server, or with another one. */
+    const connection = (of: LanguageServerTarget = target) =>
+        servers.getSnapshot().connections.get(languageServerTargetKey(of));
 
     return {
         editor,
@@ -499,7 +521,7 @@ test("a definition in another file carries the server on, also through a second 
     servers.showFile({
         bufferKey: "a:/app/../lib/@scope/one.ts",
         path: "/lib/@scope/one.ts",
-        target: origin,
+        servers: [{ target: origin, languageId: "typescript" }],
     });
     await settle();
     await jump("file:///deep/two.d.ts", 0);
@@ -834,4 +856,213 @@ test("only the newest question may act", async () => {
     answer(socket, "textDocument/hover", null);
     await settle();
     expect(servers.getSnapshot().notice?.message).toBe("No information here");
+});
+
+/** A server that runs beside the project's own. */
+const companion = {
+    ...target,
+    configId: "tailwind",
+    name: "Tailwind CSS",
+} as const;
+
+/** Shows a file that uses two servers and connects both. */
+async function setupTwo(content: string, capabilities?: Capabilities) {
+    const page = await setup();
+    const both = [target, companion];
+    const view = page.show("a.ts", content, both);
+    page.servers.attach(target, "1");
+    const main = await page.accept(capabilities);
+    page.servers.attach(companion, "2");
+    const other = await page.accept(capabilities);
+
+    return { ...page, view, main, other, both };
+}
+
+test("every server of a file gets its text, edits, saves and close", async () => {
+    const { editor, servers, show, view, main, other, both } =
+        await setupTwo("a");
+    editor.setOpenKeys(["a:/app/a.ts", "a:/app/b.ts"]);
+    view.dispatch({ changes: { from: 1, insert: "b" } });
+    await vi.advanceTimersByTimeAsync(SYNC_DELAY_MS);
+    view.dispatch({ changes: { from: 2, insert: "c" } });
+    servers.fileSaved("a:/app/a.ts");
+    await settle();
+    show("b.ts", "b", both);
+    editor.close("a:/app/a.ts");
+    await settle();
+
+    for (const socket of [main, other]) {
+        // Each server counts versions and syncs by itself, so neither can miss an edit that
+        // was already sent to the other.
+        expect(
+            documentMessages(socket)
+                .filter(({ file }) => file === "a.ts")
+                .map(({ method, version, text }) => [method, version, text]),
+        ).toEqual([
+            ["didOpen", 1, "a"],
+            ["didChange", 2, "ab"],
+            ["didChange", 3, "abc"],
+            ["didSave", undefined, undefined],
+            ["didClose", undefined, undefined],
+        ]);
+    }
+});
+
+test("problems of several servers are shown together and leave with their server", async () => {
+    const { view, main, other, connection } = await setupTwo("one two");
+    report(main, 1, { from: 0, to: 3, message: "main" });
+    report(other, 1, { from: 4, to: 7, message: "other" });
+    // CodeMirror keeps one list, which the second report must not take from the first.
+    expect(marks(view)).toEqual(["one: main", "two: other"]);
+
+    report(main, 1, { from: 4, to: 7, message: "main again" });
+    expect(marks(view).sort()).toEqual(["two: main again", "two: other"]);
+
+    view.dispatch({ changes: { from: 0, insert: "zz " } });
+    other.event({ type: "stopped", reason: "requested", message: "" });
+    await settle();
+    // The remaining server does not repeat its report, so its marks must be kept for it, also
+    // when it has not been told about the last edit.
+    expect(marks(view)).toEqual(["two: main again"]);
+    expect(connection()?.type).toBe("connected");
+    expect(connection(companion)?.type).toBe("stopped");
+    // It keeps the document open; closing it would lose its knowledge about the file.
+    expect(documentMessages(main).map(({ method }) => method)).toEqual([
+        "didOpen",
+    ]);
+});
+
+test("a definition comes from the most preferred server that finds one", async () => {
+    const { view, main, other, opened, servers } = await setupTwo("word");
+    const start = { line: 2, character: 0 };
+
+    /** Asks both servers and answers in the given order. */
+    const jump = async (answers: [FakeSocket, string | null][]) => {
+        view.state.facet(languageServerActions)?.goToDefinition(view, 0);
+        await settle();
+
+        for (const [socket, uri] of answers) {
+            answer(
+                socket,
+                "textDocument/definition",
+                uri === null ? null : { uri, range: { start, end: start } },
+            );
+            await settle();
+        }
+    };
+
+    await jump([
+        [other, "file:///other.ts"],
+        [main, "file:///main.ts"],
+    ]);
+    // Which server is faster must not decide where a jump leads, and it leads to one place.
+    expect(opened).toEqual([{ path: "/main.ts", line: 3 }]);
+
+    await jump([
+        [main, null],
+        [other, "file:///other.ts"],
+    ]);
+    expect(opened.at(-1)).toEqual({ path: "/other.ts", line: 3 });
+    // The opened file stays with the server that knows it.
+    expect(servers.originOf("a", "/other.ts")).toEqual(companion);
+    expect(servers.getSnapshot().notice).toBeNull();
+
+    await jump([
+        [main, null],
+        [other, null],
+    ]);
+    expect(servers.getSnapshot().notice?.message).toBe("No definition found");
+});
+
+test("only servers that can answer are asked", async () => {
+    const { show, servers, accept, opened } = await setup();
+    const view = show("a.ts", "word", [target, companion]);
+    servers.attach(target, "1");
+    const linter = await accept({});
+    servers.attach(companion, "2");
+    const other = await accept();
+    view.state.facet(languageServerActions)?.goToDefinition(view, 0);
+    await settle();
+    const start = { line: 0, character: 0 };
+    answer(other, "textDocument/definition", {
+        uri: "file:///other.ts",
+        range: { start, end: start },
+    });
+    await settle();
+    // A linter would answer with an error, which is nothing the reader needs to know.
+    expect(linter.sent.join()).not.toContain("textDocument/definition");
+    expect(opened).toHaveLength(1);
+});
+
+test("requested hover information of all servers is shown in one tooltip", async () => {
+    const { view, main, other } = await setupTwo("word");
+    view.state.facet(languageServerActions)?.showHover(view, 0);
+    await settle();
+    answer(other, "textDocument/hover", { contents: "from other" });
+    answer(main, "textDocument/hover", { contents: "from main" });
+    await settle();
+    const tooltip = view.dom.querySelector("[role=tooltip]")?.textContent;
+    // Both know something about the place, the preferred server first.
+    expect(tooltip).toMatch(/from main[^]*from other/);
+});
+
+test("completions of all servers are offered together", async () => {
+    const { view, main, other } = await setupTwo("wo", {
+        completionProvider: {},
+    });
+    view.dispatch({ selection: { anchor: 2 } });
+    startCompletion(view);
+    await vi.advanceTimersByTimeAsync(100);
+    answer(main, "textDocument/completion", [{ label: "word" }]);
+    answer(other, "textDocument/completion", [{ label: "world" }]);
+    await vi.advanceTimersByTimeAsync(200);
+    // The library asks only the first server it finds, so this needs a source per server.
+    expect(
+        currentCompletions(view.state).map((option) => option.label),
+    ).toEqual(["word", "world"]);
+});
+
+test("signature help comes from the first server that has it, also when servers change", async () => {
+    const { show, servers, accept } = await setup();
+    const view = show("a.ts", "f", [target, companion]);
+    const signatures = { signatureHelpProvider: { triggerCharacters: ["("] } };
+    servers.attach(companion, "2");
+    const other = await accept(signatures);
+    servers.attach(target, "1");
+    const main = await accept(signatures);
+
+    /** Types an opening parenthesis, which asks for help. */
+    const type = async () => {
+        view.dispatch({
+            changes: { from: view.state.doc.length, insert: "(" },
+            userEvent: "input.type",
+        });
+        await settle();
+    };
+
+    await type();
+    // Two tooltips would cover each other, so the preferred server took over.
+    expect(main.sent.join()).toContain("textDocument/signatureHelp");
+    expect(other.sent.join()).not.toContain("textDocument/signatureHelp");
+
+    report(other, 1, { from: 0, to: 1, message: "still shown" });
+    // Losing the signature help must not make a server forget that its file is on screen.
+    expect(marks(view)).toEqual(["f: still shown"]);
+
+    main.event({ type: "stopped", reason: "requested", message: "" });
+    await type();
+    expect(other.sent.join()).toContain("textDocument/signatureHelp");
+});
+
+test("switching to another server of a group closes the file in the first", async () => {
+    const { show, servers, accept } = await setup();
+    show("a.ts", "a");
+    servers.attach(target, "1");
+    const first = await accept();
+    show("a.ts", "a", [companion]);
+    servers.attach(companion, "2");
+    const second = await accept();
+    // The first server may still serve other files, but must not go on checking this one.
+    expect(documentMessages(first).at(-1)?.method).toBe("didClose");
+    expect(documentMessages(second).at(-1)?.method).toBe("didOpen");
 });

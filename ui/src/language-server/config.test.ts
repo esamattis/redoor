@@ -13,6 +13,7 @@ import {
 test("reads all fields from the dialog text inputs", () => {
     const parsed = parseLanguageServerConfig({
         name: "gopls",
+        group: " go ",
         command: `gopls
 -mode=stdio
 
@@ -34,6 +35,7 @@ EMPTY=`,
         ok: true,
         value: {
             name: "gopls",
+            group: "go",
             // A line is one argument, spaces included, so no quoting is needed.
             command: ["gopls", "-mode=stdio", "--flag with space"],
             // Leading dots are stripped and extensions are lowercased.
@@ -50,6 +52,7 @@ EMPTY=`,
 test("requires name, command and at least one language mapping", () => {
     const parsed = parseLanguageServerConfig({
         name: " ",
+        group: "",
         command: " ",
         languages: "",
         rootMarkers: "",
@@ -79,6 +82,7 @@ A=2`,
 ])("refuses environment lines with %s", (_name, env) => {
     const parsed = parseLanguageServerConfig({
         name: "Test",
+        group: "",
         command: "test-lsp",
         languages: "txt=plaintext",
         rootMarkers: "",
@@ -98,6 +102,7 @@ test.each(["{", "[]", "1", "null", '"text"'])(
     (settings) => {
         const parsed = parseLanguageServerConfig({
             name: "Test",
+            group: "",
             command: "test-lsp",
             languages: "txt=plaintext",
             rootMarkers: "",
@@ -120,6 +125,7 @@ test.each(["{", "[]", "1", "null", '"text"'])(
 test("a saved configuration reads back unchanged from its text", () => {
     const value = {
         name: "Custom",
+        group: null,
         command: ["node", "a b.js"],
         languages: { ts: "typescript", js: "javascript" },
         rootMarkers: ["package.json"],
@@ -152,6 +158,7 @@ test("builds discovery specs and start requests from a generic config", () => {
     expect(discoverySpec(scoped)).toEqual({
         id: "typescript",
         name: "TypeScript",
+        group: "typescript",
         command: ["./node_modules/.bin/tsc", "--lsp", "--stdio"],
         root_markers: ["node_modules/typescript/package.json"],
         scope_path: "/home/code/worktrees",

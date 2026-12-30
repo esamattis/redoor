@@ -310,13 +310,37 @@ export function LanguageServersView(props: {
         return { effective, saved: resolved.saved };
     };
 
+    /**
+     * Live runs that do the same job in the same project as a server that is to start. Their
+     * configurations tell, since the device does not know about groups.
+     */
+    const liveRivals = (
+        server: LanguageServerInfo,
+        config: LanguageServerConfig,
+    ) =>
+        servers
+            .filter(
+                (other) =>
+                    isLiveServer(other) &&
+                    other.config_id !== server.config_id &&
+                    other.project_root === server.project_root &&
+                    Boolean(config.group) &&
+                    configOf(other).effective.group === config.group,
+            )
+            .map((other) => other.id);
+
     /** Replaces a run, stopped or not, and follows the new one's log. */
     const start = (
         server: LanguageServerInfo,
         config: LanguageServerConfig,
     ) => {
         actions.start.mutate(
-            { config, projectRoot: server.project_root, replaces: server.id },
+            {
+                config,
+                projectRoot: server.project_root,
+                replaces: server.id,
+                stops: liveRivals(server, config),
+            },
             { onSuccess: (started) => props.onSelect(started.id) },
         );
     };

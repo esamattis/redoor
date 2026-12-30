@@ -1036,9 +1036,10 @@ mod tests {
         assert_round_trip::<SystemdPathStatus>(json!({"path": "/etc/systemd/system/a.service",
             "matches": [{"scope": {"type": "system"}, "unit": "a.service", "drop_in": false,
             "state": "needs_reload", "can_reload": true}]}));
-        assert_round_trip::<DiscoverLanguageServer>(json!({"candidate": {
-            "config_id": "rust_analyzer", "name": "rust-analyzer", "project_root": "/repo",
-            "executable": null, "version": null, "problem": "not found"}}));
+        assert_round_trip::<DiscoverLanguageServer>(json!({"candidates": [{
+            "config_id": "rust_analyzer", "name": "rust-analyzer", "group": "rust",
+            "project_root": "/repo", "executable": null, "version": null,
+            "problem": "not found"}], "alternatives": []}));
         let server = json!({"id": "00000000-0000-4000-8000-000000000000", "config_id": "typescript",
             "name": "TypeScript", "project_root": "/repo", "command": ["tsc"],
             "version": null, "status": {"type": "stopped", "reason": "failed",

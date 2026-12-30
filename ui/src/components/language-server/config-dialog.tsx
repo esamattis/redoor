@@ -324,6 +324,36 @@ function ScopeFieldset(props: {
     );
 }
 
+/** What a server is called and which servers it takes turns with. */
+function ServerIdentityFields(props: {
+    text: LanguageServerConfigText;
+    nameError: string | undefined;
+    onFieldChange: (
+        field: keyof LanguageServerConfigText,
+        value: string,
+    ) => void;
+}) {
+    return (
+        <>
+            <ConfigInputField
+                label="Name"
+                description="Display name shown in the editor toolbar and server list."
+                placeholder="gopls"
+                value={props.text.name}
+                error={props.nameError}
+                onChange={(value) => props.onFieldChange("name", value)}
+            />
+            <ConfigInputField
+                label="Group"
+                description="A file uses one server of a group, so starting one stops the others (e.g. python for two type checkers). Leave empty to run this server beside any other."
+                placeholder="python"
+                value={props.text.group}
+                onChange={(value) => props.onFieldChange("group", value)}
+            />
+        </>
+    );
+}
+
 /** Server command, language mappings, root markers, env, and settings form fields. */
 function ServerDefinitionFields(props: {
     text: LanguageServerConfigText;
@@ -478,6 +508,7 @@ function buildValidatedConfig(input: {
                     ? slugifyServerId(parsed.value.name, existingIds)
                     : input.initialId,
             name: parsed.value.name,
+            group: parsed.value.group,
             agentId: input.scopeKind === "account" ? null : input.scopeAgentId,
             path:
                 input.scopeKind === "directory"
@@ -642,13 +673,10 @@ export function LanguageServerConfigDialog(props: {
                     save();
                 }}
             >
-                <ConfigInputField
-                    label="Name"
-                    description="Display name shown in the editor toolbar and server list."
-                    placeholder="gopls"
-                    value={text.name}
-                    error={errors.name}
-                    onChange={(value) => update("name", value)}
+                <ServerIdentityFields
+                    text={text}
+                    nameError={errors.name}
+                    onFieldChange={update}
                 />
                 <ScopeFieldset
                     agents={agents}

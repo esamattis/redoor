@@ -6,6 +6,7 @@ import type { LanguageServerConfig } from "#ui/user-state";
 /** The parts of a configuration that are typed as text in the dialog. */
 export type LanguageServerConfigText = {
     name: string;
+    group: string;
     command: string;
     languages: string;
     rootMarkers: string;
@@ -21,6 +22,7 @@ export type ParsedLanguageServerConfig =
           value: Pick<
               LanguageServerConfig,
               | "name"
+              | "group"
               | "command"
               | "languages"
               | "rootMarkers"
@@ -220,6 +222,7 @@ export function parseLanguageServerConfig(
         ok: true,
         value: {
             name,
+            group: text.group.trim() || null,
             command: command.value,
             languages: languages.value,
             rootMarkers: parseRootMarkers(text.rootMarkers),
@@ -235,6 +238,7 @@ export function languageServerConfigText(
     config: Pick<
         LanguageServerConfig,
         | "name"
+        | "group"
         | "command"
         | "languages"
         | "rootMarkers"
@@ -245,6 +249,7 @@ export function languageServerConfigText(
 ): LanguageServerConfigText {
     return {
         name: config.name,
+        group: config.group ?? "",
         command: config.command.join(`
 `),
         languages: Object.entries(config.languages).map(
@@ -318,6 +323,7 @@ export function discoverySpec(
     return {
         id: config.id,
         name: config.name,
+        group: config.group ?? null,
         command: config.command,
         root_markers: config.rootMarkers,
         scope_path: config.path,

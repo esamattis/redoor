@@ -617,23 +617,23 @@ test("language server configs resolve by pure path-prefix precedence and migrate
     ).toEqual({ LEVEL: "account" });
 
     // Custom servers appear alongside premade defaults in effective configs.
-    const gopls = {
-        id: "gopls",
-        name: "gopls",
+    const zls = {
+        id: "zls",
+        name: "zls",
         agentId: null,
         path: null,
-        command: ["gopls"],
-        languages: { go: "go" },
-        rootMarkers: ["go.mod"],
-        settingsSections: ["gopls"],
+        command: ["zls"],
+        languages: { zig: "zig" },
+        rootMarkers: ["build.zig"],
+        settingsSections: ["zls"],
         watchFiles: false,
         suggest: true,
         env: {},
         settings: null,
     };
-    const effective = effectiveLanguageServerConfigs([gopls], "dev1", "/repo");
+    const effective = effectiveLanguageServerConfigs([zls], "dev1", "/repo");
     expect(effective.map((c) => c.id)).toEqual([
-        "gopls",
+        "zls",
         ...PREMADE_LANGUAGE_SERVERS.map((c) => c.id),
     ]);
 
@@ -650,4 +650,31 @@ test("language server configs resolve by pure path-prefix precedence and migrate
             path: "/home/code/worktrees/feat-a",
         }),
     ).toHaveLength(3);
+});
+
+test("groups are kept, and saved premade servers from before groups get theirs", () => {
+    const ts = premadeLanguageServer("typescript");
+
+    if (ts === null) {
+        throw new Error("missing premade typescript config");
+    }
+
+    const { group, ...ungrouped } = { ...ts, env: { A: "1" } };
+    expect(group).toBe("typescript");
+
+    const groupOf = (entry: unknown) =>
+        userStateSchema.parse({ languageServers: [entry] }).languageServers[0]
+            ?.group ?? null;
+
+    // Without its group a customized premade would run beside its alternatives.
+    expect(groupOf(ungrouped)).toBe("typescript");
+    // Clearing the field on purpose makes it a companion, which must survive a reload.
+    expect(groupOf({ ...ungrouped, group: null })).toBeNull();
+    // A server redoor knows nothing about runs beside any other.
+    expect(groupOf({ ...ungrouped, id: "custom" })).toBeNull();
+
+    // A changed group is a change worth saving, unlike one that equals the default.
+    const regrouped = { ...ts, group: null };
+    expect(setLanguageServerConfig([], regrouped)).toHaveLength(1);
+    expect(setLanguageServerConfig([regrouped], ts)).toEqual([]);
 });

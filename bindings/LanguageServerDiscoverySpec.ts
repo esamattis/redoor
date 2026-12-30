@@ -13,6 +13,11 @@ id: string,
  */
 name: string, 
 /**
+ * Servers of one group exclude each other, since they do the same job for a file.
+ * Without a group the server runs beside any other.
+ */
+group: string | null, 
+/**
  * Program and arguments; relative paths with `/` resolve against the project root.
  */
 command: Array<string>, 

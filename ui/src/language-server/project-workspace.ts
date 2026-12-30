@@ -1,5 +1,6 @@
 import { ChangeSet } from "@codemirror/state";
 import type { Text } from "@codemirror/state";
+import { ViewPlugin } from "@codemirror/view";
 import type { EditorView } from "@codemirror/view";
 import { LSPPlugin, Workspace } from "@codemirror/lsp-client";
 import type { LSPClient, WorkspaceFile } from "@codemirror/lsp-client";
@@ -22,6 +23,8 @@ export type ProjectFile = {
 export type ProjectDocument = WorkspaceFile &
     ProjectFile & {
         view: EditorView | null;
+        /** How many of the view's plugins hold the document, see `openFile`. */
+        holders: number;
         diagnostics: DocumentDiagnostics;
     };
 
@@ -67,14 +70,21 @@ function editsWholeCharacters(
  */
 export class ProjectWorkspace extends Workspace {
     files: ProjectDocument[] = [];
+    /**
+     * Follows a view for this server. The library has one plugin for all views and finds only
+     * the first instance in a view, so several servers in one editor each need their own.
+     */
+    readonly viewPlugin = ViewPlugin.fromClass<
+        LSPPlugin,
+        { client: LSPClient; uri: string; languageID: string }
+    >(LSPPlugin);
     /** Kept after a document closes, so a reopened one never goes back to an old version. */
     private readonly versions = new Map<string, number>();
 
-    /** `onShown` hears when a view starts showing an open document. */
+    /** `readDocument` gives the text of buffers, whichever is on screen. */
     constructor(
         client: LSPClient,
         private readonly readDocument: DocumentReader,
-        private readonly onShown: (file: ProjectDocument) => void,
     ) {
         super(client);
     }
@@ -106,6 +116,7 @@ export class ProjectWorkspace extends Workspace {
             diagnostics: new DocumentDiagnostics(version),
             doc,
             view: null,
+            holders: 0,
             getView: () => document.view,
         };
 
@@ -153,6 +164,7 @@ export class ProjectWorkspace extends Workspace {
 
             this.replaceText(file, doc, changes);
             plugin?.clear();
+            this.clearLibraryPlugin(file);
             updates.push({ file, prevDoc, changes });
         }
 
@@ -162,7 +174,9 @@ export class ProjectWorkspace extends Workspace {
     /**
      * A view started showing a document. The plugin that calls this takes the view's text as
      * already synced, so text that changed while the file was hidden is sent now. The document
-     * is known already, because the extension is only given to files opened before.
+     * is known already, because the extension is only given to files opened before. The one
+     * server that gives signature help has the library's own plugin in the view as well, which
+     * may come and go while the view keeps showing the document.
      */
     openFile(uri: string, _languageId: string, view: EditorView) {
         const file = this.getFile(uri);
@@ -171,7 +185,14 @@ export class ProjectWorkspace extends Workspace {
             return;
         }
 
+        if (file.view === view) {
+            file.holders += 1;
+
+            return;
+        }
+
         file.view = view;
+        file.holders = 1;
 
         if (file.doc !== view.state.doc) {
             if (file.doc.eq(view.state.doc)) {
@@ -191,8 +212,6 @@ export class ProjectWorkspace extends Workspace {
                 });
             }
         }
-
-        this.onShown(file);
     }
 
     /** The view shows another file now; the document stays open with its buffer. */
@@ -200,19 +219,30 @@ export class ProjectWorkspace extends Workspace {
         const file = this.getFile(uri);
 
         if (file?.view === view) {
-            file.view = null;
+            file.holders -= 1;
+
+            if (file.holders === 0) {
+                file.view = null;
+            }
         }
     }
 
     /** The view's LSP plugin while it belongs to this document and connection. */
     pluginOf(file: ProjectDocument): LSPPlugin | null {
-        const plugin = file.view === null ? null : LSPPlugin.get(file.view);
+        const plugin = file.view?.plugin(this.viewPlugin) ?? null;
 
-        return plugin !== null &&
-            plugin.client === this.client &&
-            this.getFile(plugin.uri) === file
+        return plugin !== null && this.getFile(plugin.uri) === file
             ? plugin
             : null;
+    }
+
+    /** Drops the changes the library's plugin gathers, which would grow without end. */
+    private clearLibraryPlugin(file: ProjectDocument) {
+        const plugin = file.view === null ? null : LSPPlugin.get(file.view);
+
+        if (plugin?.client === this.client) {
+            plugin.clear();
+        }
     }
 
     /** Moves a document on to its next version, and its known problems with it. */

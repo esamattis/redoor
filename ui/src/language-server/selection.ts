@@ -1,3 +1,4 @@
+import type { DiscoverLanguageServerResponse } from "#bindings/DiscoverLanguageServerResponse";
 import type { LanguageServerCandidate } from "#bindings/LanguageServerCandidate";
 import type { LanguageServerInfo } from "#bindings/LanguageServerInfo";
 
@@ -18,13 +19,15 @@ export function languageServerTargetKey(target: LanguageServerTarget): string {
     ]);
 }
 
-/** The server a file should use and what may be offered for it. */
+/** One server a file should use and what may be offered for it. */
 export type LanguageServerSelection = {
     target: LanguageServerTarget;
     /** The live run to attach to, else the newest stopped one, else null. */
     server: LanguageServerInfo | null;
     /** What discovery found for this project; null when another project's server is used. */
     candidate: LanguageServerCandidate | null;
+    /** The other servers of its group that match the file, of which none may run beside it. */
+    alternatives: LanguageServerCandidate[];
     /**
      * Whether the editor may offer to start a server by itself. Reading a dependency's source
      * must not lead to starting a server for it.
@@ -64,66 +67,142 @@ function projectServer(
     return runs.find(isLiveServer) ?? runs.at(-1) ?? null;
 }
 
+/** The target that would run a candidate on a device. */
+export function candidateTarget(
+    agentId: string,
+    candidate: LanguageServerCandidate,
+): LanguageServerTarget {
+    return {
+        agentId,
+        configId: candidate.config_id,
+        name: candidate.name,
+        projectRoot: candidate.project_root,
+    };
+}
+
 /**
- * Picks the server of a shown file. A file reached with go to definition stays on the server
- * that led there while it runs, because discovery would find the dependency's own project or
- * none. Only a file of the user's own whose project has a running server uses that one, so an
- * old jump does not override it. Null means no server fits.
+ * Picks one server of a group: the one that runs, since switching to an alternative must last,
+ * else the one that ran last, whose end the editor explains, else the preferred candidate.
  */
-export function selectLanguageServer(input: {
+function selectFromGroup(input: {
     agentId: string;
-    path: string;
-    candidate: LanguageServerCandidate | null;
-    origin: LanguageServerTarget | null;
+    /** The matches of one group, the preferred one first. */
+    members: readonly [LanguageServerCandidate, ...LanguageServerCandidate[]];
     servers: readonly LanguageServerInfo[];
-}): LanguageServerSelection | null {
-    const { candidate, origin } = input;
-    const isDependency = isDependencyPath(input.path);
+    canSuggest: boolean;
+}): LanguageServerSelection {
+    const [preferred] = input.members;
 
-    const own =
-        candidate === null
-            ? null
-            : projectServer(input.servers, {
-                  configId: candidate.config_id,
-                  projectRoot: candidate.project_root,
-              });
+    const runs = input.members.flatMap((candidate) => {
+        const server = projectServer(
+            input.servers,
+            candidateTarget(input.agentId, candidate),
+        );
 
-    const usesOwn = own !== null && isLiveServer(own) && !isDependency;
+        return server === null ? [] : [{ candidate, server }];
+    });
 
-    const originServer =
-        origin === null ? null : projectServer(input.servers, origin);
+    const run =
+        runs.find((entry) => isLiveServer(entry.server)) ??
+        [...runs]
+            .sort(
+                (a, b) =>
+                    input.servers.indexOf(a.server) -
+                    input.servers.indexOf(b.server),
+            )
+            .at(-1);
 
-    if (
-        !usesOwn &&
-        origin !== null &&
-        originServer !== null &&
-        isLiveServer(originServer)
-    ) {
-        const isOwnProject =
-            candidate?.config_id === origin.configId &&
-            candidate.project_root === origin.projectRoot;
-
-        return {
-            target: origin,
-            server: originServer,
-            candidate: isOwnProject ? candidate : null,
-            canSuggest: false,
-        };
-    }
-
-    if (candidate === null) {
-        return null;
-    }
+    const candidate = run?.candidate ?? preferred;
 
     return {
-        target: {
-            agentId: input.agentId,
-            configId: candidate.config_id,
-            name: candidate.name,
-            projectRoot: candidate.project_root,
-        },
-        server: own,
+        target: candidateTarget(input.agentId, candidate),
+        server: run?.server ?? null,
         candidate,
-        canSuggest: !isDependency,
+        alternatives: input.members.filter((member) => member !== candidate),
+        canSuggest: input.canSuggest,
     };
+}
+
+/**
+ * Picks the servers of a shown file: one of every group and each one without a group. A file
+ * reached with go to definition stays on the server that led there while it runs, because
+ * discovery would find the dependency's own project or none. Only a file of the user's own
+ * whose project has a running server for the same job uses that one, so an old jump does not
+ * override it. An empty list means no server fits.
+ */
+export function selectLanguageServers(input: {
+    agentId: string;
+    path: string;
+    discovered: DiscoverLanguageServerResponse | null;
+    origin: LanguageServerTarget | null;
+    /** The group of the origin's configuration, which may match nothing around this file. */
+    originGroup: string | null;
+    servers: readonly LanguageServerInfo[];
+}): LanguageServerSelection[] {
+    const { agentId, origin, servers } = input;
+    const isDependency = isDependencyPath(input.path);
+    const alternatives = input.discovered?.alternatives ?? [];
+
+    const own = (input.discovered?.candidates ?? []).map((candidate) =>
+        selectFromGroup({
+            agentId,
+            members: [
+                candidate,
+                ...alternatives.filter(
+                    (other) =>
+                        candidate.group !== null &&
+                        other.group === candidate.group,
+                ),
+            ],
+            servers,
+            canSuggest: !isDependency,
+        }),
+    );
+
+    const originServer =
+        origin === null ? null : projectServer(servers, origin);
+
+    if (
+        origin === null ||
+        originServer === null ||
+        !isLiveServer(originServer)
+    ) {
+        return own;
+    }
+
+    // The group that does the origin's job for this file, if any.
+    const rival = own.find((selection) =>
+        [selection.candidate, ...selection.alternatives].some(
+            (member) =>
+                member?.config_id === origin.configId ||
+                (Boolean(input.originGroup) &&
+                    member?.group === input.originGroup),
+        ),
+    );
+
+    const usesOwn =
+        !isDependency &&
+        rival !== undefined &&
+        rival.server !== null &&
+        isLiveServer(rival.server);
+
+    if (usesOwn) {
+        return own;
+    }
+
+    const isOwnProject =
+        rival?.target.configId === origin.configId &&
+        rival.target.projectRoot === origin.projectRoot;
+
+    const selection: LanguageServerSelection = {
+        target: origin,
+        server: originServer,
+        candidate: isOwnProject ? rival.candidate : null,
+        alternatives: isOwnProject ? rival.alternatives : [],
+        canSuggest: false,
+    };
+
+    return rival === undefined
+        ? [selection, ...own]
+        : own.map((entry) => (entry === rival ? selection : entry));
 }

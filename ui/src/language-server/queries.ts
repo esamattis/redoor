@@ -34,7 +34,7 @@ export function isLanguageServersUnsupportedError(error: unknown): boolean {
     );
 }
 
-/** Finds the project and server of a file. The agent executes nothing to answer. */
+/** Finds the projects and servers of a file. The agent executes nothing to answer. */
 export function languageServerDiscoveryQueryOptions(
     agent: Agent,
     path: string,
@@ -44,13 +44,11 @@ export function languageServerDiscoveryQueryOptions(
 
     return queryOptions({
         queryKey: queryKeys.languageServerDiscovery(agent.id, path, specsKey),
-        queryFn: async ({ signal }) =>
-            (
-                await agent.discoverLanguageServer(path, {
-                    servers: [...servers],
-                    signal,
-                })
-            ).candidate,
+        queryFn: ({ signal }) =>
+            agent.discoverLanguageServers(path, {
+                servers: [...servers],
+                signal,
+            }),
         staleTime: DISCOVERY_STALE_MS,
         retry: retryUnanswered,
     });

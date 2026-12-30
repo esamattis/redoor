@@ -1,4 +1,4 @@
-//! Finds the language server that fits a file, without running anything of its project.
+//! Finds the language servers that fit a file, without running anything of its project.
 //!
 //! Opening a file must be safe in any repository, so everything here is learned by reading
 //! files. The one program that runs is the user's own login shell, once and in the home
@@ -9,7 +9,9 @@ use super::process::{ProcessTree, find_in_path, is_executable, new_session};
 use nix::sys::signal::Signal;
 use redoor_core::log;
 use redoor_protocol::{
-    api::language_servers::{LanguageServerCandidate, LanguageServerDiscoverySpec},
+    api::language_servers::{
+        DiscoverLanguageServerResponse, LanguageServerCandidate, LanguageServerDiscoverySpec,
+    },
     wire::log::Level,
 };
 use serde::Deserialize;
@@ -173,6 +175,7 @@ fn builtin_specs_for_path(path: &Path) -> Vec<LanguageServerDiscoverySpec> {
         vec![LanguageServerDiscoverySpec {
             id: TYPESCRIPT_CONFIG_ID.into(),
             name: "TypeScript".into(),
+            group: Some("typescript".into()),
             command: vec![
                 DEFAULT_TYPESCRIPT_PROGRAM.into(),
                 "--lsp".into(),
@@ -185,6 +188,7 @@ fn builtin_specs_for_path(path: &Path) -> Vec<LanguageServerDiscoverySpec> {
         vec![LanguageServerDiscoverySpec {
             id: RUST_ANALYZER_CONFIG_ID.into(),
             name: "rust-analyzer".into(),
+            group: Some("rust".into()),
             command: vec!["rust-analyzer".into()],
             root_markers: vec!["Cargo.toml".into()],
             scope_path: None,
@@ -202,13 +206,17 @@ pub(crate) struct Installation {
     pub(crate) version: Option<String>,
 }
 
-/// Finds the first matching server for `path` from `specs` (or built-in specs when empty);
-/// `None` when no spec matches or the file is not inside a project.
+/// Finds the servers for `path` from `specs` (or built-in specs when empty).
+///
+/// Servers of one group exclude each other, so each group gives one candidate: the first
+/// installed match, since a preferred server that is missing must not hide one that works. Only
+/// when none is installed is the first match reported, with its problem. Groups keep the order
+/// in which `specs` first names them.
 pub(crate) async fn discover(
     path: &Path,
     specs: &[LanguageServerDiscoverySpec],
     login_path: &LoginPath,
-) -> Option<LanguageServerCandidate> {
+) -> DiscoverLanguageServerResponse {
     let fallback;
     let specs = if specs.is_empty() {
         fallback = builtin_specs_for_path(path);
@@ -216,29 +224,58 @@ pub(crate) async fn discover(
     } else {
         specs
     };
+    let mut groups: Vec<Vec<LanguageServerCandidate>> = vec![];
     for spec in specs {
-        let Some(root) = project_root(path, spec).await else {
+        let Some(candidate) = match_spec(path, spec, login_path).await else {
             continue;
         };
-        let Some(project_root) = root.to_str().map(str::to_string) else {
-            continue;
-        };
-        let Installation { program, version } =
-            resolve_installation(&spec.id, &spec.command, &root, &login_path.get().await).await;
-        let (executable, problem) = match program {
-            Ok(program) => (Some(program.to_string_lossy().into_owned()), None),
-            Err(problem) => (None, Some(problem)),
-        };
-        return Some(LanguageServerCandidate {
-            config_id: spec.id.clone(),
-            name: spec.name.clone(),
-            project_root,
-            executable,
-            version,
-            problem,
-        });
+        let group = groups
+            .iter_mut()
+            .find(|group| candidate.group.is_some() && group[0].group == candidate.group);
+        match group {
+            Some(group) => group.push(candidate),
+            None => groups.push(vec![candidate]),
+        }
     }
-    None
+    let mut found = DiscoverLanguageServerResponse {
+        candidates: vec![],
+        alternatives: vec![],
+    };
+    for mut group in groups {
+        let preferred = group
+            .iter()
+            .position(|candidate| candidate.executable.is_some())
+            .unwrap_or(0);
+        found.candidates.push(group.remove(preferred));
+        found.alternatives.append(&mut group);
+    }
+    found
+}
+
+/// Checks one definition against a file; `None` when the file is not inside a project of it.
+async fn match_spec(
+    path: &Path,
+    spec: &LanguageServerDiscoverySpec,
+    login_path: &LoginPath,
+) -> Option<LanguageServerCandidate> {
+    let root = project_root(path, spec).await?;
+    let project_root = root.to_str()?.to_string();
+    let Installation { program, version } =
+        resolve_installation(&spec.id, &spec.command, &root, &login_path.get().await).await;
+    let (executable, problem) = match program {
+        Ok(program) => (Some(program.to_string_lossy().into_owned()), None),
+        Err(problem) => (None, Some(problem)),
+    };
+    Some(LanguageServerCandidate {
+        config_id: spec.id.clone(),
+        name: spec.name.clone(),
+        // An empty name is how a cleared text field arrives, and means no group.
+        group: spec.group.clone().filter(|group| !group.is_empty()),
+        project_root,
+        executable,
+        version,
+        problem,
+    })
 }
 
 /// Whether a command uses the premade TypeScript program that benefits from native binary
@@ -495,9 +532,33 @@ mod tests {
         (directory, root)
     }
 
-    /// Discovers without a login shell; `path` is what it would report.
+    /// Discovers the one built-in server of a file without a login shell; `path` is what it
+    /// would report.
     async fn find(file: &Path, path: &Path) -> Option<LanguageServerCandidate> {
-        discover(file, &[], &LoginPath::fixed(path)).await
+        let found = discover(file, &[], &LoginPath::fixed(path)).await;
+        // Each language has a single built-in server.
+        assert!(found.candidates.len() <= 1 && found.alternatives.is_empty());
+        found.candidates.into_iter().next()
+    }
+
+    /// A server definition for projects marked by `marker`, run by a program from `PATH`.
+    fn spec(id: &str, group: Option<&str>, marker: &str) -> LanguageServerDiscoverySpec {
+        LanguageServerDiscoverySpec {
+            id: id.into(),
+            name: id.into(),
+            group: group.map(str::to_string),
+            command: vec![id.into()],
+            root_markers: vec![marker.into()],
+            scope_path: None,
+        }
+    }
+
+    /// The config ids of candidates, in order.
+    fn ids(candidates: &[LanguageServerCandidate]) -> Vec<&str> {
+        candidates
+            .iter()
+            .map(|candidate| candidate.config_id.as_str())
+            .collect()
     }
 
     /// Name of the platform package for this test host.
@@ -620,13 +681,13 @@ mod tests {
         let spec = LanguageServerDiscoverySpec {
             id: "gopls".into(),
             name: "gopls".into(),
+            group: None,
             command: vec!["gopls".into()],
             root_markers: vec!["go.mod".into(), "go.work".into()],
             scope_path: Some(root.join("worktrees").to_str().unwrap().into()),
         };
-        let candidate = discover(&file, &[spec], &LoginPath::fixed(&bin))
-            .await
-            .unwrap();
+        let found = discover(&file, &[spec], &LoginPath::fixed(&bin)).await;
+        let candidate = &found.candidates[0];
         // Root markers separate each worktree's server root from the broader config scope.
         assert_eq!(candidate.config_id, "gopls");
         assert_eq!(candidate.project_root, worktree.to_str().unwrap());
@@ -636,17 +697,66 @@ mod tests {
         let no_markers = LanguageServerDiscoverySpec {
             id: "custom".into(),
             name: "Custom".into(),
+            group: None,
             command: vec!["gopls".into()],
             root_markers: vec![],
             scope_path: Some(root.join("worktrees").to_str().unwrap().into()),
         };
-        let candidate = discover(&file, &[no_markers], &LoginPath::fixed(&bin))
-            .await
-            .unwrap();
+        let found = discover(&file, &[no_markers], &LoginPath::fixed(&bin)).await;
+        let candidate = &found.candidates[0];
         assert_eq!(
             candidate.project_root,
             root.join("worktrees").to_str().unwrap()
         );
+        assert!(!marker.exists());
+    }
+
+    /// A group offers its first installed match, and servers of other groups come along.
+    #[tokio::test]
+    async fn each_group_gives_its_first_installed_server() {
+        let (_directory, root) = fixture();
+        let marker = root.join("was-executed");
+        let bin = root.join("bin");
+        write(&root.join("project.toml"), "");
+        for program in ["unmatched", "second", "third", "companion", "blank"] {
+            write_program(&bin.join(program), &marker);
+        }
+        let file = root.join("src/main.foo");
+        let specs = [
+            spec("missing-linter", Some("lint"), "project.toml"),
+            spec("unmatched", Some("main"), "other.toml"),
+            spec("first", Some("main"), "project.toml"),
+            spec("companion", None, "project.toml"),
+            spec("second", Some("main"), "project.toml"),
+            spec("third", Some("main"), "project.toml"),
+            spec("other-companion", None, "project.toml"),
+            spec("blank", Some(""), "project.toml"),
+        ];
+        let found = discover(&file, &specs, &LoginPath::fixed(&bin)).await;
+        // "first" is preferred but not installed, so it must not hide "second". Servers
+        // without a group, also a blank one, never exclude each other.
+        assert_eq!(
+            ids(&found.candidates),
+            [
+                "missing-linter",
+                "second",
+                "companion",
+                "other-companion",
+                "blank"
+            ]
+        );
+        // Everything else that matches can be switched to; "unmatched" has no project here.
+        assert_eq!(ids(&found.alternatives), ["first", "third"]);
+        // A group without any installed server still explains what is missing.
+        assert!(found.candidates[0].problem.is_some());
+        assert_eq!(found.candidates[1].group.as_deref(), Some("main"));
+        assert_eq!(found.candidates[4].group, None);
+
+        let empty = LoginPath::fixed(root.join("empty"));
+        let found = discover(&file, &specs[1..], &empty).await;
+        // With nothing installed the most preferred match names the problem.
+        assert_eq!(found.candidates[0].config_id, "first");
+        assert!(found.candidates[0].problem.is_some());
         assert!(!marker.exists());
     }
 

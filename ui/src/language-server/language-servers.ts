@@ -4,14 +4,16 @@ import type { LanguageServerActivity } from "#bindings/LanguageServerActivity";
 import type { LanguageServerStopReason } from "#bindings/LanguageServerStopReason";
 import { DelayedActivity } from "#ui/language-server/activity";
 import type {
-    FileLocation,
     LanguageServerClient,
     LanguageServerClientOptions,
 } from "#ui/language-server/client";
-import { languageIdForPath } from "#ui/language-server/files";
 import type { LanguageServerOrigins } from "#ui/language-server/origins";
 import { languageServerTargetKey } from "#ui/language-server/selection";
 import type { LanguageServerTarget } from "#ui/language-server/selection";
+import type {
+    FileLocation,
+    ServerDocument,
+} from "#ui/language-server/server-document";
 import { LanguageServerTransport } from "#ui/language-server/transport";
 import type {
     LanguageServerSocket,
@@ -54,20 +56,26 @@ export type LanguageServerDocuments = {
     subscribeDocument: (listener: () => void) => () => void;
     /** The newest text of a loaded buffer, or null while it is not loaded. */
     document: (key: string) => Text | null;
-    /** Gives a buffer's editor state the server's extension, or takes it away with null. */
+    /** Gives a buffer's editor state its servers' extension, or takes it away with null. */
     setLanguageServer: (key: string, extension: Extension | null) => void;
 };
 
-/** A file shown in the editor that belongs to a server's project. */
+/** One server a file uses. */
+export type FileServer = {
+    target: LanguageServerTarget;
+    /** LSP `languageId` the server's config gives the file. */
+    languageId: string;
+};
+
+/** A file shown in the editor that belongs to the projects of some servers. */
 export type LanguageServerFile = {
     bufferKey: string;
     path: string;
-    target: LanguageServerTarget;
-    /** LSP `languageId` from the matched server config; falls back to built-in lookup if omitted. */
-    languageId?: string;
+    /** Every server the file uses together, the most preferred one first. */
+    servers: readonly FileServer[];
 };
 
-/** The client as this class uses it, so tests need no CodeMirror view or LSP server. */
+/** The client as this class uses it. */
 export type LanguageServerClientHandle = Pick<
     LanguageServerClient,
     "connect" | "openFile" | "closeFile" | "sync" | "didSave" | "dispose"
@@ -134,8 +142,15 @@ export const SYNC_DELAY_MS = 400;
  */
 export const UNUSED_DETACH_MS = 30_000;
 
-/** A file and whether its buffer was seen, since the buffer is created after the file shows. */
-type BoundFile = LanguageServerFile & { languageId: string; isLoaded: boolean };
+/** What the editor needs to know about a file besides what was shown. */
+type BoundFile = LanguageServerFile & {
+    /** Whether its buffer was seen, since the buffer is created after the file shows. */
+    isLoaded: boolean;
+    /** The connected servers' documents that `extension` was built from. */
+    documents: readonly ServerDocument[];
+    /** Kept while the servers stay the same, so the editor is not reconfigured for nothing. */
+    extension: Extension | null;
+};
 
 /** The live parts of one attachment. A replaced one is recognized by its identity. */
 type Attachment = {
@@ -151,7 +166,7 @@ type Attachment = {
 };
 
 /**
- * Owns the page's connections to language servers, one per project, for the lifetime of the
+ * Owns the page's connections to language servers, one per config and project, for the lifetime of the
  * page, because open files keep their buffers while the user moves between routes.
  *
  * It only ever attaches to servers that already run. Starting one is an explicit user action
@@ -186,30 +201,33 @@ export class LanguageServers extends ExternalStore<LanguageServersSnapshot> {
     }
 
     /**
-     * Records that a file of a project is on screen. Its document is then open in the server
-     * while the buffer stays loaded and this window is attached.
+     * Records that a file is on screen and which servers it uses, replacing those it used
+     * before. Its document is then open in each of them while the buffer stays loaded and this
+     * window is attached.
      */
     showFile(file: LanguageServerFile) {
-        const languageId = file.languageId ?? languageIdForPath(file.path);
         const known = this.files.get(file.bufferKey);
 
-        if (languageId === null) {
-            return;
-        }
+        // The servers of a file can change, for example when a Cargo.toml was added or the
+        // user switched to another server of the same group.
+        for (const server of known?.servers ?? []) {
+            const isKept = file.servers.some(
+                (next) =>
+                    languageServerTargetKey(next.target) ===
+                        languageServerTargetKey(server.target) &&
+                    next.languageId === server.languageId,
+            );
 
-        // The project of a file can change, for example when a Cargo.toml was added.
-        if (
-            known !== undefined &&
-            languageServerTargetKey(known.target) !==
-                languageServerTargetKey(file.target)
-        ) {
-            this.dropFile(known);
+            if (!isKept) {
+                this.attachmentOf(server.target)?.client?.closeFile(file);
+            }
         }
 
         this.files.set(file.bufferKey, {
             ...file,
-            languageId,
             isLoaded: this.options.documents.document(file.bufferKey) !== null,
+            documents: known?.documents ?? [],
+            extension: known?.extension ?? null,
         });
         this.queueReconcile();
     }
@@ -271,8 +289,8 @@ export class LanguageServers extends ExternalStore<LanguageServersSnapshot> {
     fileSaved(bufferKey: string) {
         const file = this.files.get(bufferKey);
 
-        if (file !== undefined) {
-            this.attachmentOf(file.target)?.client?.didSave(bufferKey);
+        for (const server of file?.servers ?? []) {
+            this.attachmentOf(server.target)?.client?.didSave(bufferKey);
         }
     }
 
@@ -541,7 +559,7 @@ export class LanguageServers extends ExternalStore<LanguageServersSnapshot> {
         });
     }
 
-    /** Takes the server away from the project's editor states. */
+    /** Takes the server away from the project's editor states, which keep their others. */
     private dropClient(attachment: Attachment) {
         attachment.client?.dispose();
         attachment.client = null;
@@ -549,7 +567,7 @@ export class LanguageServers extends ExternalStore<LanguageServersSnapshot> {
         attachment.shownActivity = null;
 
         for (const file of this.filesOf(attachment.target)) {
-            this.options.documents.setLanguageServer(file.bufferKey, null);
+            this.connectFile(file);
         }
     }
 
@@ -576,8 +594,10 @@ export class LanguageServers extends ExternalStore<LanguageServersSnapshot> {
     private filesOf(target: LanguageServerTarget): BoundFile[] {
         const key = languageServerTargetKey(target);
 
-        return [...this.files.values()].filter(
-            (file) => languageServerTargetKey(file.target) === key,
+        return [...this.files.values()].filter((file) =>
+            file.servers.some(
+                (server) => languageServerTargetKey(server.target) === key,
+            ),
         );
     }
 
@@ -605,14 +625,7 @@ export class LanguageServers extends ExternalStore<LanguageServersSnapshot> {
 
             if (isLoaded) {
                 file.isLoaded = true;
-                const client = this.attachmentOf(file.target)?.client;
-
-                if (client) {
-                    this.options.documents.setLanguageServer(
-                        file.bufferKey,
-                        client.openFile(file),
-                    );
-                }
+                this.connectFile(file);
             } else if (file.isLoaded) {
                 this.dropFile(file);
             }
@@ -621,10 +634,51 @@ export class LanguageServers extends ExternalStore<LanguageServersSnapshot> {
         this.watchUnused();
     }
 
-    /** Closes a file's document, because its buffer is gone. */
+    /**
+     * Opens a loaded file in all of its connected servers and joins them in its editor state.
+     * A server that comes or goes leaves the others' documents and marks alone.
+     */
+    private connectFile(file: BoundFile) {
+        const documents = file.servers.flatMap(({ target, languageId }) => {
+            const client = this.attachmentOf(target)?.client ?? null;
+
+            return client === null
+                ? []
+                : [
+                      client.openFile({
+                          bufferKey: file.bufferKey,
+                          path: file.path,
+                          languageId,
+                      }),
+                  ];
+        });
+
+        const isUnchanged =
+            documents.length === file.documents.length &&
+            documents.every(
+                (document, index) => document === file.documents[index],
+            );
+
+        if (!isUnchanged) {
+            const [first, ...others] = documents;
+            file.documents = documents;
+            file.extension = first?.joinWith(others) ?? null;
+        }
+
+        this.options.documents.setLanguageServer(
+            file.bufferKey,
+            file.extension,
+        );
+    }
+
+    /** Closes a file's documents, because its buffer is gone. */
     private dropFile(file: BoundFile) {
         this.files.delete(file.bufferKey);
-        this.attachmentOf(file.target)?.client?.closeFile(file);
+
+        for (const { target } of file.servers) {
+            this.attachmentOf(target)?.client?.closeFile(file);
+        }
+
         this.options.documents.setLanguageServer(file.bufferKey, null);
         this.watchUnused();
     }

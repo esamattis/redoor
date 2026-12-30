@@ -16,6 +16,10 @@ pub struct LanguageServerDiscoverySpec {
     pub id: String,
     /// Human-readable display name.
     pub name: String,
+    /// Servers of one group exclude each other, since they do the same job for a file.
+    /// Without a group the server runs beside any other.
+    #[serde(default)]
+    pub group: Option<String>,
     /// Program and arguments; relative paths with `/` resolve against the project root.
     pub command: Vec<String>,
     /// Files or relative paths whose presence in an ancestor directory marks the project root.
@@ -27,24 +31,30 @@ pub struct LanguageServerDiscoverySpec {
     pub scope_path: Option<String>,
 }
 
-/// Asks which language server fits one file. Answering never executes project code or the
+/// Asks which language servers fit one file. Answering never executes project code or the
 /// language server, because opening a file must not run anything from its repository.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct DiscoverLanguageServerRequest {
     /// Absolute path of the file shown in the editor.
     pub path: String,
-    /// Candidate server definitions matching this file's extension, in priority order.
+    /// Candidate server definitions matching this file's extension, in priority order, which
+    /// decides within a group.
     /// When empty, built-in autodiscovery is used.
     #[serde(default)]
     pub servers: Vec<LanguageServerDiscoverySpec>,
 }
 
-/// The language server that fits a file, if one matches its language and project.
+/// The language servers that fit a file; both lists are empty when none matches its language
+/// and project.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct DiscoverLanguageServerResponse {
-    pub candidate: Option<LanguageServerCandidate>,
+    /// The servers to use together: the preferred one of every group and each one without a
+    /// group.
+    pub candidates: Vec<LanguageServerCandidate>,
+    /// The other matches of those groups, so people can switch to one of them.
+    pub alternatives: Vec<LanguageServerCandidate>,
 }
 
 /// One supported project a file belongs to and what was found to serve it.
@@ -55,6 +65,8 @@ pub struct LanguageServerCandidate {
     pub config_id: String,
     /// Human-readable display name of the matched server.
     pub name: String,
+    /// The definition's group, or `None` for a server that runs beside any other.
+    pub group: Option<String>,
     /// Absolute project root the server would run in; one server runs per config id and root.
     pub project_root: String,
     /// The executable found, or `None` when it could not be resolved.

@@ -7,9 +7,9 @@ import { IconButton } from "#ui/components/icon-button";
 import { Toast } from "#ui/components/toast";
 import { statusText } from "#ui/language-server/status";
 import type {
-    EditorLanguageServer,
+    EditorLanguageServers,
     EditorLanguageServerProject,
-} from "#ui/language-server/use-editor-language-server";
+} from "#ui/language-server/use-editor-language-servers";
 import { setLanguageServerConfig, useUserState } from "#ui/user-state";
 import { getErrorMessage } from "#ui/utils/error";
 
@@ -43,7 +43,7 @@ function shouldShowBanner(project: EditorLanguageServerProject): boolean {
     }
 }
 
-/** Offers the action that fits the status, in the size of the banner. */
+/** Offers the action that fits a server's trouble, in the size of the banner. */
 function BannerAction(props: { project: EditorLanguageServerProject }) {
     const { project } = props;
 
@@ -80,72 +80,29 @@ function BannerAction(props: { project: EditorLanguageServerProject }) {
     ) : null;
 }
 
-/**
- * The row between the toolbar and the text that offers to start a found language server and
- * says why one is not available. It takes its own height instead of floating, so it never
- * covers code, and stays out of the way of typing.
- */
-function LanguageServerBanner(props: {
-    agentId: string;
-    project: EditorLanguageServerProject;
-}): React.ReactNode {
-    const { project } = props;
-    const [, setUserState] = useUserState();
-
-    if (!shouldShowBanner(project)) {
-        return null;
-    }
-
-    const name = project.target.name;
-    const isSuggestion = project.status.type === "off";
-
+/** One message of the banner with its actions, which wrap below the text when it is narrow. */
+function BannerRow(props: {
+    text: string;
+    children: React.ReactNode;
+    onDismiss: () => void;
+}) {
     return (
-        <div
-            role="region"
-            aria-label="Language server"
-            className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-slate-800 bg-slate-900/50 px-3 py-1.5 text-sm text-slate-300"
-        >
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <span
                 role="status"
                 className="line-clamp-3 min-w-0 flex-1 basis-40 wrap-break-word"
             >
-                {isSuggestion
-                    ? `${name} language server found`
-                    : `${name} language server: ${statusText(project.status)}`}
+                {props.text}
             </span>
-            <div className="flex items-center gap-1">
-                <BannerAction project={project} />
-                {isSuggestion ? (
-                    <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        tooltip="Turn this suggestion off; the toolbar's language server menu can turn it on again"
-                        onClick={() =>
-                            setUserState((current) => ({
-                                ...current,
-                                languageServers: setLanguageServerConfig(
-                                    current.languageServers,
-                                    {
-                                        ...project.config,
-                                        agentId: props.agentId,
-                                        path: project.target.projectRoot,
-                                        suggest: false,
-                                    },
-                                ),
-                            }))
-                        }
-                    >
-                        Don't suggest for this project
-                    </Button>
-                ) : null}
+            <div className="flex flex-wrap items-center gap-1">
+                {props.children}
                 <IconButton
                     type="button"
                     label="Dismiss language server message"
                     tooltip="Hide until the page is reloaded"
                     variant="ghost"
                     size="xl"
-                    onClick={project.dismissOffer}
+                    onClick={props.onDismiss}
                 >
                     <X className="h-4 w-4" aria-hidden="true" />
                 </IconButton>
@@ -154,25 +111,119 @@ function LanguageServerBanner(props: {
     );
 }
 
-/** Everything the language server has to say above the editor's text. */
+/** Joins names the way a sentence does. */
+const nameList = new Intl.ListFormat("en", { type: "conjunction" });
+
+/** Offers all found servers in one row, so companions do not take a row of text each. */
+function SuggestionRow(props: {
+    agentId: string;
+    projects: readonly EditorLanguageServerProject[];
+}) {
+    const { projects } = props;
+    const [, setUserState] = useUserState();
+    const names = projects.map((project) => project.target.name);
+    const isSingle = projects.length === 1;
+
+    return (
+        <BannerRow
+            text={`${nameList.format(names)} language ${isSingle ? "server" : "servers"} found`}
+            onDismiss={() => {
+                for (const project of projects) {
+                    project.dismissOffer();
+                }
+            }}
+        >
+            {projects.map((project) => (
+                <Button
+                    key={project.key}
+                    type="button"
+                    size="sm"
+                    tooltip={`Run it on the device in ${project.target.projectRoot}`}
+                    onClick={() => project.start(null)}
+                >
+                    {isSingle ? "Start" : `Start ${project.target.name}`}
+                </Button>
+            ))}
+            <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                tooltip={`Turn ${isSingle ? "this suggestion" : "these suggestions"} off; the toolbar's language server menu can turn ${isSingle ? "it" : "them"} on again`}
+                onClick={() =>
+                    setUserState((current) => ({
+                        ...current,
+                        languageServers: projects.reduce(
+                            (configs, project) =>
+                                setLanguageServerConfig(configs, {
+                                    ...project.config,
+                                    agentId: props.agentId,
+                                    path: project.target.projectRoot,
+                                    suggest: false,
+                                }),
+                            current.languageServers,
+                        ),
+                    }))
+                }
+            >
+                Don't suggest for this project
+            </Button>
+        </BannerRow>
+    );
+}
+
+/**
+ * The rows between the toolbar and the text that offer to start found language servers and
+ * say why one is not available. They take their own height instead of floating, so they never
+ * cover code, and stay out of the way of typing.
+ */
+function LanguageServerBanner(props: {
+    agentId: string;
+    projects: readonly EditorLanguageServerProject[];
+}): React.ReactNode {
+    const shown = props.projects.filter(shouldShowBanner);
+    const suggested = shown.filter((project) => project.status.type === "off");
+    const troubled = shown.filter((project) => project.status.type !== "off");
+
+    if (shown.length === 0) {
+        return null;
+    }
+
+    return (
+        <div
+            role="region"
+            aria-label="Language server"
+            className="flex shrink-0 flex-col gap-1 border-b border-slate-800 bg-slate-900/50 px-3 py-1.5 text-sm text-slate-300"
+        >
+            {troubled.map((project) => (
+                <BannerRow
+                    key={project.key}
+                    text={`${project.target.name} language server: ${statusText(project.status)}`}
+                    onDismiss={project.dismissOffer}
+                >
+                    <BannerAction project={project} />
+                </BannerRow>
+            ))}
+            {suggested.length === 0 ? null : (
+                <SuggestionRow agentId={props.agentId} projects={suggested} />
+            )}
+        </div>
+    );
+}
+
+/** Everything the language servers have to say above the editor's text. */
 export function EditorLanguageServerNotices(props: {
     agentId: string;
-    languageServer: EditorLanguageServer;
+    languageServers: EditorLanguageServers;
 }) {
     const { languageServers } = rootRouteApi.useRouteContext();
-    const { project, notice, actions } = props.languageServer;
+    const { projects, notice, actions } = props.languageServers;
     const failed = [actions.start, actions.remove].find(
         (mutation) => mutation.isError,
     );
 
     return (
         <>
-            {project === null ? null : (
-                <LanguageServerBanner
-                    agentId={props.agentId}
-                    project={project}
-                />
-            )}
+            <LanguageServerBanner agentId={props.agentId} projects={projects} />
             {notice === null ? null : (
                 <Toast
                     key={notice.id}

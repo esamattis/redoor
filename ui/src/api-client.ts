@@ -980,8 +980,8 @@ export class Agent {
         ].join("/");
     }
 
-    /** Asks which language server fits a file; it never starts or executes anything. */
-    async discoverLanguageServer(
+    /** Asks which language servers fit a file; it never starts or executes anything. */
+    async discoverLanguageServers(
         path: string,
         options: {
             servers?: LanguageServerDiscoverySpec[];

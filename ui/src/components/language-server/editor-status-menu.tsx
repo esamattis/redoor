@@ -4,6 +4,7 @@ import {
     Braces,
     LoaderCircle,
     MonitorUp,
+    ArrowLeftRight,
     Play,
     Plus,
     RotateCcw,
@@ -21,7 +22,7 @@ import { directoryOfFile } from "#ui/language-server/config";
 import { fileExtension, guessLanguageId } from "#ui/language-server/files";
 import { isWarmingUp, statusText } from "#ui/language-server/status";
 import type { EditorLanguageServerStatus } from "#ui/language-server/status";
-import type { EditorLanguageServerProject } from "#ui/language-server/use-editor-language-server";
+import type { EditorLanguageServerProject } from "#ui/language-server/use-editor-language-servers";
 import type { LanguageServerConfig } from "#ui/user-state";
 import { cn } from "#ui/utils/cn";
 
@@ -37,24 +38,31 @@ const statusTones = {
     lost: "bg-red-400",
 } satisfies Record<EditorLanguageServerStatus["type"], string>;
 
-/** The toolbar's icon of a settled state: a dot tells the states apart at a glance. */
+/**
+ * The toolbar's icon of settled states: a dot per server tells the states apart at a glance.
+ * More servers than fit beside each other are left to the tooltip and the menu.
+ */
 function SettledStatusIcon(props: {
-    status: EditorLanguageServerStatus | null;
+    statuses: readonly EditorLanguageServerStatus[];
 }) {
     return (
         <span className="relative" aria-hidden="true">
             <Braces className="h-4 w-4" />
-            {props.status === null ? null : (
-                <span
-                    className={cn(
-                        "absolute -right-1 -bottom-1 h-2 w-2 rounded-full ring-2 ring-surface",
-                        props.status.type === "stopped" &&
-                            props.status.reason === "failed"
-                            ? "bg-red-400"
-                            : statusTones[props.status.type],
-                    )}
-                />
-            )}
+            <span className="absolute -right-1 -bottom-1 flex gap-0.5">
+                {props.statuses.slice(0, 3).map((status, index) => (
+                    <span
+                        // The dots have no identity beyond their place.
+                        key={index}
+                        className={cn(
+                            "h-2 w-2 rounded-full ring-2 ring-surface",
+                            status.type === "stopped" &&
+                                status.reason === "failed"
+                                ? "bg-red-400"
+                                : statusTones[status.type],
+                        )}
+                    />
+                ))}
+            </span>
         </span>
     );
 }
@@ -129,6 +137,7 @@ function draftConfigForFile(
     return {
         id: "",
         name: "",
+        group: null,
         agentId,
         path: directoryOfFile(filePath),
         command: [],
@@ -142,219 +151,245 @@ function draftConfigForFile(
     };
 }
 
-/** Menu shown when no language server matched the currently open file. */
-function UnconfiguredLanguageServerMenu(props: {
-    agent: Agent;
-    filePath: string;
-    matchingConfigs: readonly LanguageServerConfig[];
-}) {
-    const [isAdding, setIsAdding] = React.useState(false);
-    const ext = fileExtension(props.filePath);
+/** Explains why no language server is offered for the open file. */
+function unconfiguredText(
+    filePath: string,
+    matchingConfigs: readonly LanguageServerConfig[],
+): string {
+    const ext = fileExtension(filePath);
 
-    const description =
-        props.matchingConfigs.length > 0
-            ? `No project root found for ${props.matchingConfigs.map((c) => c.name).join(", ")}.`
-            : ext === null
-              ? "No language server configured for this file."
-              : `No language server configured for .${ext} files.`;
+    return matchingConfigs.length > 0
+        ? `No project root found for ${matchingConfigs.map((config) => config.name).join(", ")}.`
+        : ext === null
+          ? "No language server configured for this file."
+          : `No language server configured for .${ext} files.`;
+}
+
+/** One server of the menu: its state and everything that can be done with it. */
+function ServerSection(props: {
+    project: EditorLanguageServerProject;
+    /** Names the server above its state, which the menu's title does for a single one. */
+    showName: boolean;
+    close: () => void;
+    onConfigure: () => void;
+}) {
+    const { project, close } = props;
+    const { status, liveServerId } = project;
+    const name = project.target.name;
+    const isStarting = status.type === "starting" && liveServerId === null;
 
     return (
-        <>
-            <ActionMenu
-                label="Language server"
-                triggerAriaLabel="Language server: Not configured"
-                closeAriaLabel="Close language server menu"
-                tooltip="Language server: Not configured"
-                icon={<SettledStatusIcon status={null} />}
-                variant="icon"
-                hideTitle={false}
-                panelClassName="w-72 max-w-[calc(100vw-1rem)]"
-            >
-                {(close) => (
-                    <>
-                        <div className="px-3 pb-2 text-xs text-slate-400">
-                            <p className="wrap-break-word">{description}</p>
-                        </div>
-                        <ActionMenuButton
-                            onClick={() => {
-                                close();
-                                setIsAdding(true);
-                            }}
-                        >
-                            <Plus className="h-4 w-4 text-slate-400" />
-                            Add language server
-                        </ActionMenuButton>
-                        <div className="my-1 border-t border-slate-800" />
-                        <ActionMenuButton asChild>
-                            <Link
-                                {...deviceRoute(
-                                    props.agent,
-                                    "/agents/$deviceName/language-servers",
-                                )}
-                                onClick={close}
-                            >
-                                <ServerCog className="h-4 w-4 text-slate-400" />
-                                Logs and all servers
-                            </Link>
-                        </ActionMenuButton>
-                    </>
-                )}
-            </ActionMenu>
-            {isAdding ? (
-                <LanguageServerConfigDialog
-                    mode="add"
-                    initialConfig={draftConfigForFile(
-                        props.agent.id,
-                        props.filePath,
-                    )}
-                    savedKey={null}
-                    defaultScope={{
-                        agentId: props.agent.id,
-                        path: directoryOfFile(props.filePath),
+        <div
+            role="group"
+            aria-label={name}
+            className="grid grid-cols-1 gap-1 not-first:border-t not-first:border-slate-800 not-first:pt-2"
+        >
+            <div className="px-3 pb-2 text-xs text-slate-400">
+                {props.showName ? (
+                    <p className="text-sm font-medium text-slate-200">{name}</p>
+                ) : null}
+                <p className="wrap-break-word">{statusText(status)}</p>
+                <p className="mt-1 break-all text-slate-500">
+                    {project.target.projectRoot}
+                </p>
+                {liveServerId === null && !project.canStart ? (
+                    <p className="mt-1 text-amber-300">
+                        {project.candidate?.problem ??
+                            "No server was found. Set a command in the configuration."}
+                    </p>
+                ) : null}
+            </div>
+            {status.type === "in_use" ? (
+                <ActionMenuButton
+                    onClick={() => {
+                        close();
+                        project.takeOver();
                     }}
-                    onRestart={null}
-                    onClose={() => setIsAdding(false)}
-                />
+                >
+                    <MonitorUp className="h-4 w-4 text-slate-400" />
+                    Take over
+                </ActionMenuButton>
             ) : null}
-        </>
+            {status.type === "lost" ? (
+                <ActionMenuButton
+                    onClick={() => {
+                        close();
+                        project.reconnect();
+                    }}
+                >
+                    <RotateCcw className="h-4 w-4 text-slate-400" />
+                    Reconnect
+                </ActionMenuButton>
+            ) : null}
+            {liveServerId === null ? (
+                <ActionMenuButton
+                    disabled={!project.canStart || isStarting}
+                    onClick={() => {
+                        close();
+                        project.start(null);
+                    }}
+                >
+                    <Play className="h-4 w-4 text-slate-400" />
+                    Start
+                </ActionMenuButton>
+            ) : (
+                <>
+                    <ActionMenuButton
+                        onClick={() => {
+                            close();
+                            project.start(liveServerId);
+                        }}
+                    >
+                        <RotateCcw className="h-4 w-4 text-slate-400" />
+                        Restart
+                    </ActionMenuButton>
+                    <ActionMenuButton
+                        onClick={() => {
+                            close();
+                            project.stop(liveServerId);
+                        }}
+                    >
+                        <Square className="h-4 w-4 text-slate-400" />
+                        Stop
+                    </ActionMenuButton>
+                </>
+            )}
+            {project.replacements.map((replacement) => (
+                <ActionMenuButton
+                    key={replacement.id}
+                    onClick={() => {
+                        close();
+                        replacement.start();
+                    }}
+                >
+                    <ArrowLeftRight className="h-4 w-4 shrink-0 text-slate-400" />
+                    <span className="min-w-0 wrap-break-word">
+                        Use {replacement.name} instead
+                    </span>
+                </ActionMenuButton>
+            ))}
+            <ActionMenuButton
+                onClick={() => {
+                    close();
+                    props.onConfigure();
+                }}
+            >
+                <Settings className="h-4 w-4 text-slate-400" />
+                Configure
+            </ActionMenuButton>
+        </div>
     );
 }
 
 /**
- * Shows the state of the file's language server in the editor toolbar and offers everything
- * that can be done with it, including adding a custom language server for any file type.
+ * Shows the state of the file's language servers in the editor toolbar and offers everything
+ * that can be done with them, including adding a custom language server for any file type.
  */
 export function EditorLanguageServerMenu(props: {
     agent: Agent;
     filePath: string;
-    project: EditorLanguageServerProject | null;
+    projects: readonly EditorLanguageServerProject[];
     matchingConfigs: readonly LanguageServerConfig[];
 }) {
-    const { project } = props;
-    const [dialogMode, setDialogMode] = React.useState<"edit" | "add" | null>(
-        null,
+    const { projects } = props;
+
+    /** The key of the project whose configuration is edited, or "add" for a new one. */
+    const [dialog, setDialog] = React.useState<
+        { mode: "add" } | { mode: "edit"; key: string } | null
+    >(null);
+
+    const [first] = projects;
+    const isSingle = projects.length === 1;
+
+    const edited =
+        dialog?.mode === "edit"
+            ? projects.find((project) => project.key === dialog.key)
+            : undefined;
+
+    const statuses = projects.map(
+        (project) => `${project.target.name}: ${statusText(project.status)}`,
     );
 
-    if (project === null) {
-        return (
-            <UnconfiguredLanguageServerMenu
-                agent={props.agent}
-                filePath={props.filePath}
-                matchingConfigs={props.matchingConfigs}
-            />
-        );
-    }
+    const label =
+        first === undefined
+            ? "Language server"
+            : isSingle
+              ? `${first.target.name} language server`
+              : "Language servers";
 
-    const name = project.target.name;
-    const status = project.status;
-    const liveServerId = project.liveServerId;
-    const text = statusText(status);
-    const problem = project.candidate?.problem ?? null;
-    const isStarting = status.type === "starting" && liveServerId === null;
+    const text =
+        first === undefined
+            ? "Not configured"
+            : isSingle
+              ? statusText(first.status)
+              : statuses.join(", ");
+
+    // One that is not ready says so in words; the others' states are in the tooltip meanwhile.
+    const warming = projects.find((project) => isWarmingUp(project.status));
+
+    // The device's page shows the log of the server that is most likely meant.
+    const logged = projects.find((project) => project.server !== null);
 
     return (
         <>
-            <ReadinessAnnouncement name={name} status={status} />
+            {projects.map((project) => (
+                <ReadinessAnnouncement
+                    key={project.key}
+                    name={project.target.name}
+                    status={project.status}
+                />
+            ))}
             <ActionMenu
-                label={`${name} language server`}
-                triggerAriaLabel={`${name} language server: ${text}`}
+                label={label}
+                triggerAriaLabel={`${label}: ${text}`}
                 closeAriaLabel="Close language server menu"
-                tooltip={`${name} language server: ${text}`}
+                tooltip={`${label}: ${text}`}
                 icon={
-                    isWarmingUp(status) ? (
-                        <WarmingUpStatus name={name} status={status} />
+                    warming === undefined ? (
+                        <SettledStatusIcon
+                            statuses={projects.map((project) => project.status)}
+                        />
                     ) : (
-                        <SettledStatusIcon status={status} />
+                        <WarmingUpStatus
+                            name={warming.target.name}
+                            status={warming.status}
+                        />
                     )
                 }
                 variant="icon"
-                className={isWarmingUp(status) ? "w-auto gap-1.5 px-2" : ""}
+                className={warming === undefined ? "" : "w-auto gap-1.5 px-2"}
                 hideTitle={false}
                 panelClassName="w-72 max-w-[calc(100vw-1rem)]"
             >
                 {(close) => (
                     <>
-                        <div className="px-3 pb-2 text-xs text-slate-400">
-                            <p className="wrap-break-word">{text}</p>
-                            <p className="mt-1 break-all text-slate-500">
-                                {project.target.projectRoot}
+                        {first === undefined ? (
+                            <p className="px-3 pb-2 text-xs wrap-break-word text-slate-400">
+                                {unconfiguredText(
+                                    props.filePath,
+                                    props.matchingConfigs,
+                                )}
                             </p>
-                            {liveServerId === null && !project.canStart ? (
-                                <p className="mt-1 text-amber-300">
-                                    {problem ??
-                                        "No server was found. Set a command in the configuration."}
-                                </p>
-                            ) : null}
-                        </div>
-                        {status.type === "in_use" ? (
-                            <ActionMenuButton
-                                onClick={() => {
-                                    close();
-                                    project.takeOver();
-                                }}
-                            >
-                                <MonitorUp className="h-4 w-4 text-slate-400" />
-                                Take over
-                            </ActionMenuButton>
                         ) : null}
-                        {status.type === "lost" ? (
-                            <ActionMenuButton
-                                onClick={() => {
-                                    close();
-                                    project.reconnect();
-                                }}
-                            >
-                                <RotateCcw className="h-4 w-4 text-slate-400" />
-                                Reconnect
-                            </ActionMenuButton>
-                        ) : null}
-                        {liveServerId === null ? (
-                            <ActionMenuButton
-                                disabled={!project.canStart || isStarting}
-                                onClick={() => {
-                                    close();
-                                    project.start(null);
-                                }}
-                            >
-                                <Play className="h-4 w-4 text-slate-400" />
-                                Start
-                            </ActionMenuButton>
-                        ) : (
-                            <>
-                                <ActionMenuButton
-                                    onClick={() => {
-                                        close();
-                                        project.start(liveServerId);
-                                    }}
-                                >
-                                    <RotateCcw className="h-4 w-4 text-slate-400" />
-                                    Restart
-                                </ActionMenuButton>
-                                <ActionMenuButton
-                                    onClick={() => {
-                                        close();
-                                        project.stop(liveServerId);
-                                    }}
-                                >
-                                    <Square className="h-4 w-4 text-slate-400" />
-                                    Stop
-                                </ActionMenuButton>
-                            </>
-                        )}
+                        {projects.map((project) => (
+                            <ServerSection
+                                key={project.key}
+                                project={project}
+                                showName={!isSingle}
+                                close={close}
+                                onConfigure={() =>
+                                    setDialog({
+                                        mode: "edit",
+                                        key: project.key,
+                                    })
+                                }
+                            />
+                        ))}
                         <div className="my-1 border-t border-slate-800" />
                         <ActionMenuButton
                             onClick={() => {
                                 close();
-                                setDialogMode("edit");
-                            }}
-                        >
-                            <Settings className="h-4 w-4 text-slate-400" />
-                            Configure
-                        </ActionMenuButton>
-                        <ActionMenuButton
-                            onClick={() => {
-                                close();
-                                setDialogMode("add");
+                                setDialog({ mode: "add" });
                             }}
                         >
                             <Plus className="h-4 w-4 text-slate-400" />
@@ -367,7 +402,7 @@ export function EditorLanguageServerMenu(props: {
                                     "/agents/$deviceName/language-servers",
                                 )}
                                 search={{
-                                    server: project.server?.id ?? undefined,
+                                    server: logged?.server?.id ?? undefined,
                                 }}
                                 onClick={close}
                             >
@@ -378,31 +413,33 @@ export function EditorLanguageServerMenu(props: {
                     </>
                 )}
             </ActionMenu>
-            {dialogMode === "edit" ? (
+            {edited === undefined ? null : (
                 <LanguageServerConfigDialog
                     mode="edit"
-                    initialConfig={project.config}
+                    initialConfig={edited.config}
                     savedKey={
-                        project.savedConfig === null
+                        edited.savedConfig === null
                             ? null
                             : {
-                                  id: project.savedConfig.id,
-                                  agentId: project.savedConfig.agentId,
-                                  path: project.savedConfig.path,
+                                  id: edited.savedConfig.id,
+                                  agentId: edited.savedConfig.agentId,
+                                  path: edited.savedConfig.path,
                               }
                     }
                     defaultScope={{
                         agentId: props.agent.id,
-                        path: project.target.projectRoot,
+                        path: edited.target.projectRoot,
                     }}
                     onRestart={
-                        liveServerId === null
+                        edited.liveServerId === null
                             ? null
-                            : (config) => project.start(liveServerId, config)
+                            : (config) =>
+                                  edited.start(edited.liveServerId, config)
                     }
-                    onClose={() => setDialogMode(null)}
+                    onClose={() => setDialog(null)}
                 />
-            ) : dialogMode === "add" ? (
+            )}
+            {dialog?.mode === "add" ? (
                 <LanguageServerConfigDialog
                     mode="add"
                     initialConfig={draftConfigForFile(
@@ -412,10 +449,12 @@ export function EditorLanguageServerMenu(props: {
                     savedKey={null}
                     defaultScope={{
                         agentId: props.agent.id,
-                        path: project.target.projectRoot,
+                        path:
+                            first?.target.projectRoot ??
+                            directoryOfFile(props.filePath),
                     }}
                     onRestart={null}
-                    onClose={() => setDialogMode(null)}
+                    onClose={() => setDialog(null)}
                 />
             ) : null}
         </>

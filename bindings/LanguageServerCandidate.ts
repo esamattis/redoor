@@ -13,6 +13,10 @@ config_id: string,
  */
 name: string, 
 /**
+ * The definition's group, or `None` for a server that runs beside any other.
+ */
+group: string | null, 
+/**
  * Absolute project root the server would run in; one server runs per config id and root.
  */
 project_root: string, 

@@ -52,15 +52,13 @@ impl LanguageServers {
         self.servers.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Finds the server that fits a file without running anything of its project.
+    /// Finds the servers that fit a file without running anything of its project.
     pub(crate) async fn discover(
         &self,
         request: DiscoverLanguageServerRequest,
     ) -> Result<DiscoverLanguageServerResponse, CommandError> {
         let path = absolute(&request.path)?;
-        Ok(DiscoverLanguageServerResponse {
-            candidate: discovery::discover(path, &request.servers, &self.login_path).await,
-        })
+        Ok(discovery::discover(path, &request.servers, &self.login_path).await)
     }
 
     /// Lists every run, oldest first, with the live ones' resource use sampled now.

@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { ApiClient } from "#ui/api-client";
 import type { Agent } from "#ui/api-client";
 import { defaultUserState } from "#ui/user-state";
+import type { LanguageServerConfig } from "#ui/user-state";
 import { expect, test } from "../fixtures";
 import {
     API_BASE_URL,
@@ -15,6 +16,7 @@ import {
     teardownTestDir,
 } from "../helpers";
 import type { TestContext } from "../helpers";
+import { openMenuOn } from "../language-server-helpers";
 
 const FAKE_SERVER = fileURLToPath(
     new URL("../fake-language-server.mjs", import.meta.url),
@@ -27,6 +29,7 @@ test.describe.serial("Custom language server configuration", () => {
     let worktreesRoot: string;
     let featARoot: string;
     let featBRoot: string;
+    let groupsRoot: string;
 
     const listServers = async () =>
         (await agent.listLanguageServers()).servers.filter((server) =>
@@ -39,7 +42,9 @@ test.describe.serial("Custom language server configuration", () => {
         featARoot = path.join(worktreesRoot, "feat-a");
         featBRoot = path.join(worktreesRoot, "feat-b");
 
-        for (const root of [featARoot, featBRoot]) {
+        groupsRoot = path.join(ctx.testDirPath, "groups");
+
+        for (const root of [featARoot, featBRoot, groupsRoot]) {
             await fs.mkdir(root, { recursive: true });
             await fs.writeFile(path.join(root, "custom.root"), "");
             await fs.writeFile(
@@ -169,5 +174,124 @@ exec "${process.execPath}" "${FAKE_SERVER}" "$@"
         await configCard.getByRole("button", { name: "Delete" }).click();
         await deleted;
         await expect(configCard).toBeHidden();
+    });
+
+    test("runs companions side by side and one server of a group at a time", async ({
+        page,
+    }) => {
+        /** A configuration of the scripted server under a name of its own. */
+        const config = (
+            name: string,
+            group: string | null,
+            command: string,
+        ): LanguageServerConfig => ({
+            id: name.toLowerCase(),
+            name,
+            group,
+            agentId: ctx.agentId,
+            path: groupsRoot,
+            command: [command],
+            languages: { foo: "foo" },
+            rootMarkers: ["custom.root"],
+            settingsSections: [],
+            watchFiles: false,
+            suggest: true,
+            env: {},
+            settings: null,
+        });
+
+        await api.updateUserState({
+            state: {
+                ...defaultUserState,
+                languageServers: [
+                    config("Missing", "foo", "./not-installed"),
+                    config("Alpha", "foo", "./run-lsp"),
+                    config("Beta", "foo", "./run-lsp"),
+                    config("Linter", null, "./run-lsp"),
+                ],
+            },
+        });
+
+        /** The names of the servers that run in the project. */
+        const liveNames = async () =>
+            (await listServers())
+                .filter(
+                    (server) =>
+                        server.project_root === groupsRoot &&
+                        server.status.type !== "stopped",
+                )
+                .map((server) => server.name)
+                .sort();
+
+        await page.goto(
+            deviceBrowserUrl(ctx.agentName, path.join(groupsRoot, "main.foo")),
+        );
+        const banner = page.getByRole("region", { name: "Language server" });
+        // The preferred server is not installed, so the next one of its group is offered, and
+        // only one of the group although two would work.
+        await expect(banner).toContainText(
+            "Alpha and Linter language servers found",
+        );
+        await banner.getByRole("button", { name: "Start Alpha" }).click();
+        // The offer shrinks to what is left instead of disappearing with the first start.
+        await expect(banner).toContainText("Linter language server found");
+        await banner
+            .getByRole("button", { name: "Start", exact: true })
+            .click();
+        await expect(banner).toBeHidden();
+
+        /** The toolbar's button while both servers have the given states. */
+        const button = (states: string) =>
+            page.getByRole("button", { name: `Language servers: ${states}` });
+
+        await expect(button("Alpha: Running, Linter: Running")).toBeVisible();
+        expect(await liveNames()).toEqual(["Alpha", "Linter"]);
+
+        // Each server reports the same problem once, and neither report replaces the other.
+        const editor = page.getByLabel("File editor", { exact: true });
+        await expect(async () => {
+            await page.keyboard.press("Escape");
+            const menu = await openMenuOn(page, editor, "BROKEN");
+            await menu
+                .getByRole("button", { name: "Show hover information" })
+                .click();
+            const tooltip = page.getByRole("tooltip");
+            await expect(tooltip.getByText("Fake problem")).toHaveCount(2, {
+                timeout: 2000,
+            });
+            await expect(tooltip.getByText("Fake hover")).toHaveCount(2);
+        }).toPass();
+        await page.keyboard.press("Escape");
+
+        await button("Alpha: Running, Linter: Running").click();
+        const alpha = page.getByRole("group", { name: "Alpha" });
+        // A server that is not installed cannot take over.
+        await expect(alpha.getByText("Use Missing instead")).toBeHidden();
+        await alpha.getByRole("button", { name: "Use Beta instead" }).click();
+        await expect(button("Beta: Running, Linter: Running")).toBeVisible();
+        // The switch ends the server it replaces and leaves the companion alone.
+        expect(await liveNames()).toEqual(["Beta", "Linter"]);
+
+        await page.reload();
+        // The choice lasts although the other server is preferred by the configuration.
+        await button("Beta: Running, Linter: Running").click();
+        const linter = page.getByRole("group", { name: "Linter" });
+        await linter.getByRole("button", { name: "Stop" }).click();
+        await expect(
+            button("Beta: Running, Linter: Stopped on request"),
+        ).toBeVisible();
+        // Each server is stopped on its own.
+        expect(await liveNames()).toEqual(["Beta"]);
+
+        await button("Beta: Running").click();
+        await page
+            .getByRole("group", { name: "Beta" })
+            .getByRole("button", { name: "Configure" })
+            .click();
+        await expect(
+            page
+                .getByRole("dialog", { name: "Beta language server" })
+                .getByLabel("Group"),
+        ).toHaveValue("foo");
     });
 });

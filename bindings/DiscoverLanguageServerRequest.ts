@@ -2,7 +2,7 @@
 import type { LanguageServerDiscoverySpec } from "./LanguageServerDiscoverySpec";
 
 /**
- * Asks which language server fits one file. Answering never executes project code or the
+ * Asks which language servers fit one file. Answering never executes project code or the
  * language server, because opening a file must not run anything from its repository.
  */
 export type DiscoverLanguageServerRequest = { 
@@ -11,7 +11,8 @@ export type DiscoverLanguageServerRequest = {
  */
 path: string, 
 /**
- * Candidate server definitions matching this file's extension, in priority order.
+ * Candidate server definitions matching this file's extension, in priority order, which
+ * decides within a group.
  * When empty, built-in autodiscovery is used.
  */
 servers: Array<LanguageServerDiscoverySpec>, };

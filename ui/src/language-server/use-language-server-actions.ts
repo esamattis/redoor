@@ -1,4 +1,9 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import {
+    useMutation,
+    useMutationState,
+    useQueryClient,
+} from "@tanstack/react-query";
+import type { Mutation } from "@tanstack/react-query";
 
 import type { LanguageServerInfo } from "#bindings/LanguageServerInfo";
 import type { LanguageServerList } from "#bindings/LanguageServerList";
@@ -14,6 +19,8 @@ export type StartRun = {
     projectRoot: string;
     /** Set to restart: this run is stopped first, or only replaced if it stopped already. */
     replaces: string | null;
+    /** Live runs of the same group for the same file, which end first: only one may run. */
+    stops: readonly string[];
 };
 
 /**
@@ -32,9 +39,16 @@ export function useLanguageServerActions(agent: Agent) {
     const queryClient = useQueryClient();
     const listKey = queryKeys.languageServerList(agent.id);
 
+    const startKey = ["start-language-server", agent.id];
+
     const start = useMutation({
         ...NOW_OR_NEVER,
-        mutationFn: (run: StartRun) => {
+        mutationKey: startKey,
+        mutationFn: async (run: StartRun) => {
+            for (const id of run.stops) {
+                await agent.deleteLanguageServer(id);
+            }
+
             const request = startRequest(run.config, run.projectRoot);
 
             return run.replaces === null
@@ -49,7 +63,8 @@ export function useLanguageServerActions(agent: Agent) {
                     ...(list?.servers ?? []).filter(
                         (server) =>
                             server.id !== started.id &&
-                            server.id !== run.replaces,
+                            server.id !== run.replaces &&
+                            !run.stops.includes(server.id),
                     ),
                     started,
                 ],
@@ -65,5 +80,15 @@ export function useLanguageServerActions(agent: Agent) {
         onSettled: () => invalidateLanguageServers(queryClient, agent.id),
     });
 
-    return { start, remove };
+    // `start` only tells about its latest call, while a file's servers are started one after
+    // the other without waiting.
+    const starting = useMutationState<
+        StartRun | undefined,
+        Mutation<LanguageServerInfo, Error, StartRun>
+    >({
+        filters: { mutationKey: startKey, status: "pending" },
+        select: (mutation) => mutation.state.variables,
+    }).filter((run) => run !== undefined);
+
+    return { start, starting, remove };
 }

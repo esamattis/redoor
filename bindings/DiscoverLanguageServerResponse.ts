@@ -2,6 +2,16 @@
 import type { LanguageServerCandidate } from "./LanguageServerCandidate";
 
 /**
- * The language server that fits a file, if one matches its language and project.
+ * The language servers that fit a file; both lists are empty when none matches its language
+ * and project.
  */
-export type DiscoverLanguageServerResponse = { candidate: LanguageServerCandidate | null, };
+export type DiscoverLanguageServerResponse = { 
+/**
+ * The servers to use together: the preferred one of every group and each one without a
+ * group.
+ */
+candidates: Array<LanguageServerCandidate>, 
+/**
+ * The other matches of those groups, so people can switch to one of them.
+ */
+alternatives: Array<LanguageServerCandidate>, };

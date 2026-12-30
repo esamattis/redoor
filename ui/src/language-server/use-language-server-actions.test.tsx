@@ -74,6 +74,7 @@ test("a click while offline fails at once and is never sent later", async () => 
             config,
             projectRoot: "/app",
             replaces: null,
+            stops: [],
         });
         hook.result.current.remove.mutate("1");
     });
@@ -89,4 +90,52 @@ test("a click while offline fails at once and is never sent later", async () => 
     await act(() => queryClient.resumePausedMutations());
     // A server that starts minutes after the click would be starting by itself.
     expect(fetchMock).toHaveBeenCalledTimes(2);
+});
+
+test("every start in progress is known, not only the latest", async () => {
+    onTestFinished(() => {
+        vi.restoreAllMocks();
+        cleanup();
+    });
+
+    // Never answers, so both starts stay in progress.
+    vi.spyOn(globalThis, "fetch").mockReturnValue(
+        new Promise<Response>(() => {
+            // Left open on purpose.
+        }),
+    );
+    const queryClient = new QueryClient();
+    const agent = new Agent("http://localhost", info);
+
+    const hook = renderHook(() => useLanguageServerActions(agent), {
+        wrapper: (props: { children: React.ReactNode }) => (
+            <QueryClientProvider client={queryClient}>
+                {props.children}
+            </QueryClientProvider>
+        ),
+    });
+
+    const config = premadeLanguageServer("typescript");
+
+    if (config === null) {
+        throw new Error("missing premade typescript config");
+    }
+
+    act(() => {
+        for (const id of ["first", "companion"]) {
+            hook.result.current.start.mutate({
+                config: { ...config, id },
+                projectRoot: "/app",
+                replaces: null,
+                stops: [],
+            });
+        }
+    });
+
+    // Otherwise the first server would be offered again while it starts.
+    await waitFor(() =>
+        expect(
+            hook.result.current.starting.map((run) => run.config.id),
+        ).toEqual(["first", "companion"]),
+    );
 });

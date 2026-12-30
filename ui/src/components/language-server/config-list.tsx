@@ -29,6 +29,7 @@ type DialogState =
 const EMPTY_NEW_CONFIG: LanguageServerConfig = {
     id: "",
     name: "",
+    group: null,
     agentId: null,
     path: null,
     command: [],

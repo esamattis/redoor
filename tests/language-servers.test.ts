@@ -88,12 +88,13 @@ describe("language server discovery", () => {
             JSON.stringify({ version: "5.9.0" }),
         );
 
-        const found = await agent.discoverLanguageServer(
+        const found = await agent.discoverLanguageServers(
             join(root, "src/main.ts"),
         );
 
         // The path need not exist yet; the editor asks for new files too.
-        expect(found.candidate).toMatchObject({
+        expect(found.candidates).toHaveLength(1);
+        expect(found.candidates[0]).toMatchObject({
             config_id: "typescript",
             name: "TypeScript",
             project_root: root,
@@ -101,20 +102,21 @@ describe("language server discovery", () => {
             version: "5.9.0",
         });
         // The user learns that an upgrade would help.
-        expect(found.candidate?.problem).toContain("7");
+        expect(found.candidates[0]?.problem).toContain("7");
 
         // Custom specs discover arbitrary languages by root markers and keep project root separate from scope.
         const customRoot = join(root, "worktrees/feat-a");
         mkdirSync(join(customRoot, "cmd"), { recursive: true });
         writeFileSync(join(customRoot, "go.mod"), "module example.com/a\n");
 
-        const custom = await agent.discoverLanguageServer(
+        const custom = await agent.discoverLanguageServers(
             join(customRoot, "cmd/main.go"),
             {
                 servers: [
                     {
                         id: "gopls",
                         name: "gopls",
+                        group: null,
                         command: [process.execPath],
                         root_markers: ["go.mod"],
                         scope_path: join(root, "worktrees"),
@@ -123,7 +125,7 @@ describe("language server discovery", () => {
             },
         );
 
-        expect(custom.candidate).toMatchObject({
+        expect(custom.candidates[0]).toMatchObject({
             config_id: "gopls",
             name: "gopls",
             project_root: customRoot,
@@ -133,11 +135,62 @@ describe("language server discovery", () => {
 
         // Unsupported languages have no candidate rather than an error.
         expect(
-            (await agent.discoverLanguageServer(join(root, "a.txt"))).candidate,
-        ).toBeNull();
+            await agent.discoverLanguageServers(join(root, "a.txt")),
+        ).toEqual({ candidates: [], alternatives: [] });
         await expect(
-            agent.discoverLanguageServer("relative.ts"),
+            agent.discoverLanguageServers("relative.ts"),
         ).rejects.toMatchObject({ status: 400 });
+    });
+
+    it("prefers installed servers within a group and adds companions", async () => {
+        const root = project("discover-groups");
+        writeFileSync(join(root, "app.toml"), "");
+
+        /** A definition for the project, installed when its program exists. */
+        const spec = (id: string, group: string | null, program: string) => ({
+            id,
+            name: id,
+            group,
+            command: [program],
+            root_markers: ["app.toml"],
+            scope_path: null,
+        });
+
+        const found = await agent.discoverLanguageServers(
+            join(root, "main.foo"),
+            {
+                servers: [
+                    spec("missing", "main", "/does/not/exist"),
+                    spec("installed", "main", process.execPath),
+                    spec("spare", "main", process.execPath),
+                    spec("companion", null, process.execPath),
+                    spec("linter", "lint", "/does/not/exist"),
+                ],
+            },
+        );
+
+        // One server per group, and a missing one must not hide one that works. The linter has
+        // no installed alternative, so its problem is what the user needs to see.
+        expect(
+            found.candidates.map((candidate) => [
+                candidate.config_id,
+                candidate.executable !== null,
+            ]),
+        ).toEqual([
+            ["installed", true],
+            ["companion", true],
+            ["linter", false],
+        ]);
+        // The rest of the group stays available for switching.
+        expect(
+            found.alternatives.map((candidate) => [
+                candidate.config_id,
+                candidate.group,
+            ]),
+        ).toEqual([
+            ["missing", "main"],
+            ["spare", "main"],
+        ]);
     });
 });
 
