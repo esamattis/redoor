@@ -40,6 +40,9 @@ const info: AgentInfoResponse = {
     duplicate_id: null,
 };
 
+/** The user's limits, which these tests do not look at. */
+const timeouts = { idle_minutes: 60, detached_minutes: 10 };
+
 test("a click while offline fails at once and is never sent later", async () => {
     onTestFinished(() => {
         onlineManager.setOnline(true);
@@ -54,7 +57,7 @@ test("a click while offline fails at once and is never sent later", async () => 
     const queryClient = new QueryClient();
     const agent = new Agent("http://localhost", info);
 
-    const hook = renderHook(() => useLanguageServerActions(agent), {
+    const hook = renderHook(() => useLanguageServerActions(agent, timeouts), {
         wrapper: (props: { children: React.ReactNode }) => (
             <QueryClientProvider client={queryClient}>
                 {props.children}
@@ -107,7 +110,7 @@ test("every start in progress is known, not only the latest", async () => {
     const queryClient = new QueryClient();
     const agent = new Agent("http://localhost", info);
 
-    const hook = renderHook(() => useLanguageServerActions(agent), {
+    const hook = renderHook(() => useLanguageServerActions(agent, timeouts), {
         wrapper: (props: { children: React.ReactNode }) => (
             <QueryClientProvider client={queryClient}>
                 {props.children}

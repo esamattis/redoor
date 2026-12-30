@@ -684,7 +684,8 @@ pub struct ListLanguageServers {}
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StartLanguageServer {
     #[serde(flatten)]
-    pub request: StartLanguageServerRequest,
+    /// Boxed because every command would otherwise take the space of this large one.
+    pub request: Box<StartLanguageServerRequest>,
 }
 
 /// Stops run `id` if it still runs, waits for it and starts a new one with a new id.
@@ -692,7 +693,8 @@ pub struct StartLanguageServer {
 pub struct RestartLanguageServer {
     pub id: LanguageServerId,
     #[serde(flatten)]
-    pub request: StartLanguageServerRequest,
+    /// Boxed because every command would otherwise take the space of this large one.
+    pub request: Box<StartLanguageServerRequest>,
 }
 
 /// Stops a running language server, or forgets one that already stopped; answers whether
@@ -1058,7 +1060,8 @@ mod tests {
             "message": "Exited with code 1", "at": 2}, "started_at": 1, "last_used_at": 1,
             "attached": false, "activity": {"title": "Indexing", "message": null,
             "percentage": 3}, "usage": {"memory_bytes": 1, "cpu_percent": 12.5,
-            "process_count": 2}});
+            "process_count": 2},
+            "timeouts": {"idle_minutes": 60, "detached_minutes": null}});
         assert_round_trip::<StartLanguageServer>(server.clone());
         assert_round_trip::<ListLanguageServers>(json!({"servers": [server]}));
         assert_round_trip::<LanguageServerLogs>(json!({"lines": [

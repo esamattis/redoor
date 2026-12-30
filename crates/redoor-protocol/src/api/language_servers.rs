@@ -6,6 +6,7 @@
 use crate::ids::{LanguageServerId, UnixTimestampMillis};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::num::NonZeroU32;
 use ts_rs::TS;
 
 /// One language server definition the browser asks the agent to check against a file.
@@ -77,6 +78,31 @@ pub struct LanguageServerCandidate {
     pub problem: Option<String>,
 }
 
+/// How long a language server is kept without use, so people can trade the device's memory
+/// against waiting for a project to load again. `None` never stops it for that reason.
+///
+/// A missing value means its default, which is also what an agent does that does not know
+/// these limits. Zero is not a value, because such a server would stop before it is used.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(default)]
+#[ts(export)]
+pub struct LanguageServerTimeouts {
+    /// Minutes since the last use, whether or not an editor window is attached.
+    pub idle_minutes: Option<NonZeroU32>,
+    /// Minutes without an attached editor window, such as during a page reload.
+    pub detached_minutes: Option<NonZeroU32>,
+}
+
+impl Default for LanguageServerTimeouts {
+    /// Long enough for a break or a reload without keeping forgotten servers around.
+    fn default() -> Self {
+        Self {
+            idle_minutes: NonZeroU32::new(60),
+            detached_minutes: NonZeroU32::new(10),
+        }
+    }
+}
+
 /// Starts a language server, or returns the one already running for the same config id and root.
 ///
 /// The configuration travels with the request instead of living on the agent, because
@@ -111,6 +137,9 @@ pub struct StartLanguageServerRequest {
     /// File extensions to watch when `watch_files` is enabled (lowercase, without leading dot).
     #[serde(default)]
     pub watch_extensions: Vec<String>,
+    /// When the server is stopped by itself.
+    #[serde(default)]
+    pub timeouts: LanguageServerTimeouts,
 }
 
 /// Where a language server is in its life.
@@ -137,9 +166,9 @@ pub enum LanguageServerStatus {
 pub enum LanguageServerStopReason {
     /// Someone stopped or restarted it.
     Requested,
-    /// Attached, but not used for an hour.
+    /// Not used for longer than its idle limit.
     Idle,
-    /// No window was attached for ten minutes.
+    /// No window was attached for longer than its detach limit.
     Detached,
     /// It could not start or exited by itself.
     Failed,
@@ -196,6 +225,10 @@ pub struct LanguageServerInfo {
     pub activity: Option<LanguageServerActivity>,
     /// `None` once the server stopped or when the platform does not tell.
     pub usage: Option<LanguageServerUsage>,
+    /// The limits it was started with, which later changes of the user's settings do not
+    /// affect.
+    #[serde(default)]
+    pub timeouts: LanguageServerTimeouts,
 }
 
 /// Every language server of an agent, running ones and recently stopped ones, oldest first.

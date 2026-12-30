@@ -176,6 +176,70 @@ exec "${process.execPath}" "${FAKE_SERVER}" "$@"
         await expect(configCard).toBeHidden();
     });
 
+    test("starts servers with the limits chosen in Preferences", async ({
+        page,
+    }) => {
+        const limitsRoot = path.join(ctx.testDirPath, "limits");
+        await fs.mkdir(limitsRoot);
+        await fs.writeFile(path.join(limitsRoot, "custom.root"), "");
+        await fs.writeFile(path.join(limitsRoot, "main.foo"), "");
+        await api.updateUserState({
+            state: {
+                ...defaultUserState,
+                languageServers: [
+                    {
+                        id: "limits",
+                        name: "Limits",
+                        group: null,
+                        agentId: ctx.agentId,
+                        path: limitsRoot,
+                        command: [process.execPath, FAKE_SERVER],
+                        languages: { foo: "foo" },
+                        rootMarkers: ["custom.root"],
+                        settingsSections: [],
+                        watchFiles: false,
+                        suggest: true,
+                        env: {},
+                        settings: null,
+                    },
+                ],
+            },
+        });
+
+        await page.goto(`${API_BASE_URL}/settings/preferences`);
+        await page.getByLabel("Stop when unused for").selectOption("4 hours");
+        await page
+            .getByLabel("Stop without an open editor after")
+            .selectOption("Never");
+        // Both choices must be saved before the page is left.
+        await expect
+            .poll(async () => (await api.getUserState()).state)
+            .toMatchObject({
+                languageServerIdleMinutes: 240,
+                languageServerDetachedMinutes: null,
+            });
+
+        await page.goto(
+            deviceBrowserUrl(ctx.agentName, path.join(limitsRoot, "main.foo")),
+        );
+        await page
+            .getByRole("region", { name: "Language server" })
+            .getByRole("button", { name: "Start", exact: true })
+            .click();
+        await expect(
+            page.getByRole("button", {
+                name: "Limits language server: Running",
+            }),
+        ).toBeVisible();
+
+        // The agent enforces the limits, so it has to know the user's choice.
+        expect(
+            (await listServers()).find(
+                (server) => server.project_root === limitsRoot,
+            )?.timeouts,
+        ).toEqual({ idle_minutes: 240, detached_minutes: null });
+    });
+
     test("runs companions side by side and one server of a group at a time", async ({
         page,
     }) => {

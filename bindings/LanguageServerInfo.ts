@@ -2,6 +2,7 @@
 import type { LanguageServerActivity } from "./LanguageServerActivity";
 import type { LanguageServerId } from "./LanguageServerId";
 import type { LanguageServerStatus } from "./LanguageServerStatus";
+import type { LanguageServerTimeouts } from "./LanguageServerTimeouts";
 import type { LanguageServerUsage } from "./LanguageServerUsage";
 import type { UnixTimestampMillis } from "./UnixTimestampMillis";
 
@@ -40,4 +41,9 @@ activity: LanguageServerActivity | null,
 /**
  * `None` once the server stopped or when the platform does not tell.
  */
-usage: LanguageServerUsage | null, };
+usage: LanguageServerUsage | null, 
+/**
+ * The limits it was started with, which later changes of the user's settings do not
+ * affect.
+ */
+timeouts: LanguageServerTimeouts, };

@@ -705,6 +705,14 @@ export const MAX_AUTO_CLOSE_HOURS = 24 * 365;
  */
 export const TOUCH_REFRESH_MS = 10 * 60 * 1000;
 
+/** A language server limit: whole minutes within what the agent accepts, or null for none. */
+const languageServerMinutesSchema = z
+    .number()
+    .int()
+    .min(1)
+    .max(365 * 24 * 60)
+    .nullable();
+
 /** Known UI preferences; extra server keys are ignored until they have a schema. */
 export const userStateSchema = z.object({
     showHiddenFiles: z.boolean().catch(true),
@@ -720,6 +728,10 @@ export const userStateSchema = z.object({
         .min(MIN_AUTO_CLOSE_HOURS)
         .max(MAX_AUTO_CLOSE_HOURS)
         .catch(24),
+    /** Minutes an unused language server is kept, or null to never stop it for that. */
+    languageServerIdleMinutes: languageServerMinutesSchema.catch(60),
+    /** Minutes a language server is kept without an editor window, or null for forever. */
+    languageServerDetachedMinutes: languageServerMinutesSchema.catch(10),
     wrapEditorLines: z.boolean().catch(false),
     /**
      * Whether diffs start with an edited line as one row marking the changed words, instead

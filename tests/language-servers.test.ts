@@ -231,6 +231,27 @@ describe("language server lifecycle", () => {
         expect(sampled?.cpu_percent).toBeGreaterThanOrEqual(0);
     });
 
+    it("keeps the limits a server was started with", async () => {
+        const limits = { idle_minutes: null, detached_minutes: 45 };
+
+        const server = await startServer(
+            agent,
+            fakeServerRequest(project("limits"), { timeouts: limits }),
+        );
+
+        // The limits, also "never", have to reach the agent, which enforces them.
+        expect((await findServer(agent, server.id))?.timeouts).toEqual(limits);
+
+        // Zero would stop the server before anyone could use it.
+        await expect(
+            agent.startLanguageServer(
+                fakeServerRequest(project("no-limits"), {
+                    timeouts: { idle_minutes: 0, detached_minutes: 10 },
+                }),
+            ),
+        ).rejects.toThrow();
+    });
+
     it("passes the environment and settings but never the agent token", async () => {
         const root = project("environment");
 

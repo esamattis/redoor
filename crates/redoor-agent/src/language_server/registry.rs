@@ -325,6 +325,7 @@ impl PreparedStart {
             attached: false,
             activity: None,
             usage: None,
+            timeouts: request.timeouts,
         };
         match started {
             Ok(io) => {
@@ -449,6 +450,7 @@ mod tests {
             settings_sections: vec!["rust-analyzer".into()],
             watch_files: false,
             watch_extensions: vec![],
+            timeouts: Default::default(),
         }
     }
 

@@ -1,7 +1,8 @@
 import type { LanguageServerDiscoverySpec } from "#bindings/LanguageServerDiscoverySpec";
+import type { LanguageServerTimeouts } from "#bindings/LanguageServerTimeouts";
 import type { StartLanguageServerRequest } from "#bindings/StartLanguageServerRequest";
 import { languageServerSettingsSchema } from "#ui/user-state";
-import type { LanguageServerConfig } from "#ui/user-state";
+import type { LanguageServerConfig, UserState } from "#ui/user-state";
 
 /** The parts of a configuration that are typed as text in the dialog. */
 export type LanguageServerConfigText = {
@@ -330,10 +331,24 @@ export function discoverySpec(
     };
 }
 
+/** The user's limits in the form the agent takes them. */
+export function languageServerTimeouts(
+    userState: Pick<
+        UserState,
+        "languageServerIdleMinutes" | "languageServerDetachedMinutes"
+    >,
+): LanguageServerTimeouts {
+    return {
+        idle_minutes: userState.languageServerIdleMinutes,
+        detached_minutes: userState.languageServerDetachedMinutes,
+    };
+}
+
 /** Builds the start request; the configuration travels with it, since the agent has none. */
 export function startRequest(
     config: LanguageServerConfig,
     projectRoot: string,
+    timeouts: LanguageServerTimeouts,
 ): StartLanguageServerRequest {
     const watchExtensions = config.watchFiles
         ? [
@@ -354,5 +369,6 @@ export function startRequest(
         settings_sections: config.settingsSections,
         watch_files: config.watchFiles,
         watch_extensions: watchExtensions,
+        timeouts,
     };
 }

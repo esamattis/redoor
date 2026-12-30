@@ -22,6 +22,7 @@ import {
     waitForUserStatePersist,
 } from "#ui/user-state";
 import type { UserState } from "#ui/user-state";
+import { formatMinutes } from "#ui/utils/agent-time";
 
 export const Route = createFileRoute("/_app/settings/preferences")({
     component: PreferencesPage,
@@ -33,16 +34,13 @@ export const Route = createFileRoute("/_app/settings/preferences")({
  */
 const AUTO_CLOSE_HOUR_CHOICES = [1, 4, 8, 12, 24, 48, 72, 168, 336, 720];
 
-/** Spells an hour count the way people say it, so 168 reads as "7 days". */
-function formatHours(hours: number) {
-    if (hours % 24 === 0) {
-        const days = hours / 24;
+/** Limits offered for stopping a language server that is not used. */
+const LANGUAGE_SERVER_IDLE_MINUTE_CHOICES = [15, 30, 60, 120, 240, 480, 1440];
 
-        return days === 1 ? "1 day" : `${String(days)} days`;
-    }
-
-    return hours === 1 ? "1 hour" : `${String(hours)} hours`;
-}
+/** Limits offered for stopping a language server without an editor window. */
+const LANGUAGE_SERVER_DETACHED_MINUTE_CHOICES = [
+    1, 5, 10, 30, 60, 240, 480, 1440,
+];
 
 /**
  * The user state for the preferences page, with a setter that confirms each change once it
@@ -166,7 +164,7 @@ function PreferencesPage() {
                         >
                             {hourChoices.map((hours) => (
                                 <option key={hours} value={String(hours)}>
-                                    {formatHours(hours)}
+                                    {formatMinutes(hours * 60)}
                                 </option>
                             ))}
                         </Select>
@@ -225,6 +223,34 @@ function PreferencesPage() {
                     title="Language servers"
                     icon={<Braces className="h-5 w-5" aria-hidden="true" />}
                 >
+                    <MinutesField
+                        label="Stop when unused for"
+                        value={userState.languageServerIdleMinutes}
+                        choices={LANGUAGE_SERVER_IDLE_MINUTE_CHOICES}
+                        onChange={(minutes) => {
+                            setUserState((current) => ({
+                                ...current,
+                                languageServerIdleMinutes: minutes,
+                            }));
+                        }}
+                    />
+                    <MinutesField
+                        label="Stop without an open editor after"
+                        value={userState.languageServerDetachedMinutes}
+                        choices={LANGUAGE_SERVER_DETACHED_MINUTE_CHOICES}
+                        onChange={(minutes) => {
+                            setUserState((current) => ({
+                                ...current,
+                                languageServerDetachedMinutes: minutes,
+                            }));
+                        }}
+                    />
+                    <p className="mt-1 mb-4 px-2 text-xs text-slate-500">
+                        Whichever limit is reached first stops the server. A
+                        server that keeps running answers at once but uses the
+                        device&apos;s memory. Changes apply to servers started
+                        or restarted afterwards.
+                    </p>
                     <LanguageServerConfigList />
                 </PreferenceSection>
             </div>
@@ -307,6 +333,54 @@ map ö ^`}
                 </ul>
             ) : null}
         </>
+    );
+}
+
+/** The option value that stands for null, which a native select cannot hold. */
+const NEVER = "never";
+
+/** A labeled choice of how long something is kept, with "Never" for no limit. */
+function MinutesField(props: {
+    label: string;
+    /** The chosen minutes, or null for never. */
+    value: number | null;
+    choices: readonly number[];
+    onChange: (minutes: number | null) => void;
+}) {
+    const id = React.useId();
+    const { value } = props;
+
+    // A limit set outside these steps, such as by an older choice list, stays selectable.
+    const choices =
+        value === null || props.choices.includes(value)
+            ? props.choices
+            : [...props.choices, value].sort((a, b) => a - b);
+
+    return (
+        <div className="flex flex-col gap-2 px-2 py-1 @xl:flex-row @xl:items-center @xl:justify-between @xl:gap-3">
+            <label htmlFor={id} className="text-sm text-slate-300">
+                {props.label}
+            </label>
+            <Select
+                id={id}
+                value={value === null ? NEVER : String(value)}
+                containerClassName="w-full @xl:w-48"
+                onChange={(event) => {
+                    props.onChange(
+                        event.target.value === NEVER
+                            ? null
+                            : Number(event.target.value),
+                    );
+                }}
+            >
+                {choices.map((minutes) => (
+                    <option key={minutes} value={String(minutes)}>
+                        {formatMinutes(minutes)}
+                    </option>
+                ))}
+                <option value={NEVER}>Never</option>
+            </Select>
+        </div>
     );
 }
 

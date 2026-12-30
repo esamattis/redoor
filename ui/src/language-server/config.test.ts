@@ -165,7 +165,10 @@ test("builds discovery specs and start requests from a generic config", () => {
     });
 
     // A worktree runs in its own project root while using the parent scope's config.
-    expect(startRequest(scoped, "/home/code/worktrees/feat-a")).toEqual({
+    const timeouts = { idle_minutes: 30, detached_minutes: null };
+    expect(
+        startRequest(scoped, "/home/code/worktrees/feat-a", timeouts),
+    ).toEqual({
         config_id: "typescript",
         name: "TypeScript",
         project_root: "/home/code/worktrees/feat-a",
@@ -185,6 +188,7 @@ test("builds discovery specs and start requests from a generic config", () => {
             "jsx",
             "json",
         ],
+        timeouts,
     });
 });
 

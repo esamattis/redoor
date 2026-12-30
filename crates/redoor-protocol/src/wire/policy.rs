@@ -318,20 +318,23 @@ mod tests {
             modified_nanoseconds: 5,
             is_directory: false,
         };
-        let start = || StartLanguageServerRequest {
-            config_id: "typescript".into(),
-            name: "TypeScript".into(),
-            project_root: path(),
-            command: vec![
-                "./node_modules/.bin/tsc".into(),
-                "--lsp".into(),
-                "--stdio".into(),
-            ],
-            env: Default::default(),
-            settings: serde_json::Value::Null,
-            settings_sections: vec![],
-            watch_files: false,
-            watch_extensions: vec![],
+        let start = || {
+            Box::new(StartLanguageServerRequest {
+                config_id: "typescript".into(),
+                name: "TypeScript".into(),
+                project_root: path(),
+                command: vec![
+                    "./node_modules/.bin/tsc".into(),
+                    "--lsp".into(),
+                    "--stdio".into(),
+                ],
+                env: Default::default(),
+                settings: serde_json::Value::Null,
+                settings_sections: vec![],
+                watch_files: false,
+                watch_extensions: vec![],
+                timeouts: Default::default(),
+            })
         };
         let server = crate::ids::LanguageServerId::new();
         vec![

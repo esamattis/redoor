@@ -21,12 +21,13 @@ use redoor_core::log;
 use redoor_protocol::{
     api::language_servers::{
         LanguageServerActivity, LanguageServerEvent, LanguageServerInfo, LanguageServerLogSource,
-        LanguageServerStatus, LanguageServerStopReason,
+        LanguageServerStatus, LanguageServerStopReason, LanguageServerTimeouts,
     },
     ids::UnixTimestampMillis,
     wire::{log::Level, stream::MAX_TRANSFER_FRAME_PAYLOAD_BYTES},
 };
 use std::collections::{HashSet, VecDeque};
+use std::num::NonZeroU32;
 use std::sync::{
     Arc, Mutex,
     atomic::{AtomicBool, Ordering},
@@ -37,10 +38,6 @@ use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinSet;
 use tokio::time::Instant;
 
-/// How long a server may go without being used before it is stopped.
-pub(crate) const IDLE_LIMIT: Duration = Duration::from_secs(60 * 60);
-/// How long a server is kept for a window to come back, such as after a page reload.
-pub(crate) const DETACHED_LIMIT: Duration = Duration::from_secs(10 * 60);
 /// How long a server may take to answer `initialize`.
 pub(crate) const INITIALIZE_TIMEOUT: Duration = Duration::from_secs(60);
 /// How long a stopping server may take to answer `shutdown`.
@@ -203,6 +200,7 @@ pub(crate) fn spawn_session(
         config.settings_sections,
     );
     let initialize = proxy.initialize();
+    let timeouts = info.timeouts;
     let (info_tx, info_rx) = watch::channel(info);
     let (to_server, server_input) = mpsc::channel(1);
     let (server_output, from_server) = mpsc::channel(1);
@@ -239,6 +237,7 @@ pub(crate) fn spawn_session(
         attached: watch::channel(false).0,
         initialize_deadline: Some(now + INITIALIZE_TIMEOUT),
         exit_deadline: None,
+        timeouts,
         last_used: now,
         detached_since: Some(now),
         tasks,
@@ -322,6 +321,8 @@ struct Session {
     initialize_deadline: Option<Instant>,
     /// When a server that closed its output but still runs is given up.
     exit_deadline: Option<Instant>,
+    /// The user's limits for stopping the server by itself.
+    timeouts: LanguageServerTimeouts,
     last_used: Instant,
     /// `None` while a window is attached.
     detached_since: Option<Instant>,
@@ -356,7 +357,7 @@ impl Session {
             biased;
             command = self.commands.recv() => self.handle_command(command),
             exit = recv_once(&mut self.exit) => Some(self.exited(exit)),
-            () = tokio::time::sleep_until(deadline) => self.deadline_passed(),
+            () = sleep_until(deadline) => self.deadline_passed(),
             () = closed(output) => {
                 self.detach();
                 None
@@ -383,18 +384,30 @@ impl Session {
         }
     }
 
-    /// The next moment something has to happen by itself.
-    fn next_deadline(&self) -> Instant {
+    /// When the server has gone unused for too long; `None` if it may forever.
+    fn idle_deadline(&self) -> Option<Instant> {
+        Some(self.last_used + minutes(self.timeouts.idle_minutes?))
+    }
+
+    /// When a window has been missing for too long; `None` while one is attached or if it
+    /// may be missing forever.
+    fn detached_deadline(&self) -> Option<Instant> {
+        Some(self.detached_since? + minutes(self.timeouts.detached_minutes?))
+    }
+
+    /// The next moment something has to happen by itself, if there is one.
+    fn next_deadline(&self) -> Option<Instant> {
         [
             self.initialize_deadline,
             self.exit_deadline,
-            self.detached_since.map(|since| since + DETACHED_LIMIT),
+            self.detached_deadline(),
+            self.idle_deadline(),
             self.diagnostics.deadline(),
             self.activity.deadline(),
         ]
         .into_iter()
         .flatten()
-        .fold(self.last_used + IDLE_LIMIT, Instant::min)
+        .min()
     }
 
     /// Acts on whatever deadline has passed.
@@ -410,16 +423,23 @@ impl Session {
         if passed(self.exit_deadline) {
             return Some(Stop::failed("Closed its output without exiting"));
         }
-        if passed(self.detached_since.map(|since| since + DETACHED_LIMIT)) {
+        if let Some(limit) = self.timeouts.detached_minutes
+            && passed(self.detached_deadline())
+        {
             return Some(Stop {
                 reason: LanguageServerStopReason::Detached,
-                message: "No editor window was attached for 10 minutes".into(),
+                message: format!(
+                    "No editor window was attached for {}",
+                    describe_minutes(limit)
+                ),
             });
         }
-        if passed(Some(self.last_used + IDLE_LIMIT)) {
+        if let Some(limit) = self.timeouts.idle_minutes
+            && passed(self.idle_deadline())
+        {
             return Some(Stop {
                 reason: LanguageServerStopReason::Idle,
-                message: "Not used for an hour".into(),
+                message: format!("Not used for {}", describe_minutes(limit)),
             });
         }
         self.publish_activity();
@@ -873,6 +893,31 @@ async fn recv<T>(channel: Option<&mut mpsc::Receiver<T>>) -> Option<T> {
     }
 }
 
+/// The time a limit of the user's settings stands for.
+fn minutes(limit: NonZeroU32) -> Duration {
+    Duration::from_secs(u64::from(limit.get()) * 60)
+}
+
+/// Spells a limit in the largest unit that fits evenly, as the settings offer it, so the
+/// reason for a stop is recognized there.
+fn describe_minutes(limit: NonZeroU32) -> String {
+    let (count, unit) = match limit.get() {
+        minutes if minutes % (24 * 60) == 0 => (minutes / (24 * 60), "day"),
+        minutes if minutes % 60 == 0 => (minutes / 60, "hour"),
+        minutes => (minutes, "minute"),
+    };
+    let plural = if count == 1 { "" } else { "s" };
+    format!("{count} {unit}{plural}")
+}
+
+/// Waits for a deadline; never resolves without one.
+async fn sleep_until(deadline: Option<Instant>) {
+    match deadline {
+        Some(deadline) => tokio::time::sleep_until(deadline).await,
+        None => std::future::pending().await,
+    }
+}
+
 /// Receives a value sent once; never resolves after it was taken out.
 async fn recv_once<T>(channel: &mut Option<oneshot::Receiver<T>>) -> Option<T> {
     match channel {
@@ -904,6 +949,10 @@ mod tests {
     use redoor_protocol::ids::LanguageServerId;
     use serde_json::{Value, json};
     use tokio::io::{DuplexStream, ReadHalf, WriteHalf};
+
+    /// The default limits, which hold for requests that do not name any.
+    const IDLE_LIMIT: Duration = Duration::from_secs(60 * 60);
+    const DETACHED_LIMIT: Duration = Duration::from_secs(10 * 60);
 
     /// The test's end of a language server: it reads what the agent sends and writes what it
     /// likes, over in-memory pipes.
@@ -978,8 +1027,13 @@ mod tests {
         }
     }
 
-    /// Starts a session whose server is the returned peer.
+    /// Starts a session with the default limits whose server is the returned peer.
     fn start() -> (ServerHandle, Peer) {
+        start_with(LanguageServerTimeouts::default())
+    }
+
+    /// Starts a session with the given limits whose server is the returned peer.
+    fn start_with(timeouts: LanguageServerTimeouts) -> (ServerHandle, Peer) {
         let (stdin, input) = tokio::io::duplex(1024);
         let (stdout, output) = tokio::io::duplex(1024);
         let (stderr, stderr_output) = tokio::io::duplex(1024);
@@ -998,6 +1052,7 @@ mod tests {
             attached: false,
             activity: None,
             usage: None,
+            timeouts,
         };
         let io = ServerIo {
             stdin: Box::new(stdin),
@@ -1219,6 +1274,57 @@ mod tests {
         // Closing a document and the server's own output did not count.
         assert!(used.elapsed() >= IDLE_LIMIT);
         assert!(used.elapsed() < IDLE_LIMIT + SHUTDOWN_GRACE);
+    }
+
+    /// The user's limits replace the defaults, and the stop names them.
+    #[tokio::test(start_paused = true)]
+    async fn stops_after_the_configured_limits() {
+        let timeouts = LanguageServerTimeouts {
+            idle_minutes: NonZeroU32::new(120),
+            detached_minutes: NonZeroU32::new(1),
+        };
+        let (server, mut peer) = start_with(timeouts);
+        let started = Instant::now();
+        peer.initialize().await;
+        peer.shut_down().await;
+        let (reason, message) = stopped(&server).await;
+        assert_eq!(reason, LanguageServerStopReason::Detached);
+        assert!(message.ends_with("for 1 minute"), "{message}");
+        // The default would have kept it for ten minutes.
+        assert!(started.elapsed() < DETACHED_LIMIT);
+
+        let (server, mut peer) = start_with(timeouts);
+        let started = Instant::now();
+        peer.initialize().await;
+        let _window = attach(&server, false).await;
+        peer.shut_down().await;
+        let (reason, message) = stopped(&server).await;
+        assert_eq!(reason, LanguageServerStopReason::Idle);
+        assert!(message.ends_with("for 2 hours"), "{message}");
+        // The default would have ended it after an hour.
+        assert!(started.elapsed() >= IDLE_LIMIT * 2);
+    }
+
+    /// Without limits a server stays until someone stops it, and each limit is off on its own.
+    #[tokio::test(start_paused = true)]
+    async fn limits_can_be_turned_off() {
+        let (server, mut peer) = start_with(LanguageServerTimeouts {
+            idle_minutes: None,
+            detached_minutes: None,
+        });
+        peer.initialize().await;
+        tokio::time::sleep(IDLE_LIMIT * 24 * 30).await;
+        // Neither the missing window nor the missing use ended it.
+        assert!(!server.is_stopping());
+
+        let (server, mut peer) = start_with(LanguageServerTimeouts {
+            detached_minutes: None,
+            ..Default::default()
+        });
+        peer.initialize().await;
+        peer.shut_down().await;
+        // The idle limit also holds for a server that no window is attached to.
+        assert_eq!(stopped(&server).await.0, LanguageServerStopReason::Idle);
     }
 
     /// A program that never speaks LSP does not stay `starting` forever.

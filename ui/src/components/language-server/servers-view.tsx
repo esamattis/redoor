@@ -20,13 +20,14 @@ import { LanguageServerLog } from "#ui/components/language-server/server-log";
 import { Toast } from "#ui/components/toast";
 import { Tooltip } from "#ui/components/tooltip";
 import { activityText } from "#ui/language-server/activity";
+import { languageServerTimeouts } from "#ui/language-server/config";
 import { polledLanguageServerListQueryOptions } from "#ui/language-server/queries";
 import { isLiveServer } from "#ui/language-server/selection";
 import { stopText } from "#ui/language-server/status";
 import { useLanguageServerActions } from "#ui/language-server/use-language-server-actions";
 import { resolveLanguageServerConfig, useUserState } from "#ui/user-state";
 import type { LanguageServerConfig } from "#ui/user-state";
-import { formatElapsed, useNow } from "#ui/utils/agent-time";
+import { formatElapsed, formatMinutes, useNow } from "#ui/utils/agent-time";
 import { cn } from "#ui/utils/cn";
 import { getErrorMessage } from "#ui/utils/error";
 import { formatSize } from "#ui/utils/path";
@@ -57,6 +58,7 @@ function ServerFacts(props: { server: LanguageServerInfo }) {
     const { server } = props;
     const usage = server.usage;
     const cpu = usage?.cpu_percent ?? null;
+    const { idle_minutes: idle, detached_minutes: detached } = server.timeouts;
 
     return (
         <dl
@@ -83,13 +85,21 @@ function ServerFacts(props: { server: LanguageServerInfo }) {
             </Fact>
             <Fact
                 label="Last used"
-                tooltip="When an editor last opened or edited a file or asked something. A server unused for an hour is stopped."
+                tooltip={`When an editor last opened or edited a file or asked something. ${
+                    idle === null
+                        ? "This server is not stopped for being unused."
+                        : `This server is stopped after ${formatMinutes(idle)} without use.`
+                }`}
             >
                 {`${formatElapsed((now - server.last_used_at) / 1000)} ago`}
             </Fact>
             <Fact
                 label="Editor"
-                tooltip="Whether an editor window uses the server. Without one it is stopped after ten minutes."
+                tooltip={`Whether an editor window uses the server. ${
+                    detached === null
+                        ? "It is not stopped for having none."
+                        : `Without one it is stopped after ${formatMinutes(detached)}.`
+                }`}
             >
                 {server.attached ? "Attached" : "Not attached"}
             </Fact>
@@ -267,7 +277,10 @@ export function LanguageServersView(props: {
     );
 
     const [userState] = useUserState();
-    const actions = useLanguageServerActions(props.agent);
+    const actions = useLanguageServerActions(
+        props.agent,
+        languageServerTimeouts(userState),
+    );
 
     const [configured, setConfigured] =
         React.useState<LanguageServerInfo | null>(null);

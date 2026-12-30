@@ -18,6 +18,22 @@ export function formatElapsed(totalSeconds: number): string {
     return `${remainder}s`;
 }
 
+/** Spells a whole number of units with its noun. */
+function countOf(count: number, unit: string): string {
+    return `${String(count)} ${unit}${count === 1 ? "" : "s"}`;
+}
+
+/** Spells a chosen delay the way people say it, so 10080 minutes read as "7 days". */
+export function formatMinutes(minutes: number): string {
+    if (minutes % (24 * 60) === 0) {
+        return countOf(minutes / (24 * 60), "day");
+    }
+
+    return minutes % 60 === 0
+        ? countOf(minutes / 60, "hour")
+        : countOf(minutes, "minute");
+}
+
 /** Groups the server timestamps needed to describe an agent's connection recency. */
 type AgentRecency = {
     status: AgentConnectionStatus;

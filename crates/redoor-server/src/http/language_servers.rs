@@ -107,7 +107,9 @@ pub(crate) async fn start_handler(
     State(state): State<ServerState>,
     Json(request): Json<StartLanguageServerRequest>,
 ) -> Result<Json<LanguageServerInfo>, ApiError> {
-    let request = StartLanguageServer { request };
+    let request = StartLanguageServer {
+        request: Box::new(request),
+    };
     Ok(Json(state.agents.call(&agent_id, request).await?))
 }
 
@@ -120,7 +122,7 @@ pub(crate) async fn restart_handler(
 ) -> Result<Json<LanguageServerInfo>, ApiError> {
     let request = RestartLanguageServer {
         id: path.id()?,
-        request,
+        request: Box::new(request),
     };
     Ok(Json(state.agents.call(&agent_id, request).await?))
 }

@@ -2,8 +2,11 @@ import path from "node:path";
 
 import { ApiClient } from "#ui/api-client";
 import type { Agent } from "#ui/api-client";
-import { startRequest } from "#ui/language-server/config";
-import { premadeLanguageServer } from "#ui/user-state";
+import {
+    languageServerTimeouts,
+    startRequest,
+} from "#ui/language-server/config";
+import { defaultUserState, premadeLanguageServer } from "#ui/user-state";
 import { expect, test } from "./fixtures";
 import type { Page } from "./fixtures";
 import {
@@ -96,7 +99,13 @@ sharedThing();
 
         agent = found;
         serverId = (
-            await agent.startLanguageServer(startRequest(typescript, root))
+            await agent.startLanguageServer(
+                startRequest(
+                    typescript,
+                    root,
+                    languageServerTimeouts(defaultUserState),
+                ),
+            )
         ).id;
     });
 

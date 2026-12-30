@@ -7,6 +7,7 @@ import type { Mutation } from "@tanstack/react-query";
 
 import type { LanguageServerInfo } from "#bindings/LanguageServerInfo";
 import type { LanguageServerList } from "#bindings/LanguageServerList";
+import type { LanguageServerTimeouts } from "#bindings/LanguageServerTimeouts";
 import type { Agent } from "#ui/api-client";
 import { startRequest } from "#ui/language-server/config";
 import { invalidateLanguageServers } from "#ui/language-server/queries";
@@ -33,9 +34,12 @@ const NOW_OR_NEVER = { networkMode: "always", retry: false } as const;
 /**
  * The only way the UI starts, restarts or stops a language server. Both callers, the editor
  * and the device's view, run these from a click and nothing else, since a server must never
- * start by itself.
+ * start by itself. `timeouts` are the user's limits, which new runs start with.
  */
-export function useLanguageServerActions(agent: Agent) {
+export function useLanguageServerActions(
+    agent: Agent,
+    timeouts: LanguageServerTimeouts,
+) {
     const queryClient = useQueryClient();
     const listKey = queryKeys.languageServerList(agent.id);
 
@@ -49,7 +53,7 @@ export function useLanguageServerActions(agent: Agent) {
                 await agent.deleteLanguageServer(id);
             }
 
-            const request = startRequest(run.config, run.projectRoot);
+            const request = startRequest(run.config, run.projectRoot, timeouts);
 
             return run.replaces === null
                 ? agent.startLanguageServer(request)

@@ -619,6 +619,16 @@ test("revoking and approving drop lapsed approvals so the list stays bounded", (
 test("language server configs resolve by pure path-prefix precedence and migrate legacy entries", () => {
     // Documents from before language servers must load.
     expect(userStateSchema.parse({}).languageServers).toEqual([]);
+    // Null is a choice of its own (never), so only a missing or unusable limit is replaced.
+    expect(
+        userStateSchema.parse({
+            languageServerIdleMinutes: null,
+            languageServerDetachedMinutes: 0,
+        }),
+    ).toMatchObject({
+        languageServerIdleMinutes: null,
+        languageServerDetachedMinutes: 10,
+    });
 
     // Legacy entries are migrated to path-prefix scoped generic configs.
     const migrated = userStateSchema.parse({

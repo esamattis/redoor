@@ -4,7 +4,10 @@ import { getRouteApi } from "@tanstack/react-router";
 
 import type { LanguageServerInfo } from "#bindings/LanguageServerInfo";
 import type { Agent } from "#ui/api-client";
-import { discoverySpec } from "#ui/language-server/config";
+import {
+    discoverySpec,
+    languageServerTimeouts,
+} from "#ui/language-server/config";
 import {
     fileExtension,
     guessLanguageId,
@@ -275,7 +278,10 @@ export function useEditorLanguageServers(props: {
           })
         : [];
 
-    const actions = useLanguageServerActions(agent);
+    const actions = useLanguageServerActions(
+        agent,
+        languageServerTimeouts(userState),
+    );
 
     const projects = selections.flatMap((selection) =>
         describeProject(selection, {

@@ -24,7 +24,7 @@ export type EditorLanguageServerStatus =
 /** Says why a server stopped when the agent has no details of its own. */
 const stopReasonTexts = {
     requested: "Stopped on request",
-    idle: "Stopped after being unused for an hour",
+    idle: "Stopped after being unused for too long",
     detached: "Stopped because no window used it",
     failed: "Stopped unexpectedly",
 } satisfies Record<LanguageServerStopReason, string>;

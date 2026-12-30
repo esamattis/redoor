@@ -265,6 +265,7 @@ export function fakeServerRequest(
         settings_sections: ["rust-analyzer"],
         watch_files: false,
         watch_extensions: [],
+        timeouts: { idle_minutes: 60, detached_minutes: 10 },
         ...options,
     };
 }

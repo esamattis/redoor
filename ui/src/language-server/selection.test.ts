@@ -44,6 +44,7 @@ function server(id: string, root: string, live = true): LanguageServerInfo {
         attached: false,
         usage: null,
         activity: null,
+        timeouts: { idle_minutes: 60, detached_minutes: 10 },
     };
 }
 

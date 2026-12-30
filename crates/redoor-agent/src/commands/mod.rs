@@ -519,12 +519,12 @@ impl RunCommand for Command {
             }
             Command::StartLanguageServer(request::StartLanguageServer { request }) => {
                 Reply::of::<request::StartLanguageServer>(
-                    ctx.services.language_servers.start(request).await,
+                    ctx.services.language_servers.start(*request).await,
                 )
             }
             Command::RestartLanguageServer(request::RestartLanguageServer { id, request }) => {
                 Reply::of::<request::RestartLanguageServer>(
-                    ctx.services.language_servers.restart(id, request).await,
+                    ctx.services.language_servers.restart(id, *request).await,
                 )
             }
             Command::StopLanguageServer(request::StopLanguageServer { id }) => Reply::of::<
