@@ -365,12 +365,17 @@ function useEditorSearchWindowShortcuts(props: {
     findNextMatch: () => boolean;
     findPreviousMatch: () => boolean;
 }) {
-    /** Leaves the key alone while the editor is hidden, or the terminal or another handler owns it. */
+    /**
+     * Leaves the key alone while the editor is hidden, or the terminal or another handler owns
+     * it. Capture would also take it from an open dialog, whose Escape has to close the dialog
+     * and not the find panel behind it.
+     */
     const canClaim = (event: KeyboardEvent) =>
         props.captureFindKeys &&
         !event.defaultPrevented &&
         !isTerminalInputTarget(event.target) &&
-        !event.altKey;
+        !event.altKey &&
+        document.querySelector("dialog[open]") === null;
 
     const isMod = (event: KeyboardEvent) => event.ctrlKey || event.metaKey;
 

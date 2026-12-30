@@ -338,6 +338,27 @@ sharedThing();
         await expect(result).toBeFocused();
     });
 
+    test("closes with Escape before the find panel behind it", async ({
+        page,
+    }) => {
+        const editor = await openFile(page, "main.ts");
+        const { dialog, rows } = listFor(page, "sharedThing");
+        const findInput = page.getByLabel("Find in file");
+        await clickWord(page, editor, "sharedThing");
+        await page.keyboard.press("ControlOrMeta+f");
+        await expect(findInput).toBeFocused();
+        await clickWord(page, editor, "sharedThing");
+        await page.keyboard.press("Shift+F12");
+        await expect(rows).toHaveCount(3);
+        await rows.first().focus();
+        await page.keyboard.press("Escape");
+        await expect(dialog).toBeHidden();
+        // One press closes only the topmost layer.
+        await expect(findInput).toBeVisible();
+        await page.keyboard.press("Escape");
+        await expect(findInput).toBeHidden();
+    });
+
     test("shows unsaved text", async ({ page }) => {
         const codeRequests = countCodeRequests(page);
         const editor = await openFile(page, "edit.ts");
