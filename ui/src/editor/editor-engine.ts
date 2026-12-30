@@ -14,8 +14,28 @@ import { EditorView } from "@codemirror/view";
 import { getCM } from "@replit/codemirror-vim";
 import { EditorConfiguration } from "./editor-extensions";
 import type { EditorCallbacks, EditorSettings } from "./editor-extensions";
+import type { EditorPosition } from "./editor-position";
+import { flashLine, flashWord } from "./position-flash";
 import { storedBufferDataSchema } from "./stored-buffer";
 import type { StoredBufferData, StoredScroll } from "./stored-buffer";
+
+/**
+ * Finds the offset of one end of a position, clamped because the text may have changed since
+ * the link was made. An end without a column takes the rest of its line.
+ */
+function offsetOfPoint(
+    doc: Text,
+    point: { line: number; column?: number },
+    side: "start" | "end",
+) {
+    const line = doc.line(Math.min(point.line, doc.lines));
+
+    if (point.column === undefined) {
+        return side === "start" ? line.from : line.to;
+    }
+
+    return Math.min(line.from + point.column - 1, line.to);
+}
 
 /**
  * The CodeMirror half of the editor workspace. The workspace lives for the whole page, but
@@ -134,36 +154,53 @@ export class EditorEngine {
     }
 
     /**
-     * Selects the inbound `?line=` target and centers it so the opened location is obvious in
-     * a tall buffer. Returns the scroll effect so a later stash can keep it if it is not
-     * applied.
+     * Goes to the position a link or request names, clamped to the text, and centers its first
+     * line. A single place gets the caret and a short flash, and only a range is selected.
+     * Returns the scroll effect so a later stash can keep it if it is not applied.
      */
-    moveCaretToLine(
+    goToPosition(
         view: EditorView,
-        line: number,
+        position: EditorPosition,
     ): StateEffect<unknown> | null {
-        const lineCount = view.state.doc.lines;
+        const doc = view.state.doc;
 
         // Empty documents have no real line to reveal.
-        if (view.state.doc.length === 0 || lineCount < 1) {
+        if (doc.length === 0) {
             return null;
         }
 
-        const clamped = Math.min(Math.max(line, 1), lineCount);
-        const docLine = view.state.doc.line(clamped);
-        const effect = EditorView.scrollIntoView(docLine.from, { y: "center" });
+        // A range written backwards means the same text, also when it names whole lines.
+        const [first, last] =
+            position.end !== undefined && position.end.line < position.line
+                ? [position.end, position]
+                : [position, position.end];
+        const start = offsetOfPoint(doc, first, "start");
+        const end =
+            last === undefined ? start : offsetOfPoint(doc, last, "end");
+        const from = Math.min(start, end);
+        const to = Math.max(start, end);
+
+        const effect = EditorView.scrollIntoView(from, { y: "center" });
+
+        // A selected range is already easy to see.
+        const flashes =
+            position.end !== undefined
+                ? []
+                : position.column === undefined
+                  ? [flashLine(from)]
+                  : [flashWord(view.state, from)];
 
         view.dispatch({
-            selection: { anchor: docLine.from, head: docLine.to },
-            effects: effect,
+            selection: { anchor: from, head: to },
+            effects: [effect, ...flashes],
         });
 
         return effect;
     }
 
     /**
-     * Puts the caret back where a jump left it. Unlike a link's line it is not selected: the
-     * reader returns to their own place, and typing must not replace the line.
+     * Puts the caret back where a jump left it. Unlike a link's place it is not
+     * flashed, since the reader returns to their own place.
      */
     moveCaretToPlace(
         view: EditorView,

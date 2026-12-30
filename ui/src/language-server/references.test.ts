@@ -11,7 +11,13 @@ import {
 } from "./references";
 
 /** A place as a server reports it, with a line counted from zero. */
-const at = (uri: string, line: number) => ({ uri, range: { start: { line } } });
+const at = (uri: string, line: number, character = 0) => ({
+    uri,
+    range: {
+        start: { line, character },
+        end: { line, character: character + 2 },
+    },
+});
 
 /** Knows the text of no file, as when only other files refer to the symbol. */
 const nothingOpen = () => null;
@@ -21,11 +27,11 @@ test("lists every line once, the searched file first and the rest by path and li
         [
             at("file:///app/z.ts", 4),
             at("file:///app/b.ts", 10),
-            at("file:///app/b.ts", 2),
+            at("file:///app/b.ts", 2, 8),
             at("file:///app/%40lib/a.ts", 0),
             at("bundled:///lib.d.ts", 0),
-            // A second use on the same line, which has nothing new to show.
-            at("file:///app/b.ts", 2),
+            // A second use on the same line, which only needs another mark.
+            at("file:///app/b.ts", 2, 4),
             at("file:///app/m.ts", 9),
             at("file:///app/m.ts", 1),
         ],
@@ -40,6 +46,11 @@ test("lists every line once, the searched file first and the rest by path and li
         ["/app/b.ts", 3],
         ["/app/b.ts", 11],
         ["/app/z.ts", 5],
+    ]);
+    // Every use in the line is marked, and the first is where the result leads.
+    expect(references[3]?.uses).toEqual([
+        { from: 4, to: 6 },
+        { from: 8, to: 10 },
     ]);
     expect(total).toBe(6);
     // The reader should know that a place they cannot open was found.
@@ -120,9 +131,9 @@ test("rows are found by their path, their line and the lines around it", () => {
 
     const rows = referenceRows(
         [
-            { path: "/app/src/Main.ts", line: 7, code: null },
-            { path: "/app/top.ts", line: 1, code: null },
-            { path: "/application/lib.ts", line: 3, code: null },
+            { path: "/app/src/Main.ts", line: 7, uses: [], code: null },
+            { path: "/app/top.ts", line: 1, uses: [], code: null },
+            { path: "/application/lib.ts", line: 3, uses: [], code: null },
         ],
         { projectRoot: "/app", loaded: [loaded] },
     );

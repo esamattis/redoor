@@ -818,7 +818,7 @@ test.describe.serial("Agent management", () => {
         const secondPath = path.join(home, "queued second.txt");
         await fs.writeFile(firstPath, "First queued file");
         await fs.writeFile(secondPath, "Second queued file");
-        const firstUrl = `${WEB_BASE_URL}/agents/${VALID_AGENT}/browser/${encodeFilesystemPath(firstPath)}?line=1`;
+        const firstUrl = `${WEB_BASE_URL}/agents/${VALID_AGENT}/browser/${encodeFilesystemPath(firstPath)}#L1`;
         const secondUrl = `${WEB_BASE_URL}/agents/${VALID_AGENT}/browser/${encodeFilesystemPath(secondPath)}?view=details`;
         const secondTab = await context.newPage();
 

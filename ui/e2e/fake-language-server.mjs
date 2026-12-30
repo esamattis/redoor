@@ -13,7 +13,7 @@
  * - references follow comments such as `// other used in /path/file.ts:3-9`, one per file, with
  *   a line or a range of lines; every question is logged, so tests can count them
  */
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import process from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -76,7 +76,22 @@ function wordAt({ textDocument, position }) {
     return { text, word };
 }
 
-/** Lists the lines the comments of the document name for the word at a position. */
+/** Finds every use of a word in a line of a file, or the line's start when it has none. */
+function usesInLine(path, word, line) {
+    const text = documents.get(path) ?? readFileSync(path, "utf8");
+    const found = [...(text.split("\n")[line] ?? "").matchAll(word)];
+    const starts = found.length === 0 ? [0] : found.map(({ index }) => index);
+
+    return starts.map((character) => ({
+        uri: pathToFileURL(path).href,
+        range: {
+            start: { line, character },
+            end: { line, character: character + word.length },
+        },
+    }));
+}
+
+/** Lists the uses in the lines the comments of the document name for the word at a position. */
 function references(params) {
     const { text, word } = wordAt(params);
 
@@ -93,15 +108,8 @@ function references(params) {
     return [...text.matchAll(uses)].flatMap(([, path, first, last]) =>
         Array.from(
             { length: Number(last ?? first) - Number(first) + 1 },
-            (_, index) => {
-                const start = { line: Number(first) - 1 + index, character: 0 };
-
-                return {
-                    uri: pathToFileURL(path).href,
-                    range: { start, end: start },
-                };
-            },
-        ),
+            (_, index) => usesInLine(path, word, Number(first) - 1 + index),
+        ).flat(),
     );
 }
 

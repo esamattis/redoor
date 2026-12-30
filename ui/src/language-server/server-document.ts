@@ -17,8 +17,11 @@ import type { Tooltip } from "@codemirror/view";
 import { z } from "zod";
 
 import type { LanguageServerActivity } from "#bindings/LanguageServerActivity";
+import type { EditorPosition } from "#ui/editor/editor-position";
+import { flashWord } from "#ui/editor/position-flash";
 import { incompleteResultText } from "#ui/language-server/activity";
 import {
+    editorPositionOf,
     mapDiagnostics,
     offsetAt,
     rangeSchema,
@@ -75,8 +78,8 @@ const hoverSchema = z
     })
     .nullish();
 
-/** A place in a device file, with a 1-based line like the file browser's URLs. */
-export type FileLocation = { path: string; line: number };
+/** A place in a device file, counted from 1 like the file browser's URLs. */
+export type FileLocation = { path: string; position: EditorPosition };
 
 /** A server may answer a list, which can be empty, or nothing. */
 const referencesSchema = z
@@ -625,7 +628,7 @@ export class ServerDocument {
 
     /**
      * Shows a definition this server found: within the file by moving the caret, and otherwise
-     * by opening the other file at the line. Returns false when it is in no file.
+     * by opening the other file there. Returns false when it is in no file.
      */
     reveal(view: EditorView, location: Location): boolean {
         const path = pathFromFileUri(location.uri);
@@ -638,14 +641,17 @@ export class ServerDocument {
             const target = offsetAt(view.state.doc, location.range.start);
             view.dispatch({
                 selection: EditorSelection.cursor(target),
-                effects: EditorView.scrollIntoView(target, { y: "center" }),
+                effects: [
+                    EditorView.scrollIntoView(target, { y: "center" }),
+                    flashWord(view.state, target),
+                ],
                 userEvent: "select.definition",
             });
             view.focus();
         } else {
             this.options.openLocation({
                 path,
-                line: location.range.start.line + 1,
+                position: editorPositionOf(location.range.start),
             });
         }
 

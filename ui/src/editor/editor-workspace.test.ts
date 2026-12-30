@@ -19,6 +19,7 @@ import type { EditorBufferResponse } from "#bindings/EditorBufferResponse";
 import type { PutEditorBufferRequest } from "#bindings/PutEditorBufferRequest";
 import type { PutEditorBufferResponse } from "#bindings/PutEditorBufferResponse";
 
+import { parseEditorPosition } from "./editor-position";
 import { EditorWorkspace } from "./editor-workspace";
 import type {
     ActivateRequest,
@@ -483,12 +484,76 @@ test("discarding tells the chrome about the replaced state, since setState emits
     expect(replaced[0]?.selection.main.empty).toBe(true);
 });
 
+/** The caret's line and the selected text, which a jump to a single place leaves empty. */
+function selectedRange(view: EditorView) {
+    const { from, to } = view.state.selection.main;
+
+    return {
+        line: view.state.doc.lineAt(from).number,
+        text: view.state.sliceDoc(from, to),
+    };
+}
+
+test("a link goes to a column or selects its range, clamped to the text", async () => {
+    const { workspace } = await createWorkspace();
+    const view = show(workspace, {
+        key: "a",
+        deviceContent: `one
+two
+three`,
+    });
+
+    /** Follows a link like a new history entry does. */
+    const follow = (hash: string) => {
+        const position = parseEditorPosition(hash);
+
+        if (position === null) {
+            throw new Error(`Not a position: ${hash}`);
+        }
+
+        workspace.goToTarget("a", {
+            entry: hash,
+            link: { position, entry: hash },
+            reveal: null,
+        });
+    };
+
+    follow("L2C3");
+    // Columns count from one and stand before their character.
+    expect(view.state.selection.main).toMatchObject({ from: 6, to: 6 });
+
+    follow("L1-L2");
+    // Ends without a column mean whole lines.
+    expect(selectedRange(view).text).toBe(`one
+two`);
+
+    follow("L1C2-L3C3");
+    expect(selectedRange(view).text).toBe(`ne
+two
+th`);
+
+    follow("L3C3-L1C2");
+    // A link written backwards still means the text between its ends.
+    expect(selectedRange(view).text).toBe(`ne
+two
+th`);
+
+    follow("L2-L1");
+    expect(selectedRange(view).text).toBe(`one
+two`);
+
+    follow("L2C2-L90C50");
+    // The file may have become shorter since the link was made.
+    expect(selectedRange(view).text).toBe(`wo
+three`);
+});
+
 test("a line request of the open files list is shown once, also after moving to another computer", async () => {
     const api = new FakeBufferApi();
     const first = (await createWorkspace(api)).workspace;
     first.setOpenKeys(["a"]);
     const content = "one\ntwo\nthree\nfour";
-    const reveal = { line: 3, entry: "r1" };
+    const reveal = { position: { line: 3 }, entry: "r1" };
 
     const view = show(first, {
         key: "a",
@@ -496,16 +561,11 @@ test("a line request of the open files list is shown once, also after moving to 
         lineTargets: { entry: "", link: null, reveal },
     });
 
-    // The requested line is selected when the file is first shown.
-    expect(
-        view.state.sliceDoc(
-            view.state.selection.main.from,
-            view.state.selection.main.to,
-        ),
-    ).toBe("three");
+    // The caret goes to the line without selecting it, so typing cannot replace the line.
+    expect(selectedRange(view)).toEqual({ line: 3, text: "" });
 
     view.dispatch({ selection: { anchor: 0 } });
-    first.goToLine("a", { entry: "", link: null, reveal });
+    first.goToTarget("a", { entry: "", link: null, reveal });
     // The same request does not pull the caret back once it was applied.
     expect(view.state.selection.main.head).toBe(0);
 
@@ -524,52 +584,37 @@ test("a line request of the open files list is shown once, also after moving to 
     // The applied request is stored with the buffer, so another computer keeps the caret.
     expect(restored.state.selection.main.head).toBe(0);
 
-    second.goToLine("a", {
+    second.goToTarget("a", {
         entry: "",
         link: null,
-        reveal: { line: 2, entry: "r2" },
+        reveal: { position: { line: 2 }, entry: "r2" },
     });
     // A new request for the file on screen moves to its line right away.
-    expect(
-        restored.state.sliceDoc(
-            restored.state.selection.main.from,
-            restored.state.selection.main.to,
-        ),
-    ).toBe("two");
+    expect(selectedRange(restored)).toEqual({ line: 2, text: "" });
 });
 
 test("following a link to a file supersedes its pending line request", async () => {
     const { workspace } = await createWorkspace();
     workspace.setOpenKeys(["a"]);
     const content = "one\ntwo\nthree\nfour";
-    const reveal = { line: 3, entry: "r1" };
+    const reveal = { position: { line: 3 }, entry: "r1" };
 
     const view = show(workspace, {
         key: "a",
         deviceContent: content,
         lineTargets: {
             entry: "",
-            link: { line: 4, entry: "history-1" },
+            link: { position: { line: 4 }, entry: "history-1" },
             reveal,
         },
     });
 
     // The link is the newer, explicit choice, so its line wins.
-    expect(
-        view.state.sliceDoc(
-            view.state.selection.main.from,
-            view.state.selection.main.to,
-        ),
-    ).toBe("four");
+    expect(selectedRange(view)).toEqual({ line: 4, text: "" });
 
-    workspace.goToLine("a", { entry: "", link: null, reveal });
+    workspace.goToTarget("a", { entry: "", link: null, reveal });
     // The request counts as applied, so it does not move the caret later.
-    expect(
-        view.state.sliceDoc(
-            view.state.selection.main.from,
-            view.state.selection.main.to,
-        ),
-    ).toBe("four");
+    expect(selectedRange(view)).toEqual({ line: 4, text: "" });
 });
 
 /** The Git gutter marks of the shown state, as `line:change:staged` for compact asserts. */
@@ -648,7 +693,11 @@ test("Back returns to the caret of a jump, also in a file that was only read", a
         `
 `,
     );
-    const first = { entry: "1", link: { line: 3, entry: "1" }, reveal: null };
+    const first = {
+        entry: "1",
+        link: { position: { line: 3 }, entry: "1" },
+        reveal: null,
+    };
     const view = show(workspace, {
         key: "a",
         deviceContent: content,
@@ -678,9 +727,9 @@ test("Back returns to the caret of a jump, also in a file that was only read", a
     });
 
     view.dispatch({ selection: { anchor: 0 } });
-    workspace.goToLine("a", {
+    workspace.goToTarget("a", {
         entry: "3",
-        link: { line: 10, entry: "3" },
+        link: { position: { line: 10 }, entry: "3" },
         reveal: null,
     });
     // A new visit through a link still goes to its line.

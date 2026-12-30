@@ -108,6 +108,61 @@ alpha
 \`\`\``);
     });
 
+    test("should copy a link that opens the file with the same selection", async ({
+        page,
+    }) => {
+        const filePath = path.join(ctx.testDirPath, "copy-link.txt");
+        await fs.writeFile(
+            filePath,
+            `alpha
+beta
+gamma`,
+        );
+        const fileUrl = `${WEB_BASE_URL}/agents/${ctx.agentName}/browser/${encodeFilesystemPath(filePath)}`;
+        await page.goto(fileUrl);
+        const editor = page.getByLabel("File editor", { exact: true });
+        const selectedText = page.getByLabel("Editor selected text");
+        await expect(editor).toHaveText("alphabetagamma");
+
+        const readClipboard = () =>
+            page.evaluate(() => navigator.clipboard.readText());
+
+        await editor.focus();
+        await page.keyboard.press("ControlOrMeta+Home");
+        await page.keyboard.press("ArrowDown");
+        await page.keyboard.press("Shift+ArrowDown");
+        let menu = await openEditorContextMenu(page, editor);
+        await menu
+            .getByRole("button", { name: "Copy link to selection" })
+            .click();
+        // Only whole lines are selected, so the link names lines without columns.
+        await expect.poll(readClipboard).toBe(`${fileUrl}#L2-L2`);
+        await expect(page.getByRole("status")).toHaveText("Copied link");
+
+        await editor.focus();
+        await page.keyboard.press("ControlOrMeta+Home");
+        await page.keyboard.press("ArrowRight");
+        await page.keyboard.press("Shift+ArrowDown");
+        menu = await openEditorContextMenu(page, editor);
+        await menu
+            .getByRole("button", { name: "Copy link to selection" })
+            .click();
+        // A selection within lines needs its columns.
+        await expect.poll(readClipboard).toBe(`${fileUrl}#L1C2-L2C2`);
+
+        await page.goto("about:blank");
+        await page.goto(`${fileUrl}#L1C2-L2C2`);
+        // The link brings its reader to exactly the text that was selected.
+        await expect(selectedText).toHaveText("lpha b");
+
+        await editor.focus();
+        await page.keyboard.press("ControlOrMeta+End");
+        menu = await openEditorContextMenu(page, editor);
+        await menu.getByRole("button", { name: "Copy link to line" }).click();
+        // Without a selection the link leads to the caret's line.
+        await expect.poll(readClipboard).toBe(`${fileUrl}#L3`);
+    });
+
     test("should copy a repository-relative reference only for files in a repository", async ({
         page,
     }) => {

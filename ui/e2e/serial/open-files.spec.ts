@@ -1122,6 +1122,36 @@ test.describe.serial("Open files", () => {
         ).toBeDisabled();
     });
 
+    test("keeps a moved caret when Back returns to a link to a line", async ({
+        page,
+    }) => {
+        const firstPath = await writeTallFile("back-a.txt", "zeta");
+        const secondPath = await writeTallFile("back-b.txt", "kappa");
+        const urlOf = (filePath: string) =>
+            `${WEB_BASE_URL}/agents/${ctx.agentName}/browser/${encodeFilesystemPath(filePath)}`;
+        const editor = page.getByLabel("File editor", { exact: true });
+        const caretLine = page.getByLabel("Editor caret line");
+
+        await page.goto(urlOf(secondPath));
+        await keepOpen(page);
+        await page.goto(`${urlOf(firstPath)}#L200`);
+        await keepOpen(page);
+        await expect(caretLine).toHaveText("200");
+        await editor.focus();
+        await page.keyboard.press("ControlOrMeta+Home");
+        await expect(caretLine).toHaveText("1");
+
+        await page
+            .getByRole("navigation", { name: "Application" })
+            .getByRole("link", { name: "back-b.txt", exact: true })
+            .click();
+        await expect(editor).toContainText("kappa line 1");
+        await page.goBack();
+        await expect(editor).toContainText("zeta line 1");
+        // The link was followed on the first visit, so the reader's own place wins now.
+        await expect(caretLine).toHaveText("1");
+    });
+
     test("writes the scroll position of a file switched away from when the page is hidden", async ({
         page,
     }) => {

@@ -6,14 +6,14 @@ import type { ContentGrepContextLine } from "#bindings/ContentGrepContextLine";
 import type { ContentGrepMatch } from "#bindings/ContentGrepMatch";
 import type { FileSearchEntry } from "#bindings/FileSearchEntry";
 import type { Agent } from "#ui/api-client";
-import { browserRoute } from "#ui/browser-route";
 import {
     OpenInBackgroundButton,
     useBackgroundOpen,
 } from "#ui/components/browser/open-file-actions";
 import { IconButton } from "#ui/components/icon-button";
-import { resultTargetAttributes } from "./use-restored-results";
+import { resultRoute, resultTargetAttributes } from "./use-restored-results";
 import type { ResultTarget } from "./use-restored-results";
+import type { LineSpan } from "#ui/language-server/references";
 import { cn } from "#ui/utils/cn";
 import { getBaseName, getParentPath } from "#ui/utils/path";
 
@@ -49,7 +49,7 @@ function SearchResultRow(props: {
                 <div className="sticky right-0 shrink-0 self-stretch px-2 py-2">
                     <OpenInBackgroundButton
                         target={background}
-                        line={props.target.line}
+                        position={props.target.position}
                     />
                 </div>
             )}
@@ -109,9 +109,8 @@ function PathResult(props: {
             onSearchInFolder={isDirectory ? props.onSearchInFolder : undefined}
         >
             <Link
-                {...browserRoute(props.agent, props.target.path)}
+                {...resultRoute(props.agent, props.target)}
                 {...resultTargetAttributes(props.target)}
-                search={{ line: props.target.line }}
                 className="flex min-w-0 flex-1 items-start gap-3 rounded-none px-3 py-2 text-left focus:bg-blue-500/10 focus:outline-none"
                 aria-label={`Open path ${props.result.path}`}
                 onClick={(event) =>
@@ -134,8 +133,39 @@ function PathResult(props: {
     );
 }
 
+/** Marks the given parts of a line, so a result shows what it is about and not only where. */
+function markedText(text: string, spans: readonly LineSpan[]) {
+    const parts: React.ReactNode[] = [];
+    let end = 0;
+
+    for (const span of spans) {
+        // A server may report a place twice, and a cut line may lack it.
+        const from = Math.max(span.from, end);
+        const marked = text.slice(from, Math.max(from, span.to));
+
+        if (marked !== "") {
+            parts.push(
+                text.slice(end, from),
+                <mark
+                    key={from}
+                    className="rounded-sm bg-amber-400/30 text-inherit"
+                >
+                    {marked}
+                </mark>,
+            );
+            end = from + marked.length;
+        }
+    }
+
+    return [...parts, text.slice(end)];
+}
+
 /** Draws one line of code beside its number. */
-function CodeLine(props: { line: ContentGrepContextLine; isMatch: boolean }) {
+function CodeLine(props: {
+    line: ContentGrepContextLine;
+    isMatch: boolean;
+    marks?: readonly LineSpan[];
+}) {
     return (
         <span
             className={cn(
@@ -154,7 +184,7 @@ function CodeLine(props: { line: ContentGrepContextLine; isMatch: boolean }) {
                 {props.line.line_number}
             </span>
             <span className="whitespace-pre">
-                {props.line.line}
+                {markedText(props.line.line, props.marks ?? [])}
                 {props.line.line_truncated ? "…" : ""}
             </span>
         </span>
@@ -168,6 +198,11 @@ function CodeLine(props: { line: ContentGrepContextLine; isMatch: boolean }) {
 export const ContentResult = React.memo(function ContentResult(props: {
     path: string;
     line: number;
+    /**
+     * The parts of the line the result is about, when known, in order. They are marked, and
+     * the caret lands on the first.
+     */
+    uses?: readonly LineSpan[];
     /** The folder as shown, for a list that shows paths relative to a project. */
     folder?: string;
     /** Missing while the code still loads or when it cannot be read. */
@@ -176,7 +211,12 @@ export const ContentResult = React.memo(function ContentResult(props: {
     onOpen: (target: ResultTarget) => void;
 }) {
     const { code } = props;
-    const target: ResultTarget = { path: props.path, line: props.line };
+    const firstUse = props.uses?.[0];
+    const position = {
+        line: props.line,
+        column: firstUse === undefined ? undefined : firstUse.from + 1,
+    };
+    const target: ResultTarget = { path: props.path, position };
 
     return (
         <SearchResultRow
@@ -185,9 +225,8 @@ export const ContentResult = React.memo(function ContentResult(props: {
             canOpenInBackground
         >
             <Link
-                {...browserRoute(props.agent, props.path)}
+                {...resultRoute(props.agent, target)}
                 {...resultTargetAttributes(target)}
-                search={{ line: props.line }}
                 className="block min-w-0 flex-1 rounded-none px-3 py-2 text-left focus:bg-blue-500/10 focus:outline-none"
                 aria-label={`Open ${props.path} at line ${props.line}`}
                 onClick={(event) =>
@@ -212,7 +251,7 @@ export const ContentResult = React.memo(function ContentResult(props: {
                                 isMatch={false}
                             />
                         ))}
-                        <CodeLine line={code} isMatch />
+                        <CodeLine line={code} isMatch marks={props.uses} />
                         {code.after_context.map((line) => (
                             <CodeLine
                                 key={line.line_number}

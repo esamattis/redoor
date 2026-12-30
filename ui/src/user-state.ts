@@ -6,6 +6,7 @@ import { atom, useStore } from "jotai";
 import type { createStore } from "jotai";
 import { z } from "zod";
 import type { ApiClient } from "#ui/api-client";
+import { editorPositionSchema } from "#ui/editor/editor-position";
 import type { CaretReport } from "#ui/editor/editor-workspace";
 import { queryKeys } from "#ui/queries";
 import { getErrorMessage } from "#ui/utils/error";
@@ -25,13 +26,12 @@ export const bookmarkSchema = z.object({
 export type Bookmark = z.infer<typeof bookmarkSchema>;
 
 /**
- * A line to select and center the next time an open file is shown, set when the file is
+ * A place to go to and center the next time an open file is shown, set when the file is
  * opened from a diff or search result without going to it. `id` tells a new request apart
  * from one already applied: the file's buffer remembers the applied id, so the line is
  * shown once, on whichever computer shows the file first, and never again after that.
  */
-export const openFileRevealSchema = z.object({
-    line: z.number().int().min(1),
+export const openFileRevealSchema = editorPositionSchema.extend({
     id: z.string(),
 });
 

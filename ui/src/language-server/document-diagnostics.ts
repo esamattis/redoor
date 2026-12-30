@@ -8,10 +8,19 @@ export const positionSchema = z.object({
     character: z.number().int().min(0),
 });
 
+type Position = z.infer<typeof positionSchema>;
+
+/** Converts a server position to one a link can carry, which counts from 1. */
+export function editorPositionOf(position: Position) {
+    return { line: position.line + 1, column: position.character + 1 };
+}
+
 export const rangeSchema = z.object({
     start: positionSchema,
     end: positionSchema,
 });
+
+export type Range = z.infer<typeof rangeSchema>;
 
 export const publishDiagnosticsSchema = z.object({
     uri: z.string(),
@@ -37,7 +46,7 @@ export const MAX_HISTORY = 100;
 const severities = ["error", "warning", "info", "hint"] as const;
 
 /** Converts a server position, clamped because the server may know another text. */
-export function offsetAt(doc: Text, position: z.infer<typeof positionSchema>) {
+export function offsetAt(doc: Text, position: Position) {
     if (position.line >= doc.lines) {
         return doc.length;
     }

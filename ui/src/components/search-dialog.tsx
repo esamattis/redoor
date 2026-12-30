@@ -8,7 +8,6 @@ import type { ContentGrepResponse } from "#bindings/ContentGrepResponse";
 import type { FileSearchResponse } from "#bindings/FileSearchResponse";
 import type { GitContextResponse } from "#bindings/GitContextResponse";
 import type { Agent } from "#ui/api-client";
-import { browserRoute } from "#ui/browser-route";
 import { getImmediateParentPath } from "#ui/components/browser/utils";
 import { Dialog } from "#ui/components/dialog";
 import { PathBreadcrumbs } from "#ui/components/path-breadcrumbs";
@@ -19,7 +18,7 @@ import {
     SearchQueryBar,
 } from "#ui/components/search-controls";
 import { Tooltip } from "#ui/components/tooltip";
-import { useRestoredResults } from "./use-restored-results";
+import { resultRoute, useRestoredResults } from "./use-restored-results";
 import type { ResultPlace, ResultTarget } from "./use-restored-results";
 import {
     contentGrepQueryOptions,
@@ -499,8 +498,7 @@ function OpenSearchDialog(props: { agent: Agent }) {
         }
 
         await navigate({
-            ...browserRoute(props.agent, target.path),
-            search: { line: target.line },
+            ...resultRoute(props.agent, target),
         });
     };
 

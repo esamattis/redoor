@@ -29,7 +29,7 @@ export const storedBufferDataSchema = z.object({
     state: z.record(z.string(), z.unknown()),
     baseHash: z.string(),
     scroll: storedScrollSchema.nullable(),
-    /** The history entry whose `?line=` target was already applied, so a reload skips it. */
+    /** The history entry whose link target was already applied, so a reload skips it. */
     lineEntry: z.string().nullable(),
     /**
      * The id of the open files list's line request already applied, so it is shown once. A

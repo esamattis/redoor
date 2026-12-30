@@ -5,7 +5,7 @@ import type { AgentSearch } from "#ui/agent-search";
 
 /**
  * Changes only the search workflow's keys on the current URL, so the path, the hash and the
- * child view's own parameters (view, line, preview) survive. A key set to undefined is
+ * child view's own parameters (view, rev, preview) survive. A key set to undefined is
  * removed. Going through the router's typed `search` updater means every change passes the
  * agent route's validation instead of being serialized by hand.
  */

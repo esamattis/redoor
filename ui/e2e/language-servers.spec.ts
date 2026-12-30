@@ -220,10 +220,10 @@ export function libraryThing() {
         const editor = page.getByLabel("File editor", { exact: true });
         await clickWord(page, editor, "otherThing");
         await page.keyboard.press("F12");
-        // The line in the URL makes Back return to where the jump began.
+        // The position in the URL makes Back return to where the jump began.
         await expect(page).toHaveURL(
             new RegExp(
-                `${encodeFilesystemPath(path.join(appRoot, "other.ts"))}\\?.*line=3`,
+                `${encodeFilesystemPath(path.join(appRoot, "other.ts"))}(\\?[^#]*)?#L3C\\d+$`,
             ),
         );
         await expect(editor).toContainText("export function otherThing");

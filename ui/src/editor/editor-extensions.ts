@@ -54,6 +54,7 @@ import {
     gitGutterSourceEffects,
 } from "./git-gutter";
 import type { GitGutterSource } from "./git-line-marks";
+import { positionFlash } from "./position-flash";
 import { loadSyntaxLanguage } from "#ui/utils/editor-language";
 import { syntaxLanguageFromFileName } from "#ui/utils/syntax-language";
 import type { SupportedSyntaxLanguage } from "#ui/utils/syntax-language";
@@ -340,6 +341,7 @@ export class EditorConfiguration {
             ),
             EditorView.theme({ "&": { height: "100%", width: "100%" } }),
             ...basicSetup(),
+            positionFlash,
             keymap.of([indentWithTab]),
             search(),
             EditorView.contentAttributes.of({

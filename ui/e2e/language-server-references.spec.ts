@@ -51,7 +51,7 @@ test.describe.serial("Show references", () => {
 `,
             "other.ts": `// first
 // neighbor of the function
-export function sharedThing() {}
+export function sharedThing(sharedThing) {}
 `,
             // The blank lines keep the comments, which name a file the test filters by, out of
             // the code around the reference.
@@ -190,8 +190,14 @@ sharedThing();
             "sharedThing();",
         );
         await expect(row(inProject("other.ts"), 3)).toContainText(
-            "export function sharedThing() {}",
+            "export function sharedThing(sharedThing) {}",
         );
+        // Every use in the line is marked, so it stands out from the code around it.
+        await expect(
+            row(inProject("other.ts"), 3).getByText("sharedThing", {
+                exact: true,
+            }),
+        ).toHaveText(["sharedThing", "sharedThing"]);
         // Paths are shown within the project, and only what is outside of it in full.
         await expect(dialog.getByText(root, { exact: true })).toBeVisible();
         await expect(row(libraryFile, 2)).toContainText(
@@ -216,6 +222,10 @@ sharedThing();
         await dialog.getByRole("button", { name: "Clear filter" }).click();
         await expect(rows).toHaveCount(3);
         await expect(filter).toBeFocused();
+
+        await row(inProject("other.ts"), 3).click();
+        // The result leads to the first use itself, not to the start of its line.
+        await expect(page).toHaveURL(/other\.ts(\?[^#]*)?#L3C17$/);
     });
 
     test("returns to the list as it was left without asking again", async ({
@@ -255,7 +265,7 @@ sharedThing();
         await expect(dialog).toBeHidden();
         await expect(page).toHaveURL(
             new RegExp(
-                `${encodeFilesystemPath(inProject("many.ts"))}\\?.*line=215`,
+                `${encodeFilesystemPath(inProject("many.ts"))}(\\?[^#]*)?#L215C\\d+$`,
             ),
         );
         await expect(caretLine).toHaveText("215");

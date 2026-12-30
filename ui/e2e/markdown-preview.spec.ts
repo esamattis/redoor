@@ -391,11 +391,52 @@ completions:
         ).toBeVisible();
     });
 
-    test("keeps markdown line bookmarks in the editor", async ({ page }) => {
-        await page.goto(`${markdownUrl}?line=3`);
+    test("follows links to lines of a file, and back", async ({ page }) => {
+        const directory = path.join(ctx.testDirPath, "line-links");
+        await fs.mkdir(directory);
+        await fs.writeFile(
+            path.join(directory, "README.md"),
+            "[code](code.txt#L2-L3) and [other](other.txt)",
+        );
+        await fs.writeFile(
+            path.join(directory, "code.txt"),
+            `one
+two
+three
+four`,
+        );
+        await fs.writeFile(
+            path.join(directory, "other.txt"),
+            `x
+y
+z`,
+        );
+        const url = (name: string) =>
+            `${WEB_BASE_URL}/agents/${ctx.agentName}/browser/${encodeFilesystemPath(path.join(directory, name))}`;
+
+        await page.goto(url("README.md"));
+        const preview = page.getByRole("region", { name: "Markdown preview" });
+        await preview.getByRole("link", { name: "code" }).click();
+        await expect(page).toHaveURL(`${url("code.txt")}#L2-L3`);
+        // Links written for GitHub select the same lines here.
+        await expect(page.getByLabel("Editor selected text")).toHaveText(
+            "two three",
+        );
+
+        await page.goBack();
+        await preview.getByRole("link", { name: "other" }).click();
+        await expect(
+            page.getByLabel("File editor", { exact: true }),
+        ).toHaveText("xyz");
+        // A link without lines must not inherit those of the page shown before it.
+        await expect(page.getByLabel("Editor caret line")).toHaveText("1");
+    });
+
+    test("keeps markdown line links in the editor", async ({ page }) => {
+        await page.goto(`${markdownUrl}#L3`);
 
         // A line target takes precedence over the default preview so its caret jump remains useful.
-        await expect(page).toHaveURL(`${markdownUrl}?line=3`);
+        await expect(page).toHaveURL(`${markdownUrl}#L3`);
         await expect(
             page.getByLabel("File editor", { exact: true }),
         ).toBeVisible();

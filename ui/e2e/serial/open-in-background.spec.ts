@@ -156,13 +156,12 @@ test.describe.serial("Open in background", () => {
             .click();
 
         const editor = page.getByLabel("File editor", { exact: true });
-        // The first visit selects the line chosen in the diff.
+        // The first visit goes to the line chosen in the diff.
         await expect(page.getByLabel("Editor caret line")).toHaveText(
             String(TARGET_LINE),
         );
-        await expect(page.getByLabel("Editor selected text")).toHaveText(
-            "changed target line",
-        );
+        // The jump only places the caret, so typing cannot replace the line.
+        await expect(page.getByLabel("Editor selected text")).toHaveCount(0);
         // The editor scrolled to the line instead of leaving it below the viewport.
         await expect(
             editor.getByText("changed target line", { exact: true }),
@@ -224,11 +223,10 @@ fourth line
         await openFilesList(page)
             .getByRole("link", { name: fileName, exact: true })
             .click();
-        // Visiting the file selects the matched line.
+        // Visiting the file goes to the matched line.
         await expect(page.getByLabel("Editor caret line")).toHaveText("3");
-        await expect(page.getByLabel("Editor selected text")).toHaveText(
-            "background-search-needle",
-        );
+        // The jump only places the caret, so typing cannot replace the line.
+        await expect(page.getByLabel("Editor selected text")).toHaveCount(0);
     });
 
     test("opens the working file at the chosen line from a commit diff in history", async ({
@@ -289,8 +287,7 @@ fourth line
         await expect(page.getByLabel("Editor caret line")).toHaveText(
             String(TARGET_LINE),
         );
-        await expect(page.getByLabel("Editor selected text")).toHaveText(
-            "committed target line",
-        );
+        // The jump only places the caret, so typing cannot replace the line.
+        await expect(page.getByLabel("Editor selected text")).toHaveCount(0);
     });
 });

@@ -18,6 +18,7 @@ import { HighlightedTokens } from "#ui/components/highlighted-tokens";
 import { IconButton, IconLinkButton } from "#ui/components/icon-button";
 import { OpenInBackgroundButton } from "#ui/components/browser/open-file-actions";
 import type { BackgroundOpen } from "#ui/components/browser/open-file-actions";
+import { formatEditorPosition } from "#ui/editor/editor-position";
 import { fileLines, isExpandable, lineSideText } from "#ui/utils/diff-parse";
 import type {
     DiffFile,
@@ -912,7 +913,8 @@ function LineActionsToolbar(props: {
             >
                 <IconLinkButton
                     {...props.actions.editorRoute}
-                    search={{ line: props.active.line }}
+                    search={{}}
+                    hash={formatEditorPosition({ line: props.active.line })}
                     variant="ghost"
                     label={`Open line ${String(props.active.line)} in editor`}
                     // Tight enough to fit a row, larger where fingers tap.
@@ -923,7 +925,7 @@ function LineActionsToolbar(props: {
                 {props.actions.background === null ? null : (
                     <OpenInBackgroundButton
                         target={props.actions.background}
-                        line={props.active.line}
+                        position={{ line: props.active.line }}
                         className="p-0.5 pointer-coarse:p-1.5"
                     />
                 )}

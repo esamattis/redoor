@@ -47,6 +47,7 @@ import {
     GIT_GUTTER_HIDDEN,
     gitGutterSource,
 } from "#ui/editor/git-line-marks";
+import type { EditorLink } from "#ui/editor/editor-position";
 import type { GitGutterSource } from "#ui/editor/git-line-marks";
 import { SandboxedPreview } from "#ui/components/browser/sandboxed-preview";
 import { filePreviewKind } from "#ui/utils/sandboxed-preview-document";
@@ -405,7 +406,7 @@ function FileEditorSurface(props: {
     vimConfig: string;
     wrapLines: boolean;
     preview: boolean;
-    scrollToLine?: number;
+    link: EditorLink;
     reveal?: OpenFileReveal;
     searchHandleRef: React.RefObject<EditorSearchHandle | null>;
     onBecameDirty: () => void;
@@ -452,7 +453,7 @@ function FileEditorSurface(props: {
                         vimMode={props.vimMode}
                         vimConfig={props.vimConfig}
                         wrapLines={props.wrapLines}
-                        scrollToLine={props.scrollToLine}
+                        link={props.link}
                         reveal={props.reveal}
                         onBecameDirty={props.onBecameDirty}
                         onDoubleClick={props.onDoubleClick}
@@ -565,7 +566,7 @@ type FileEditViewProps = {
     mimeType: string;
     /** Absent when the shown content has no raw download, such as a Git revision. */
     downloadUrl: string | null;
-    scrollToLine?: number;
+    link: EditorLink;
     preview: boolean;
     onPreviewChange: (preview: boolean) => void;
     /**
@@ -896,7 +897,7 @@ function useDiscardChanges(props: {
 
 /**
  * Edits file contents in a viewport-bounded CodeMirror with explicit save and reload.
- * scrollToLine is inbound-only so a ?line= URL can move the caret without writing back.
+ * The link is inbound-only, so a link can move the caret without the caret writing back.
  * There is no unsaved-changes prompt on leaving: an edited file is open, and its buffer is
  * kept on the server until the file is closed from the open files list.
  */
@@ -1090,7 +1091,7 @@ export function FileEditView(props: FileEditViewProps) {
                             vimConfig={userState.vimConfig}
                             wrapLines={userState.wrapEditorLines}
                             preview={isPreviewShown}
-                            scrollToLine={props.scrollToLine}
+                            link={props.link}
                             reveal={buffer.reveal}
                             onBecameDirty={() => {
                                 if (saveMutation.isSuccess)

@@ -69,7 +69,7 @@ export function useFreshLogin() {
             to: "/login",
             search: {
                 fresh: true,
-                redirect: `${window.location.pathname}${window.location.search}`,
+                redirect: `${window.location.pathname}${window.location.search}${window.location.hash}`,
             },
         });
     };

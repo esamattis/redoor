@@ -14,6 +14,7 @@ import { ShortcutRegistry, ShortcutRegistryContext } from "#ui/shortcuts";
 import { TerminalSessions } from "#ui/terminal/terminal-sessions";
 import { findCachedAgent, invalidateAllAgentData } from "#ui/queries";
 import { UploadQueue } from "#ui/upload-queue";
+import { formatEditorPosition } from "#ui/editor/editor-position";
 import { saveFilesInBackground } from "#ui/editor/save-in-background";
 import { EditorWorkspace } from "#ui/editor/editor-workspace";
 import { invalidateLanguageServers } from "#ui/language-server/queries";
@@ -168,7 +169,8 @@ const languageServers: LanguageServers = new LanguageServers({
                 definitionJumpFrom: from ?? undefined,
                 definitionJumpEntry: entry,
             },
-            search: { rev: undefined, line: location.line },
+            search: { rev: undefined },
+            hash: formatEditorPosition(location.position),
         });
     },
     showReferences: (request) => {
@@ -231,7 +233,7 @@ api.setUnauthorizedHandler(() => {
         return;
     }
 
-    const returnPath = `${window.location.pathname}${window.location.search}`;
+    const returnPath = `${window.location.pathname}${window.location.search}${window.location.hash}`;
 
     window.location.replace(
         router.buildLocation({

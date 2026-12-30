@@ -2,6 +2,8 @@ import type { Text } from "@codemirror/state";
 
 import type { ContentGrepMatch } from "#bindings/ContentGrepMatch";
 import type { LineExcerptsRequest } from "#bindings/LineExcerptsRequest";
+import { editorPositionOf } from "#ui/language-server/document-diagnostics";
+import type { Range } from "#ui/language-server/document-diagnostics";
 import { pathFromFileUri } from "#ui/language-server/files";
 import type { LanguageServerTarget } from "#ui/language-server/selection";
 import { getParentPath } from "#ui/utils/path";
@@ -15,10 +17,18 @@ const CONTEXT_LINES = 2;
 /** Where the agent cuts lines of search results, so code from the editor looks the same. */
 const MAX_LINE_LENGTH = 500;
 
+/**
+ * A part of a line in UTF-16 units from zero, as `slice` takes it. The end may lie past the
+ * line's text, when that was cut or what is marked goes on in the next line.
+ */
+export type LineSpan = { from: number; to: number };
+
 /** A line that refers to the symbol, counted from 1. */
 export type FoundReference = {
     path: string;
     line: number;
+    /** Every use in the line, from the first on, which is where the result leads. */
+    uses: LineSpan[];
     /**
      * The code when the file was open in the language server, which then answered about unsaved
      * text the device does not have. Null for files whose code is read from the device.
@@ -99,10 +109,10 @@ function codeAround(
  * text the server knows of a file, or null for a file it reads itself.
  */
 export function collectReferences(
-    locations: readonly { uri: string; range: { start: { line: number } } }[],
+    locations: readonly { uri: string; range: Range }[],
     options: { path: string; openText: (path: string) => Text | null },
 ): Omit<References, "target"> {
-    const lines = new Map<string, { path: string; line: number }>();
+    const lines = new Map<string, Omit<FoundReference, "code">>();
     let omitted = 0;
 
     for (const { uri, range } of locations) {
@@ -111,9 +121,17 @@ export function collectReferences(
         if (path === null) {
             omitted += 1;
         } else {
-            // The protocol counts lines from zero.
-            const line = range.start.line + 1;
-            lines.set(`${String(line)}:${path}`, { path, line });
+            const { line } = editorPositionOf(range.start);
+            const key = `${String(line)}:${path}`;
+            const found = lines.get(key) ?? { path, line, uses: [] };
+            found.uses.push({
+                from: range.start.character,
+                to:
+                    range.end.line > range.start.line
+                        ? Number.POSITIVE_INFINITY
+                        : range.end.character,
+            });
+            lines.set(key, found);
         }
     }
 
@@ -126,15 +144,18 @@ export function collectReferences(
     );
 
     return {
-        references: sorted.slice(0, MAX_REFERENCES).map(({ path, line }) => {
-            const doc = options.openText(path);
+        references: sorted
+            .slice(0, MAX_REFERENCES)
+            .map(({ path, line, uses }) => {
+                const doc = options.openText(path);
 
-            return {
-                path,
-                line,
-                code: doc === null ? null : codeAround(path, doc, line),
-            };
-        }),
+                return {
+                    path,
+                    line,
+                    uses: uses.sort((a, b) => a.from - b.from),
+                    code: doc === null ? null : codeAround(path, doc, line),
+                };
+            }),
         total: sorted.length,
         omitted,
     };
@@ -164,6 +185,7 @@ export function missingCodeRequest(
 export type ReferenceRow = {
     path: string;
     line: number;
+    uses: LineSpan[];
     /** The folder within the project, or the absolute one of a file outside of it. */
     folder: string;
     /** Missing while the code loads, and when the device could not read it. */
@@ -186,7 +208,7 @@ export function referenceRows(
         ]),
     );
 
-    return references.map(({ path, line, code: ownCode }) => {
+    return references.map(({ path, line, uses, code: ownCode }) => {
         const shownPath = path.startsWith(prefix)
             ? path.slice(prefix.length)
             : path;
@@ -196,6 +218,7 @@ export function referenceRows(
         return {
             path,
             line,
+            uses,
             folder: shownPath.startsWith("/")
                 ? (getParentPath(shownPath) ?? "/")
                 : shownPath.slice(0, Math.max(0, shownPath.lastIndexOf("/"))),

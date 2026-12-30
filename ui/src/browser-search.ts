@@ -2,19 +2,6 @@ import { z } from "zod";
 
 import { optionalBooleanSchema } from "#ui/agent-search";
 
-/** Accepts only 1-based whole line numbers so garbage query values cannot drive the editor. */
-export const browserLineSchema = z
-    .union([
-        z.number().int().gte(1),
-        z
-            .string()
-            .regex(/^[1-9][0-9]*$/)
-            .transform(Number)
-            .pipe(z.number().int().gte(1)),
-    ])
-    .optional()
-    .catch(undefined);
-
 /** The alternate representations a path can show besides its default listing or content. */
 const browserViewSchema = z
     .enum(["details", "sync", "git", "systemd"])
@@ -103,18 +90,18 @@ const fileSortDirectionSchema = z
     .catch(undefined);
 
 /**
- * The file browser's own URL state: which representation of the path is open, an editor
- * line to reveal, the rendered preview of Markdown, HTML or SVG, the full-window editor, the
+ * The file browser's own URL state: which representation of the path is open,
+ * the rendered preview of Markdown, HTML or SVG, the full-window editor, the
  * Git comparison, the browsed Git revision, the Git view's list, the order of its branch and
  * tag lists, whether the branch list shows local or remote-tracking branches, whether a
  * truncated diff was opted into showing all its files, the listing order, and the unit and
  * manager of the Systemd view. Keeping these in the URL makes each of them survive a reload,
  * work with Back, and be shareable. Every field falls back to undefined, so a stale or hand-edited URL degrades to
- * the defaults.
+ * the defaults. The editor position to go to is in the URL's fragment instead, see
+ * `parseEditorPosition`.
  */
 export const browserSearchSchema = z.object({
     view: browserViewSchema,
-    line: browserLineSchema,
     preview: optionalBooleanSchema,
     fullWindow: optionalBooleanSchema,
     diffMode: gitDiffModeSchema,

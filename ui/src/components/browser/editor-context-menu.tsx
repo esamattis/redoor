@@ -2,12 +2,14 @@ import React from "react";
 import { toggleComment } from "@codemirror/commands";
 import type { EditorView } from "@codemirror/view";
 import { useMutation } from "@tanstack/react-query";
+import { useRouter } from "@tanstack/react-router";
 import {
     ClipboardCopy,
     ClipboardPaste,
     Copy,
     CornerRightDown,
     Info,
+    Link as LinkIcon,
     ListTree,
     MessageSquareCode,
     Scissors,
@@ -24,6 +26,8 @@ import { Toast } from "#ui/components/toast";
 import { Tooltip } from "#ui/components/tooltip";
 import { directorySearchChord } from "#ui/components/browser/file-views";
 import { toggleCommentChord } from "#ui/editor/editor-extensions";
+import { formatEditorPosition } from "#ui/editor/editor-position";
+import type { EditorPosition } from "#ui/editor/editor-position";
 import { languageServerActions } from "#ui/language-server/editor-actions";
 import type { LanguageServerActions } from "#ui/language-server/editor-actions";
 import { getErrorMessage } from "#ui/utils/error";
@@ -32,23 +36,29 @@ import { formatKeyChord, isApplePlatform } from "#ui/utils/keyboard";
 
 /** The clipboard work behind each menu action, so one mutation reports all their failures. */
 type EditorClipboardAction =
-    "copy" | "cut" | "paste" | "copy-reference" | "copy-repo-reference";
+    | "copy"
+    | "cut"
+    | "paste"
+    | "copy-link"
+    | "copy-reference"
+    | "copy-repo-reference";
 
 /** Names each failed action in its error toast, since the clipboard API gives no reason. */
 const failureMessages = {
     copy: "Could not copy the selection",
     cut: "Could not cut the selection",
     paste: "Could not paste into the editor",
+    "copy-link": "Could not copy the link",
     "copy-reference": "Could not copy the reference",
     "copy-repo-reference": "Could not copy the repo reference",
 } satisfies Record<EditorClipboardAction, string>;
 
-/** Confirms each reference copy by the path form it used, since the clipboard shows nothing. */
-const referenceSuccessMessages: Partial<Record<EditorClipboardAction, string>> =
-    {
-        "copy-reference": "Copied reference",
-        "copy-repo-reference": "Copied repo reference",
-    };
+/** Confirms each link or reference copy by its form, since the clipboard shows nothing. */
+const copySuccessMessages: Partial<Record<EditorClipboardAction, string>> = {
+    "copy-link": "Copied link",
+    "copy-reference": "Copied reference",
+    "copy-repo-reference": "Copied repo reference",
+};
 
 /**
  * Wraps the editor's CodeMirror view with the operations the context menu offers. Reading
@@ -58,13 +68,18 @@ const referenceSuccessMessages: Partial<Record<EditorClipboardAction, string>> =
 class EditorMenuActions {
     constructor(
         private readonly view: EditorView,
-        private readonly filePath: string,
-        private readonly repositoryPath: string | null,
+        private readonly file: {
+            path: string;
+            /** The path within the file's repository, or null outside one. */
+            repositoryPath: string | null;
+            /** Builds the address that opens the file at a position. */
+            linkTo: (position: EditorPosition) => string;
+        },
     ) {}
 
     /** Whether the file is inside a repository, which the repo reference needs. */
     hasRepositoryPath(): boolean {
-        return this.repositoryPath !== null;
+        return this.file.repositoryPath !== null;
     }
 
     /** Whether any selection range has text, which copy and cut need. */
@@ -112,19 +127,25 @@ class EditorMenuActions {
                 return;
             }
 
+            case "copy-link":
+                await navigator.clipboard.writeText(
+                    this.file.linkTo(this.selectedPosition()),
+                );
+
+                return;
             case "copy-reference":
                 await navigator.clipboard.writeText(
-                    this.fileReference(this.filePath),
+                    this.fileReference(this.file.path),
                 );
 
                 return;
             case "copy-repo-reference":
-                if (this.repositoryPath === null) {
+                if (this.file.repositoryPath === null) {
                     throw new Error("The file is not in a repository");
                 }
 
                 await navigator.clipboard.writeText(
-                    this.fileReference(this.repositoryPath),
+                    this.fileReference(this.file.repositoryPath),
                 );
 
                 return;
@@ -159,6 +180,37 @@ class EditorMenuActions {
             startLine.number,
             state.sliceDoc(startLine.from, endLine.to),
         );
+    }
+
+    /**
+     * Describes the main selection for a link, or the caret's line without one. A selection of
+     * whole lines leaves out the columns, so the link reads as the lines it means.
+     */
+    private selectedPosition(): EditorPosition {
+        const { doc, selection } = this.view.state;
+        const { from, to, empty } = selection.main;
+        const start = doc.lineAt(from);
+        const end = doc.lineAt(to);
+
+        if (empty) {
+            return { line: start.number };
+        }
+
+        // Selecting a line with its line break ends at the start of the next one.
+        const endsAtLineStart = to === end.from && end.number > start.number;
+
+        if (from === start.from && (to === end.to || endsAtLineStart)) {
+            return {
+                line: start.number,
+                end: { line: endsAtLineStart ? end.number - 1 : end.number },
+            };
+        }
+
+        return {
+            line: start.number,
+            column: from - start.from + 1,
+            end: { line: end.number, column: to - end.from + 1 },
+        };
     }
 
     /** Comments or uncomments the selected lines with the file language's comment syntax. */
@@ -238,6 +290,52 @@ function LanguageServerItems(props: {
     );
 }
 
+/** Copies where the selection is instead of its text, as a link or for a prompt. */
+function CopyLocationItems(props: {
+    hasSelection: boolean;
+    hasRepositoryPath: boolean;
+    onCopy: (action: EditorClipboardAction) => void;
+}) {
+    return (
+        <>
+            <Tooltip
+                content={
+                    props.hasSelection
+                        ? "Copy a link that opens this file with the selected text"
+                        : "Copy a link that opens this file at the caret's line"
+                }
+            >
+                <ContextMenuItem
+                    icon={<LinkIcon className="h-4 w-4" />}
+                    onClick={() => props.onCopy("copy-link")}
+                >
+                    {props.hasSelection
+                        ? "Copy link to selection"
+                        : "Copy link to line"}
+                </ContextMenuItem>
+            </Tooltip>
+            <Tooltip content="Copy as an /absolute/path#Lline code block for AI prompts">
+                <ContextMenuItem
+                    icon={<ClipboardCopy className="h-4 w-4" />}
+                    onClick={() => props.onCopy("copy-reference")}
+                >
+                    Copy reference
+                </ContextMenuItem>
+            </Tooltip>
+            {props.hasRepositoryPath ? (
+                <Tooltip content="Copy as a repo/relative/path#Lline code block for AI prompts">
+                    <ContextMenuItem
+                        icon={<ClipboardCopy className="h-4 w-4" />}
+                        onClick={() => props.onCopy("copy-repo-reference")}
+                    >
+                        Copy repo reference
+                    </ContextMenuItem>
+                </Tooltip>
+            ) : null}
+        </>
+    );
+}
+
 /**
  * Replaces the browser's context menu in the code editor with clipboard, search, comment and
  * AI reference actions. The browser menu cannot cut or paste through CodeMirror's own
@@ -256,11 +354,32 @@ export function EditorContextMenu(props: {
     /** Null when the file must not be searched on the agent, such as an encrypted one. */
     onSearchDirectory: (() => boolean) | null;
 }) {
-    const actions = new EditorMenuActions(
-        props.view,
-        props.filePath,
-        repositoryRelativePath(props.filePath, props.repositoryRoot),
-    );
+    const router = useRouter();
+
+    /** Links to the shown file, at its revision if it is one, without the reader's own view. */
+    const linkTo = (position: EditorPosition) => {
+        const { href } = router.buildLocation({
+            from: "/agents/$deviceName/browser/$",
+            to: ".",
+            search: (previous) => ({
+                rev: previous.rev,
+                // An explicit undefined, because the route keeps an absent one.
+                fullWindow: undefined,
+            }),
+            hash: formatEditorPosition(position),
+        });
+
+        return new URL(href, window.location.origin).href;
+    };
+
+    const actions = new EditorMenuActions(props.view, {
+        path: props.filePath,
+        repositoryPath: repositoryRelativePath(
+            props.filePath,
+            props.repositoryRoot,
+        ),
+        linkTo,
+    });
 
     const hasSelection = props.position !== null && actions.hasSelection();
 
@@ -375,30 +494,11 @@ export function EditorContextMenu(props: {
                             Toggle comment
                         </ContextMenuItem>
                         <ContextMenuSeparator />
-                        <Tooltip content="Copy as an /absolute/path#Lline code block for AI prompts">
-                            <ContextMenuItem
-                                icon={<ClipboardCopy className="h-4 w-4" />}
-                                onClick={() =>
-                                    runClipboardAction("copy-reference")
-                                }
-                            >
-                                Copy reference
-                            </ContextMenuItem>
-                        </Tooltip>
-                        {actions.hasRepositoryPath() ? (
-                            <Tooltip content="Copy as a repo/relative/path#Lline code block for AI prompts">
-                                <ContextMenuItem
-                                    icon={<ClipboardCopy className="h-4 w-4" />}
-                                    onClick={() =>
-                                        runClipboardAction(
-                                            "copy-repo-reference",
-                                        )
-                                    }
-                                >
-                                    Copy repo reference
-                                </ContextMenuItem>
-                            </Tooltip>
-                        ) : null}
+                        <CopyLocationItems
+                            hasSelection={hasSelection}
+                            hasRepositoryPath={actions.hasRepositoryPath()}
+                            onCopy={runClipboardAction}
+                        />
                     </>
                 )}
             </ContextMenu>
@@ -415,15 +515,14 @@ export function EditorContextMenu(props: {
                 </Toast>
             ) : null}
             {clipboardMutation.isSuccess &&
-            referenceSuccessMessages[clipboardMutation.variables] !==
-                undefined ? (
+            copySuccessMessages[clipboardMutation.variables] !== undefined ? (
                 <Toast
                     tone="success"
                     icon={<ClipboardCopy className="h-4 w-4" />}
-                    dismissAriaLabel="Dismiss copy reference message"
+                    dismissAriaLabel="Dismiss copy message"
                     onDismiss={() => clipboardMutation.reset()}
                 >
-                    {referenceSuccessMessages[clipboardMutation.variables]}
+                    {copySuccessMessages[clipboardMutation.variables]}
                 </Toast>
             ) : null}
         </>

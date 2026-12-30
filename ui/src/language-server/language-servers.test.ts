@@ -14,6 +14,7 @@ import type { EditorView } from "@codemirror/view";
 import { QueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 
+import { formatEditorPosition } from "#ui/editor/editor-position";
 import { EditorWorkspace } from "#ui/editor/editor-workspace";
 import { ACTIVITY_DELAY_MS } from "./activity";
 import { LanguageServerClient } from "./client";
@@ -29,7 +30,6 @@ import { LanguageServerOrigins } from "./origins";
 import { ReferenceSearches } from "./reference-searches";
 import { languageServerTargetKey } from "./selection";
 import type { LanguageServerTarget } from "./selection";
-import type { FileLocation } from "./server-document";
 
 // JSDOM does not measure text ranges, while CodeMirror only needs stable stubs here.
 Range.prototype.getClientRects = () => document.body.getClientRects();
@@ -133,7 +133,7 @@ async function setup() {
         takeOver: boolean;
         windowId: string;
     }[] = [];
-    const opened: FileLocation[] = [];
+    const opened: string[] = [];
     const references = new ReferenceSearches();
     const origins = new LanguageServerOrigins({
         getItem: () => null,
@@ -155,7 +155,8 @@ async function setup() {
             return socket;
         },
         createClient: async (options) => new LanguageServerClient(options),
-        openLocation: (_agentId, location) => opened.push(location),
+        openLocation: (_agentId, { path, position }) =>
+            opened.push(`${path}#${formatEditorPosition(position)}`),
         showReferences: (request) => references.start("entry", request),
         onServersChanged: () => undefined,
         onSessionEnded: () => undefined,
@@ -511,8 +512,8 @@ test("a definition in another file carries the server on, also through a second 
 
     // The escaped form differs from ours, which must not matter.
     await jump("file:///lib/%40scope/one.ts", 4);
-    // Lines in URLs count from one, unlike the protocol's.
-    expect(opened).toEqual([{ path: "/lib/@scope/one.ts", line: 5 }]);
+    // Lines and columns in URLs count from one, unlike the protocol's.
+    expect(opened).toEqual(["/lib/@scope/one.ts#L5C3"]);
     expect(servers.originOf("a", "/lib/@scope/one.ts")).toEqual(target);
 
     // The opened file attaches to its origin, as the editor's hook does with the recorded one.
@@ -976,13 +977,13 @@ test("a definition comes from the most preferred server that finds one", async (
         [main, "file:///main.ts"],
     ]);
     // Which server is faster must not decide where a jump leads, and it leads to one place.
-    expect(opened).toEqual([{ path: "/main.ts", line: 3 }]);
+    expect(opened).toEqual(["/main.ts#L3C1"]);
 
     await jump([
         [main, null],
         [other, "file:///other.ts"],
     ]);
-    expect(opened.at(-1)).toEqual({ path: "/other.ts", line: 3 });
+    expect(opened.at(-1)).toEqual("/other.ts#L3C1");
     // The opened file stays with the server that knows it.
     expect(servers.originOf("a", "/other.ts")).toEqual(companion);
     expect(servers.getSnapshot().notice).toBeNull();
@@ -1166,10 +1167,8 @@ test("closing the list cancels the question", async () => {
 });
 
 test("references come from the most preferred server that finds some", async () => {
-    const { view, main, other, references, servers, opened } = await setupTwo(
-        "word",
-        finder,
-    );
+    const found = await setupTwo("word", finder);
+    const { view, main, other, references, servers, opened } = found;
 
     view.state.facet(languageServerActions)?.showReferences(view, 0);
     await settle();
@@ -1189,11 +1188,11 @@ test("references come from the most preferred server that finds some", async () 
     expect(listed(references)).toEqual(["/other.ts:3"]);
 
     // The opened file must go to the server that found it, not to the preferred one.
-    expect(references.get("entry")?.status).toMatchObject({
-        target: companion,
-    });
-    servers.openLocation(companion, { path: "/other.ts", line: 3 });
-    expect(opened).toEqual([{ path: "/other.ts", line: 3 }]);
+    const status = references.get("entry")?.status;
+    expect(status).toMatchObject({ target: companion });
+    const position = { line: 3 };
+    servers.openLocation(companion, { path: "/other.ts", position });
+    expect(opened).toEqual(["/other.ts#L3"]);
     // A dependency outside the project stays with the server that knows it.
     expect(servers.originOf("a", "/other.ts")).toEqual(companion);
 });

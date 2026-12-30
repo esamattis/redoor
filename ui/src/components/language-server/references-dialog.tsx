@@ -205,7 +205,7 @@ function OpenReferencesDialog(props: {
 
     const openResult = React.useCallback(
         (target: ResultTarget) => {
-            if (server === null || target.line === undefined) {
+            if (server === null || target.position === undefined) {
                 return;
             }
 
@@ -216,7 +216,7 @@ function OpenReferencesDialog(props: {
             focusEditorOf(target.path);
             languageServers.openLocation(server, {
                 path: target.path,
-                line: target.line,
+                position: target.position,
             });
         },
         [
@@ -316,6 +316,7 @@ function OpenReferencesDialog(props: {
                             key={`${row.path}:${String(row.line)}`}
                             path={row.path}
                             line={row.line}
+                            uses={row.uses}
                             folder={row.folder}
                             code={row.code}
                             agent={agent}

@@ -23,6 +23,7 @@ import {
 import type { BufferBase } from "./buffer-sync";
 import type { EditorEngine } from "./editor-engine";
 import type { EditorCallbacks, EditorSettings } from "./editor-extensions";
+import type { EditorPosition } from "./editor-position";
 import { GIT_GUTTER_HIDDEN } from "./git-line-marks";
 import type { GitGutterSource } from "./git-line-marks";
 import { MAX_STORED_BUFFER_CHARS } from "./stored-buffer";
@@ -53,11 +54,11 @@ export type EditorHandlers = {
     onStateReplaced: (state: EditorState) => void;
 };
 
-/** Where `?line=` asks to go, and the history entry that asked, so it applies only once. */
-export type LineTarget = { line: number; entry: string };
+/** Where a link or request asks to go, and the entry that asked, so it applies only once. */
+export type LineTarget = { position: EditorPosition; entry: string };
 
 /**
- * The lines a shown file is asked to go to. `link` comes from a `?line=` URL and `reveal`
+ * The places a shown file is asked to go to. `link` comes from a URL's fragment and `reveal`
  * from the open files list, when the file was opened from a diff or search result without
  * going to it. Each is applied once, remembered by its own entry in the buffer, and a link
  * wins over a reveal because following a link is the newer, explicit choice.
@@ -495,7 +496,7 @@ export class EditorWorkspace extends ExternalStore<
 
     /**
      * Remembers the shown file's caret for the history entry a jump leaves. A file that was only
-     * opened for reading loses its buffer once another one is shown, and its `?line=`, if any,
+     * opened for reading loses its buffer once another one is shown, and its link's position, if any,
      * is where the reader came in and not where they left, so Back needs this to return to the
      * line of the jump. Returns the file's key, or null when no file is shown.
      */
@@ -577,11 +578,11 @@ export class EditorWorkspace extends ExternalStore<
     }
 
     /**
-     * Follows a `?line=` link or a line request of the open files list to the file already on
+     * Follows a link to a position or a line request of the open files list to the file already on
      * screen. A target is applied once per entry, so re-rendering or coming back to the same
      * history entry keeps the user's place.
      */
-    goToLine(key: string, lineTargets: LineTargets) {
+    goToTarget(key: string, lineTargets: LineTargets) {
         const buffer = this.buffers.get(key);
 
         if (this.isShown(key)) {
@@ -1055,7 +1056,7 @@ export class EditorWorkspace extends ExternalStore<
                 buffer.revealEntry = lineTargets.reveal.entry;
             }
 
-            effect = this.requireEngine().moveCaretToLine(view, target.line);
+            effect = this.requireEngine().goToPosition(view, target.position);
         } else if (buffer.scroll !== null) {
             effect = buffer.scroll;
             view.dispatch({ effects: effect });
@@ -1374,7 +1375,7 @@ export class EditorWorkspace extends ExternalStore<
 const NO_LINE_TARGETS: LineTargets = { entry: "", link: null, reveal: null };
 
 /**
- * The line a buffer should go to now: a `?line=` link not applied yet, otherwise a line
+ * The line a buffer should go to now: a link not applied yet, otherwise a line
  * request of the open files list not applied yet, otherwise none.
  */
 function pendingLineTarget(

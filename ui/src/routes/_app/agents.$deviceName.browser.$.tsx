@@ -91,6 +91,8 @@ import {
     replaceUnsupportedFileView,
     wantsFileContentView,
 } from "#ui/browser-view-redirects";
+import type { EditorLink } from "#ui/editor/editor-position";
+import { historyEntryKey } from "#ui/history-entry-state";
 import { getBaseName } from "#ui/utils/path";
 import { AgentUnavailableError } from "#ui/agent-unavailable";
 
@@ -127,8 +129,17 @@ export const Route = createFileRoute("/_app/agents/$deviceName/browser/$")({
     search: { middlewares: [retainSearchParams(["rev", "fullWindow"])] },
     // URL-only canonicalization runs before the loader, so it applies while the agent is
     // offline too and the reload on connection resolves the final URL without redirecting.
-    beforeLoad: ({ params, search }) => {
-        replaceDefaultMarkdownPreview({ params, search });
+    beforeLoad: ({ params, search, location }) => {
+        replaceDefaultMarkdownPreview({ params, search, hash: location.hash });
+
+        // Kept with the match, because the router's own location changes at another moment than
+        // the shown file, which would apply one file's position to the next.
+        const editorLink: EditorLink = {
+            hash: location.hash,
+            entry: historyEntryKey(location),
+        };
+
+        return { editorLink };
     },
     loaderDeps: ({ search }) => ({
         view: search.view,
@@ -219,7 +230,7 @@ export const Route = createFileRoute("/_app/agents/$deviceName/browser/$")({
                 agent,
                 params,
                 view: deps.view,
-                // Read outside loaderDeps like `line`, so picking a manager does not reload.
+                // Read outside loaderDeps, so picking a manager does not reload.
                 systemdScope: browserSearchSchema.parse(location.search)
                     .systemdScope,
                 lsResult,
@@ -399,6 +410,7 @@ function RevisionFileBrowser(props: {
     const data = props.data;
     const agent = props.agent;
     const search = Route.useSearch();
+    const { editorLink } = Route.useRouteContext();
     const navigate = Route.useNavigate();
     useBrowserRefreshTriggers(agent.id);
 
@@ -552,7 +564,7 @@ function RevisionFileBrowser(props: {
                 repositoryRoot={tree.repository_root}
                 mimeType="text/plain"
                 downloadUrl={agent.getGitDownloadUrl(data.path, tree.commit.id)}
-                scrollToLine={search.line}
+                link={editorLink}
                 preview={search.preview === true}
                 onPreviewChange={(preview) => {
                     void navigate({
@@ -759,6 +771,7 @@ function FileBrowserPage(props: {
     const path = props.path;
     const navigate = Route.useNavigate();
     const search = Route.useSearch();
+    const { editorLink } = Route.useRouteContext();
     const diffMode = useGitDiffMode();
     const agents = useAgents();
 
@@ -840,7 +853,7 @@ function FileBrowserPage(props: {
                 downloadUrl={agent.getRawUrl(lsResult.path, {
                     download: true,
                 })}
-                scrollToLine={search.line}
+                link={editorLink}
                 preview={search.preview === true}
                 onPreviewChange={(preview) => {
                     void navigate({

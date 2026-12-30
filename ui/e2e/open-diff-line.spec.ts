@@ -68,9 +68,7 @@ test.describe("Open diff line", () => {
             .click();
 
         // The Open link must leave Git so the inbound editor jump can run.
-        await expect(page).toHaveURL(
-            new RegExp(`[?&]line=${String(TARGET_LINE)}(?:&|$)`),
-        );
+        await expect(page).toHaveURL(new RegExp(`#L${String(TARGET_LINE)}$`));
         await expect(page).not.toHaveURL(/\bview=git\b/);
 
         const editor = page.getByLabel("File editor", { exact: true });
@@ -79,10 +77,8 @@ test.describe("Open diff line", () => {
         await expect(page.getByLabel("Editor caret line")).toHaveText(
             String(TARGET_LINE),
         );
-        // Selecting the opened line makes the diff target obvious after navigation.
-        await expect(page.getByLabel("Editor selected text")).toHaveText(
-            TARGET_TEXT,
-        );
+        // The jump only places the caret, so typing cannot replace the line.
+        await expect(page.getByLabel("Editor selected text")).toHaveCount(0);
         // Distant ends stay virtualized because the jump centered a middle line.
         await expect(editor.getByText("FIRST_VISIBLE_LINE")).toHaveCount(0);
         await expect(editor.getByText("LAST_BUFFER_LINE")).toHaveCount(0);
@@ -183,7 +179,7 @@ test.describe("Open diff line", () => {
 
         await page.keyboard.press("Enter");
         // The link opens the editor at the picked line.
-        await expect(page).toHaveURL(/[?&]line=17(?:&|$)/);
+        await expect(page).toHaveURL(/#L17$/);
         await expect(page.getByLabel("Editor caret line")).toHaveText("17");
     });
 });

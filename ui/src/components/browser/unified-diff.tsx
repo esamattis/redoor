@@ -119,7 +119,7 @@ export function UnifiedDiff(props: {
     unifiedDiff: string;
     emptyMessage?: string;
     /**
-     * The current file, so the trailing Open links can jump to it with ?line=, or open it
+     * The current file, so the trailing Open links can jump to their line, or open it
      * without leaving the diff. The device's current name is what the browser URL holds; its
      * id is what the open files list keys the file by.
      */

@@ -223,7 +223,7 @@ last line`,
         // A real destination href preserves native middle-click and context-menu navigation.
         await expect(contentResult).toHaveAttribute(
             "href",
-            `/agents/${ctx.agentName}/browser/${encodeFilesystemPath(nestedPath)}?line=1`,
+            `/agents/${ctx.agentName}/browser/${encodeFilesystemPath(nestedPath)}#L1`,
         );
 
         const searchRequestCount = requests.filter((request) =>
@@ -459,7 +459,7 @@ last line`,
         await expect.poll(() => firstRequestFailed).toBe(true);
         releaseFirstRequest?.();
         await result.click();
-        await expect(page).toHaveURL(/search-target.txt\?line=2$/);
+        await expect(page).toHaveURL(/search-target.txt#L2$/);
 
         await page.goBack();
         // Selecting a result snapshots q onto the search entry so Back restores it.

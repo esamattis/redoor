@@ -1,7 +1,11 @@
 import * as React from "react";
 
-/** Names where a result leads, with the line a match in a file's contents should reveal. */
-export type ResultTarget = { path: string; line?: number };
+import { browserRoute } from "#ui/browser-route";
+import { formatEditorPosition } from "#ui/editor/editor-position";
+import type { EditorPosition } from "#ui/editor/editor-position";
+
+/** Names where a result leads, with the place a match in a file's contents should reveal. */
+export type ResultTarget = { path: string; position?: EditorPosition };
 
 /** Where the reader left a list of results when they opened one of them. */
 export type ResultPlace = {
@@ -14,11 +18,30 @@ export type ResultPlace = {
     opened: ResultTarget;
 };
 
+/** Writes a target's place as a URL fragment, or undefined for a whole file. */
+function positionHash(target: ResultTarget) {
+    return target.position === undefined
+        ? undefined
+        : formatEditorPosition(target.position);
+}
+
+/** Describes the link to a result, for `Link` and `navigate`, like `browserRoute`. */
+export function resultRoute(
+    device: { id?: string; name: string },
+    target: ResultTarget,
+) {
+    return {
+        ...browserRoute(device, target.path),
+        search: {},
+        hash: positionHash(target),
+    };
+}
+
 /** Marks a result's focusable element with its target, so `useRestoredResults` can find it. */
 export function resultTargetAttributes(target: ResultTarget) {
     return {
         "data-result-path": target.path,
-        "data-result-line": target.line,
+        "data-result-position": positionHash(target),
     };
 }
 
@@ -29,7 +52,7 @@ function findResult(results: HTMLElement | null, target: ResultTarget) {
     ].find(
         (element) =>
             element.dataset.resultPath === target.path &&
-            element.dataset.resultLine === target.line?.toString(),
+            element.dataset.resultPosition === positionHash(target),
     );
 }
 

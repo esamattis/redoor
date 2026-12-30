@@ -1,15 +1,16 @@
 import React from "react";
 import type { EditorState } from "@codemirror/state";
 import type { EditorView, ViewUpdate } from "@codemirror/view";
-import { getRouteApi, useRouterState } from "@tanstack/react-router";
+import { getRouteApi } from "@tanstack/react-router";
 import { useAtomValue } from "jotai";
 import { EditorContextMenu } from "#ui/components/browser/editor-context-menu";
 import { EditorSearch } from "#ui/components/browser/editor-search";
 import type { EditorSearchHandle } from "#ui/components/browser/editor-search";
+import { parseEditorPosition } from "#ui/editor/editor-position";
+import type { EditorLink } from "#ui/editor/editor-position";
 import type { EditorHandlers, LineTargets } from "#ui/editor/editor-workspace";
 import type { GitGutterSource } from "#ui/editor/git-line-marks";
 import type { StoredBuffer } from "#ui/editor/stored-buffer";
-import { historyEntryKey } from "#ui/history-entry-state";
 import { shortcutPriority, useShortcut } from "#ui/shortcuts";
 import { resolvedThemeAtom } from "#ui/theme-state";
 import { useTerminals } from "#ui/use-terminals";
@@ -117,7 +118,7 @@ type CodeEditorProps = {
     vimMode: boolean;
     vimConfig: string;
     wrapLines: boolean;
-    scrollToLine?: number;
+    link: EditorLink;
     /** The open files list's request to show a line, once, when the file was opened elsewhere. */
     reveal?: OpenFileReveal;
     onFocus: () => void;
@@ -156,13 +157,6 @@ export function CodeEditor(props: CodeEditorProps) {
     React.use(workspace.loadEngine());
     const resolvedTheme = useAtomValue(resolvedThemeAtom);
 
-    // The resolved entry, not the live one: a navigation away changes the live location while
-    // this file is still mounted, which would re-apply its `?line=` target on the way out.
-    const lineEntry = useRouterState({
-        select: (state) =>
-            historyEntryKey(state.resolvedLocation ?? state.location),
-    });
-
     const containerRef = React.useRef<HTMLDivElement>(null);
     const propsRef = React.useRef(props);
     const hasReceivedFocusRef = React.useRef(false);
@@ -186,19 +180,21 @@ export function CodeEditor(props: CodeEditorProps) {
 
     const settingsRef = React.useRef(settings);
 
-    const revealLine = props.reveal?.line;
-    const revealId = props.reveal?.id;
+    const { reveal } = props;
+    // The id also stands for the position, which never changes within one request.
+    const revealId = reveal?.id;
+    const linkPosition = parseEditorPosition(props.link.hash);
 
     const lineTargets: LineTargets = {
-        entry: lineEntry,
+        entry: props.link.entry,
         link:
-            props.scrollToLine === undefined
+            linkPosition === null
                 ? null
-                : { line: props.scrollToLine, entry: lineEntry },
+                : { position: linkPosition, entry: props.link.entry },
         reveal:
-            revealLine === undefined || revealId === undefined
+            reveal === undefined
                 ? null
-                : { line: revealLine, entry: revealId },
+                : { position: reveal, entry: reveal.id },
     };
 
     const lineTargetsRef = React.useRef(lineTargets);
@@ -297,13 +293,12 @@ export function CodeEditor(props: CodeEditorProps) {
 
     // The targets are rebuilt from these values each render, so the ref holds the current ones.
     React.useLayoutEffect(() => {
-        workspace.goToLine(props.bufferKey, lineTargetsRef.current);
+        workspace.goToTarget(props.bufferKey, lineTargetsRef.current);
     }, [
-        lineEntry,
+        props.link.entry,
+        props.link.hash,
         props.bufferKey,
-        props.scrollToLine,
         revealId,
-        revealLine,
         workspace,
     ]);
 

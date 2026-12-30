@@ -7,6 +7,7 @@ import { browserRoute } from "#ui/browser-route";
 import { getImmediateParentPath } from "#ui/components/browser/utils";
 import { ConfirmationDialog } from "#ui/components/confirmation-dialog";
 import { IconButton } from "#ui/components/icon-button";
+import type { EditorPosition } from "#ui/editor/editor-position";
 import { editorBufferQueryOptions } from "#ui/editor/stored-buffer";
 import { queryKeys } from "#ui/queries";
 import { shortcutPriority, useShortcut } from "#ui/shortcuts";
@@ -418,12 +419,12 @@ function createRevealId() {
 export type BackgroundOpen = {
     fileName: string;
     isOpen: boolean;
-    open: (line?: number) => void;
+    open: (position?: EditorPosition) => void;
 };
 
 /**
  * Opens a file from a diff or search result while the reader stays where they are, so they
- * can collect several files to work on later. A line is selected and centered the next time
+ * can collect several files to work on later. A position is gone to and centered the next time
  * the file is shown. Pass null for a result without a working file to open.
  */
 export function useBackgroundOpen(
@@ -440,13 +441,15 @@ export function useBackgroundOpen(
         );
 
     const open = React.useCallback(
-        (line?: number) => {
+        (position?: EditorPosition) => {
             if (file === null) {
                 return;
             }
 
             const reveal =
-                line === undefined ? undefined : { line, id: createRevealId() };
+                position === undefined
+                    ? undefined
+                    : { ...position, id: createRevealId() };
 
             setUserState((current) => {
                 const openFiles = openFileAtLine(
@@ -479,12 +482,13 @@ export function useBackgroundOpen(
  */
 export function OpenInBackgroundButton(props: {
     target: BackgroundOpen;
-    /** The line to show when the file is visited, for results that point at one. */
-    line?: number;
+    /** The place to show when the file is visited, for results that point at one. */
+    position?: EditorPosition;
     className?: string;
 }) {
     const name = props.target.fileName;
-    const line = props.line;
+    const { position } = props;
+    const line = position?.line;
     const isOpen = props.target.isOpen;
     const atLine = line === undefined ? "" : ` at line ${String(line)}`;
 
@@ -515,7 +519,7 @@ export function OpenInBackgroundButton(props: {
                     return;
                 }
 
-                props.target.open(line);
+                props.target.open(position);
             }}
             className={cn(
                 "shrink-0",

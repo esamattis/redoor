@@ -9,6 +9,7 @@ import type { GitContextResponse } from "#bindings/GitContextResponse";
 import type { MetadataResponse } from "#bindings/MetadataResponse";
 import type { Agent } from "#ui/api-client";
 import type { BrowserSearch } from "#ui/browser-search";
+import { parseEditorPosition } from "#ui/editor/editor-position";
 import { isLsFileResponse } from "#ui/ls-response";
 import type { LsResponse } from "#ui/ls-response";
 import { fetchQueryUncancelled } from "#ui/queries";
@@ -65,7 +66,7 @@ export function replaceUnsupportedFileView(
 }
 
 /**
- * Makes rendered markdown the canonical first view while line bookmarks stay in the editor.
+ * Makes rendered markdown the canonical first view while links to a position stay in the editor.
  * It decides from the URL alone, so it runs before the loader and never needs the agent: an
  * offline tab already shows its final URL, and the reload on connection never redirects. A
  * redirect thrown from that reload would keep the same match, so the stale offline loader
@@ -75,13 +76,15 @@ export function replaceUnsupportedFileView(
 export function replaceDefaultMarkdownPreview(options: {
     params: BrowserParams;
     search: BrowserSearch;
+    /** The URL's fragment, which names a position in the text or a heading of the preview. */
+    hash: string;
 }) {
     const search = options.search;
 
     if (
         !wantsFileContentView(search.view) ||
         search.rev !== undefined ||
-        search.line !== undefined ||
+        parseEditorPosition(options.hash) !== null ||
         search.preview !== undefined ||
         syntaxLanguageFromFileName(options.params._splat ?? "") !== "markdown"
     ) {
@@ -92,6 +95,7 @@ export function replaceDefaultMarkdownPreview(options: {
         to: "/agents/$deviceName/browser/$",
         params: options.params,
         search: { ...search, preview: true },
+        hash: options.hash,
         replace: true,
     });
 }
