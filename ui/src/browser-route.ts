@@ -4,6 +4,7 @@ import type { SystemdScope } from "#bindings/SystemdScope";
 type DevicePage =
     | "/agents/$deviceName"
     | "/agents/$deviceName/edit"
+    | "/agents/$deviceName/language-servers"
     | "/agents/$deviceName/logs"
     | "/agents/$deviceName/systemd"
     | "/agents/$deviceName/trash";

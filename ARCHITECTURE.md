@@ -64,7 +64,8 @@ siblings that cannot import each other.
   ever see ciphertext" is enforced by the compiler.
 - **`redoor-agent`**: the agent runtime (one event loop, a dispatcher that applies the
   command policy, cancellation registry, result ledger) and every command implementation:
-  filesystem, transfers, git (gix), search, trash, terminals, live logs and systemd.
+  filesystem, transfers, git (gix), search, trash, terminals, language servers, live logs and
+  systemd.
 - **`redoor-server`**: Axum HTTP routes and auth, the router actor and per-agent session
   actors, the watchdog that supervises managed agents, SSH provisioning and relays, the
   terminal index, the vault store and built-in TLS. REST and MCP handlers are thin adapters
@@ -132,9 +133,10 @@ one), for private deployments without a reverse proxy.
 ## The agent connection
 
 Each agent keeps exactly one websocket to the server at `/api/v1/agent/ws`. It carries JSON
-control frames (`ServerToAgent` / `AgentToServer`) and binary stream frames (stream id,
-`FIN` flag, at most 64 KiB of payload). Downloads, uploads, exec output, terminal
-attachments and log streams are all streams multiplexed over that one connection.
+control frames (`ServerToAgent` / `AgentToServer`) and binary stream frames (stream id, `FIN`
+flag, at most 64 KiB of payload). Downloads, uploads, exec output, terminal attachments,
+language server attachments and log streams are all streams multiplexed over that one
+connection.
 
 ```mermaid
 flowchart LR
@@ -147,7 +149,7 @@ flowchart LR
         swriter["Session writer<br/>priority > commands > interactive > bulk"]
         sreader["Session reader"]
         router["Router actor"]
-        consumers["HTTP bodies, copy forwarders,<br/>terminal / log bridges"]
+        consumers["HTTP bodies, copy forwarders,<br/>terminal / language server / log bridges"]
     end
 
     awriter ==> sreader
@@ -160,19 +162,19 @@ flowchart LR
 
 **Control stays responsive during transfers.**
 
-- **Lanes.** Each side has one writer that drains its lanes in strict priority: control
-  frames, then interactive (terminal) frames, then bulk data. Since no data frame exceeds
-  64 KiB, a control frame never waits behind more than one data frame, and typing stays
+- **Lanes.** Each side has one writer that drains its lanes in strict priority: control frames,
+  then interactive (terminal and language server) frames, then bulk data. Since no data frame
+  exceeds 64 KiB, a control frame never waits behind more than one data frame, and typing stays
   responsive during downloads.
 - **Kernel backlog.** Both ends set `TCP_NODELAY`, and `TCP_NOTSENT_LOWAT` on Linux, so the
   backlog waits in the lanes, where control frames can skip it, instead of in a multi-megabyte
   kernel send buffer.
-- **Stream credit.** A sender may put a data frame on a stream only when it holds credit
-  for that stream; the receiver returns credit as its consumer drains. Windows are small (4
-  frames for transfers, 16 for terminals). This lets each reader hand frames to bounded
-  per-stream queues without ever waiting, so a slow consumer (a slow browser download, a
-  slow copy destination) stalls only its own stream, memory per stream is bounded, and a
-  peer that violates credit fails only that stream.
+- **Stream credit.** A sender may put a data frame on a stream only when it holds credit for
+  that stream; the receiver returns credit as its consumer drains. Windows are small (4 frames
+  for transfers, 16 for terminals and language servers). This lets each reader hand frames to
+  bounded per-stream queues without ever waiting, so a slow consumer (a slow browser download, a
+  slow copy destination) stalls only its own stream, memory per stream is bounded, and a peer
+  that violates credit fails only that stream.
 - **Payload bypasses the router.** The router admits a stream and hands out a lease
   (cancel token, byte counters); frames then go straight from the session reader to the
   consumer. The router never awaits, so its mailbox never waits on a peer.
@@ -366,6 +368,36 @@ any browser can pick it up again with a snapshot of the screen.
   (a missing one still opens, as the browser's create form) and sends `open_path` to the server, which broadcasts it to every UI window; the command
   does not wait for a browser. Login shells whose profile resets `PATH` hide the command.
 - Live logs stream NDJSON log events over a stream of the same connection.
+
+## Language servers
+
+The editor uses the project's own language server (TypeScript 7's `tsc --lsp` or
+rust-analyzer), run by the agent next to the files. Redoor ships none.
+
+- **Nothing starts by itself.** Starting a server runs project code and can take gigabytes, so
+  only an explicit request does. Discovery reads files and never executes anything of the
+  project; the one program it runs is the user's login shell, once, to learn the `PATH`.
+- **The agent process owns the servers**, like terminals: they survive page reloads, dropped
+  connections and server restarts, and state, logs and timers live in the agent. The redoor
+  server only bridges a browser websocket to an attach stream. Servers without a window for 10
+  minutes or unused for an hour are stopped with their whole process tree, and all of them are
+  when the agent ends, restarts or gets a termination signal.
+- **The agent is the LSP client.** LSP allows one client and one handshake per server, so the
+  agent initializes it, answers its requests and shows each window a fresh server: it answers
+  the window's handshake from a cache, maps request ids and closes the window's documents when
+  it leaves. One window is attached at a time and another one can take over; a page that
+  reconnects names itself with a random id, so its own dead connection does not lock it out.
+  Documents outside the project root pass too, because definitions lead into dependencies.
+- **`tsc` needs help** that rust-analyzer does not: it only answers questions for diagnostics
+  and does not watch files on Linux. The agent asks after every change and publishes the
+  answers, and compares file times while a window is attached.
+- **Work in progress is shown.** The agent reduces the server's progress reports to one
+  current activity, so people see that results are still incomplete.
+- **In the browser** a page-lifetime class owns one LSP connection per device, kind and project,
+  and keeps documents open there as long as their buffers are loaded, unsaved text included.
+  It attaches to a running server and suggests starting a missing one. Per-project settings are
+  user state, never read from the repository, and are shared by a repository's worktrees.
+  Files in a vault never reach a language server.
 
 ## Systemd units
 
@@ -571,8 +603,8 @@ token with a set of permissions (`files:read`, `files:write`, `files:delete`,
 - **One route table** (`access/routes.rs`) classifies every route, and a route missing from it
   is session-only, so a new route is not reachable with a token until someone classifies it.
 - **Session-only routes** are everything a token could use to widen its own access or that
-  handles secrets: configuration, terminals, the vault and encrypted files, SSH keys, token
-  management and CLI login approval.
+  handles secrets: configuration, terminals, language servers, the vault and encrypted files,
+  SSH keys, token management and CLI login approval.
 - **Limit of the model.** Permissions describe what a token may do through redoor, not what
   the device's OS user can reach; write or exec on the server's own local agent is equivalent
   to full access.

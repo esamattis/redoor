@@ -112,6 +112,85 @@ export type PreviewApprovalTarget = Omit<PreviewApproval, "approvedAt">;
  */
 export const PREVIEW_APPROVAL_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
+/** A server's own settings, whose names and values only the server knows. */
+export const languageServerSettingsSchema = z.record(z.string(), z.unknown());
+
+/**
+ * One project's language server settings. They are kept here rather than read from the
+ * repository, because a checked-out repository must not decide what redoor runs. The project
+ * is named by `configRoot`, which every worktree of a repository shares.
+ */
+export const languageServerConfigSchema = z.object({
+    agentId: z.string(),
+    configRoot: z.string(),
+    kind: z.enum(["typescript", "rust_analyzer"]),
+    /** Whether the editor offers to start the server when it finds one. */
+    suggest: z.boolean().catch(true),
+    /** Program and arguments replacing the one redoor finds, or null for that one. */
+    command: z.array(z.string()).min(1).nullable().catch(null),
+    env: z.record(z.string(), z.string()).catch({}),
+    /** Server settings, or null for the server's defaults. */
+    settings: languageServerSettingsSchema.nullable().catch(null),
+});
+
+export type LanguageServerConfig = z.infer<typeof languageServerConfigSchema>;
+
+/** Names the project and server a configuration is for. */
+export type LanguageServerConfigTarget = Pick<
+    LanguageServerConfig,
+    "agentId" | "configRoot" | "kind"
+>;
+
+/** Whether two configurations are for the same project and server. */
+function isSameLanguageServerConfig(
+    a: LanguageServerConfigTarget,
+    b: LanguageServerConfigTarget,
+) {
+    return (
+        a.agentId === b.agentId &&
+        a.configRoot === b.configRoot &&
+        a.kind === b.kind
+    );
+}
+
+/** The configuration of a project's server, or the defaults when none was saved. */
+export function getLanguageServerConfig(
+    configs: LanguageServerConfig[],
+    target: LanguageServerConfigTarget,
+): LanguageServerConfig {
+    return (
+        configs.find((config) =>
+            isSameLanguageServerConfig(config, target),
+        ) ?? {
+            agentId: target.agentId,
+            configRoot: target.configRoot,
+            kind: target.kind,
+            suggest: true,
+            command: null,
+            env: {},
+            settings: null,
+        }
+    );
+}
+
+/** Saves a configuration in place of the project's earlier one; defaults need no entry. */
+export function setLanguageServerConfig(
+    configs: LanguageServerConfig[],
+    next: LanguageServerConfig,
+): LanguageServerConfig[] {
+    const others = configs.filter(
+        (config) => !isSameLanguageServerConfig(config, next),
+    );
+
+    const isDefault =
+        next.suggest &&
+        next.command === null &&
+        next.settings === null &&
+        Object.keys(next.env).length === 0;
+
+    return isDefault ? others : [...others, next];
+}
+
 /** Shortest auto-close delay, so a file is never closed while the user steps away briefly. */
 export const MIN_AUTO_CLOSE_HOURS = 1;
 
@@ -153,6 +232,7 @@ export const userStateSchema = z.object({
     showOnlyConnectedDevices: z.boolean().catch(false),
     terminalTabs: terminalTabsSchema.catch({ order: [], active: null }),
     previewApprovals: z.array(previewApprovalSchema).catch([]),
+    languageServers: z.array(languageServerConfigSchema).catch([]),
 });
 
 export type UserState = z.infer<typeof userStateSchema>;

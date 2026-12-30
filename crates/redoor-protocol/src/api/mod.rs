@@ -8,6 +8,7 @@ pub mod editor_buffers;
 pub mod exec;
 pub mod files;
 pub mod git;
+pub mod language_servers;
 pub mod logging;
 pub mod search;
 pub mod server;

@@ -406,6 +406,11 @@ impl SessionRuntime {
                     streams.deliver_terminal_event(stream, event);
                 }
             }
+            AgentToServer::LanguageServerEvent { stream, event } => {
+                if let Some(streams) = &self.streams {
+                    streams.deliver_language_server_event(stream, event);
+                }
+            }
             AgentToServer::TerminalSessions { sessions } => {
                 self.terminals.report(&agent_id, sessions);
             }

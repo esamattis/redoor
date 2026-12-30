@@ -197,7 +197,13 @@ impl Command {
             | Self::Restart(_)
             | Self::SelfExec { .. }
             | Self::CreateTerminal(_)
-            | Self::CloseTerminal(_) => CommandPolicy::CONTROL,
+            | Self::CloseTerminal(_)
+            | Self::DiscoverLanguageServer(_)
+            | Self::ListLanguageServers(_)
+            | Self::StartLanguageServer(_)
+            | Self::RestartLanguageServer(_)
+            | Self::StopLanguageServer(_)
+            | Self::LanguageServerLogs(_) => CommandPolicy::CONTROL,
         }
     }
 }
@@ -210,6 +216,9 @@ mod tests {
     use crate::api::git::GitPage;
     use crate::api::git::refs::{GitBranchScope, GitRefListKind, GitRefSort};
     use crate::api::git::worktree::GitDiffMode;
+    use crate::api::language_servers::{
+        DiscoverLanguageServerRequest, LanguageServerKind, StartLanguageServerRequest,
+    };
     use crate::api::search::CaseSensitivity;
     use crate::api::systemd::{SystemdScope, SystemdUnitAction};
     use crate::api::transfers::CopyExistingMode;
@@ -286,11 +295,17 @@ mod tests {
             Command::SystemdSetLinger(request::SystemdSetLinger { .. }) => 61,
             Command::SystemdPathStatus(request::SystemdPathStatus { .. }) => 62,
             Command::SystemdJournal(request::SystemdJournal { .. }) => 63,
+            Command::DiscoverLanguageServer(request::DiscoverLanguageServer { .. }) => 64,
+            Command::ListLanguageServers(request::ListLanguageServers {}) => 65,
+            Command::StartLanguageServer(request::StartLanguageServer { .. }) => 66,
+            Command::RestartLanguageServer(request::RestartLanguageServer { .. }) => 67,
+            Command::StopLanguageServer(request::StopLanguageServer { .. }) => 68,
+            Command::LanguageServerLogs(request::LanguageServerLogs { .. }) => 69,
         }
     }
 
     /// Number of variants covered by `variant_index`.
-    const VARIANT_COUNT: usize = 64;
+    const VARIANT_COUNT: usize = 70;
 
     /// Builds one instance of every command variant for table-wide policy checks.
     fn every_command() -> Vec<Command> {
@@ -303,7 +318,29 @@ mod tests {
             modified_nanoseconds: 5,
             is_directory: false,
         };
+        let start = || StartLanguageServerRequest {
+            kind: LanguageServerKind::Typescript,
+            project_root: path(),
+            command: None,
+            env: Default::default(),
+            settings: serde_json::Value::Null,
+        };
+        let server = crate::ids::LanguageServerId::new();
         vec![
+            Command::DiscoverLanguageServer(request::DiscoverLanguageServer {
+                request: DiscoverLanguageServerRequest { path: path() },
+            }),
+            Command::ListLanguageServers(request::ListLanguageServers {}),
+            Command::StartLanguageServer(request::StartLanguageServer { request: start() }),
+            Command::RestartLanguageServer(request::RestartLanguageServer {
+                id: server,
+                request: start(),
+            }),
+            Command::StopLanguageServer(request::StopLanguageServer { id: server }),
+            Command::LanguageServerLogs(request::LanguageServerLogs {
+                id: server,
+                after: None,
+            }),
             Command::ListPartials(request::ListPartials {}),
             Command::ProbePartial(request::ProbePartial { dest_path: path() }),
             Command::ReadPartial(request::ReadPartial {

@@ -485,6 +485,38 @@ impl RunCommand for Command {
             Command::CreateTerminal(request) => {
                 Reply::of::<request::CreateTerminal>(ctx.services.terminal_sessions.create(request))
             }
+            Command::DiscoverLanguageServer(request::DiscoverLanguageServer { request }) => {
+                Reply::of::<request::DiscoverLanguageServer>(
+                    ctx.services.language_servers.discover(request).await,
+                )
+            }
+            Command::ListLanguageServers(request::ListLanguageServers {}) => {
+                Reply::of::<request::ListLanguageServers>(Ok(ctx
+                    .services
+                    .language_servers
+                    .list()
+                    .await))
+            }
+            Command::StartLanguageServer(request::StartLanguageServer { request }) => {
+                Reply::of::<request::StartLanguageServer>(
+                    ctx.services.language_servers.start(request).await,
+                )
+            }
+            Command::RestartLanguageServer(request::RestartLanguageServer { id, request }) => {
+                Reply::of::<request::RestartLanguageServer>(
+                    ctx.services.language_servers.restart(id, request).await,
+                )
+            }
+            Command::StopLanguageServer(request::StopLanguageServer { id }) => Reply::of::<
+                request::StopLanguageServer,
+            >(Ok(
+                ctx.services.language_servers.stop(id).await,
+            )),
+            Command::LanguageServerLogs(request::LanguageServerLogs { id, after }) => {
+                Reply::of::<request::LanguageServerLogs>(
+                    ctx.services.language_servers.logs(id, after),
+                )
+            }
             Command::CloseTerminal(request::CloseTerminal { id }) => {
                 Reply::of::<request::CloseTerminal>(Ok(ctx
                     .services

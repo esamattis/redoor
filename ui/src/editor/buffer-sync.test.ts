@@ -108,3 +108,25 @@ test("hashes differ for different text and match for equal text", () => {
     // A one-character edit must change the hash, or a dirty buffer would look clean.
     expect(hashText(text("a\nb"))).not.toBe(hashText(text("a\nc")));
 });
+
+test.each([
+    // These circles share their first UTF-16 half, so the scan from the start cuts them.
+    ["a shared first half", "a🟢b", "a🔴b"],
+    // These share only the second half, which cuts them from the end.
+    ["a shared second half", "a\u{1F7E2}b", "a\u{1F3E2}b"],
+    ["an insertion", "a🟢b", "a🟢🔴b"],
+    ["an insertion before", "🟢", "🔴🟢"],
+    ["a deletion", "a🟢🔴b", "a🔴b"],
+    ["a deletion after", "🟢🔴", "🟢"],
+])("a minimal change never cuts a character with %s", (_name, from, to) => {
+    const change = minimalChange(text(from), text(to));
+
+    // Half a character is not valid text, and rust-analyzer exits when it is sent one.
+    expect(change.insert).not.toMatch(/\p{Surrogate}/u);
+    expect(from.slice(0, change.from)).not.toMatch(/\p{Surrogate}/u);
+    expect(from.slice(change.to)).not.toMatch(/\p{Surrogate}/u);
+    // It must still lead to the wanted text.
+    expect(
+        from.slice(0, change.from) + change.insert + from.slice(change.to),
+    ).toBe(to);
+});

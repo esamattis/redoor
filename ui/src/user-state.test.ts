@@ -3,6 +3,7 @@ import { expect, test } from "vitest";
 import {
     commitDeviceOrder,
     defaultUserState,
+    getLanguageServerConfig,
     getOpenFileParentLabels,
     getStaleOpenFiles,
     isPreviewApproved,
@@ -11,6 +12,7 @@ import {
     reorderBookmarks,
     reorderOpenFiles,
     resolveDeviceOrder,
+    setLanguageServerConfig,
     setOpenFileLine,
     setPreviewApproval,
     stampUntouchedOpenFiles,
@@ -502,4 +504,49 @@ test("revoking and approving drop lapsed approvals so the list stays bounded", (
     expect(
         setPreviewApproval(approved, { ...target, approved: false }, now),
     ).toEqual([fresh]);
+});
+
+test("language server configurations survive malformed fields and are kept per project", () => {
+    const target = {
+        agentId: "a",
+        configRoot: "/app",
+        kind: "typescript",
+    } as const;
+
+    const parsed = userStateSchema.parse({
+        languageServers: [{ ...target, command: [], env: 1, settings: "x" }],
+    }).languageServers;
+
+    // A broken field falls back alone; in particular an empty command is not a command.
+    expect(parsed).toEqual([
+        { ...target, suggest: true, command: null, env: {}, settings: null },
+    ]);
+    // Documents from before language servers must load.
+    expect(userStateSchema.parse({}).languageServers).toEqual([]);
+
+    const configured = setLanguageServerConfig([], {
+        ...getLanguageServerConfig([], target),
+        suggest: false,
+    });
+
+    expect(getLanguageServerConfig(configured, target).suggest).toBe(false);
+    // Turning the suggestion off for one project must not silence another one.
+    expect(
+        getLanguageServerConfig(configured, { ...target, configRoot: "/b" })
+            .suggest,
+    ).toBe(true);
+    expect(
+        getLanguageServerConfig(configured, {
+            ...target,
+            kind: "rust_analyzer",
+        }).suggest,
+    ).toBe(true);
+
+    // Going back to the defaults leaves nothing behind in the settings document.
+    expect(
+        setLanguageServerConfig(
+            configured,
+            getLanguageServerConfig([], target),
+        ),
+    ).toEqual([]);
 });

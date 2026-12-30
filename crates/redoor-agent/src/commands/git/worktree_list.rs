@@ -28,6 +28,38 @@ pub(crate) async fn list(path: String) -> Result<GitWorktreeListResponse, Comman
     run_blocking(move |interrupt| list_blocking(&path, interrupt)).await
 }
 
+/// The directory in the main worktree that corresponds to the existing directory `path`,
+/// with links resolved, so every checkout of a repository gives the same answer however it
+/// is reached. Outside a repository, and with a bare main one, it is `path` itself resolved.
+/// The answer need not exist, since a linked worktree can have directories of its own.
+pub(crate) async fn path_in_main_worktree(path: String) -> Option<String> {
+    run_blocking(move |_| {
+        let path = std::fs::canonicalize(&path)
+            .map_err(|error| super::io_failure("resolve the project directory", error))?;
+        let main = main_worktree_root(&path)?.unwrap_or(path);
+        Ok(main.to_str().map(str::to_string))
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
+/// Maps a resolved directory into the main worktree; `None` when there is none.
+fn main_worktree_root(path: &Path) -> Result<Option<PathBuf>, GitFailure> {
+    let Some(repository) = super::discover_repository(path.to_path_buf())? else {
+        return Ok(None);
+    };
+    let main = repository
+        .repo
+        .main_repo()
+        .map_err(|error| internal_failure("open the main Git repository", error))?;
+    // Collected from components, because joining an empty path would add a trailing slash.
+    Ok(main
+        .workdir()
+        .and_then(|root| std::fs::canonicalize(root).ok())
+        .map(|root| root.join(&repository.relative).components().collect()))
+}
+
 /// Describes the main worktree and up to [`MAX_GIT_WORKTREES`] linked ones, then orders them.
 ///
 /// Starts from the main repository rather than the discovered one, so the list is the same

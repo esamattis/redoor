@@ -162,6 +162,27 @@ export class EditorEngine {
     }
 
     /**
+     * Puts the caret back where a jump left it. Unlike a link's line it is not selected: the
+     * reader returns to their own place, and typing must not replace the line.
+     */
+    moveCaretToPlace(
+        view: EditorView,
+        place: { line: number; column: number },
+    ): StateEffect<unknown> {
+        const line = view.state.doc.line(
+            Math.min(place.line, view.state.doc.lines),
+        );
+        const head = Math.min(line.from + place.column, line.to);
+        const effect = EditorView.scrollIntoView(head, { y: "center" });
+        view.dispatch({
+            selection: EditorSelection.cursor(head),
+            effects: effect,
+        });
+
+        return effect;
+    }
+
+    /**
      * Reports a result in the editor the way Vim reports command results, for `:wall`. A view
      * without Vim has no place for the message, so it is dropped there.
      */

@@ -6,6 +6,8 @@ import {
     ClipboardCopy,
     ClipboardPaste,
     Copy,
+    CornerRightDown,
+    Info,
     MessageSquareCode,
     Scissors,
     Search,
@@ -21,6 +23,8 @@ import { Toast } from "#ui/components/toast";
 import { Tooltip } from "#ui/components/tooltip";
 import { directorySearchChord } from "#ui/components/browser/file-views";
 import { toggleCommentChord } from "#ui/editor/editor-extensions";
+import { languageServerActions } from "#ui/language-server/editor-actions";
+import type { LanguageServerActions } from "#ui/language-server/editor-actions";
 import { getErrorMessage } from "#ui/utils/error";
 import { formatFileReference } from "#ui/utils/file-reference";
 import { formatKeyChord } from "#ui/utils/keyboard";
@@ -161,6 +165,35 @@ class EditorMenuActions {
         toggleComment(this.view);
     }
 
+    /** Whether a language server is connected to the file, which its actions need. */
+    hasLanguageServer(): boolean {
+        return this.view.state.facet(languageServerActions) !== null;
+    }
+
+    /**
+     * Asks the language server about the place the menu was opened at, which a right click
+     * does not always move the caret to, or about the caret beside the text.
+     */
+    askLanguageServer(
+        action: keyof LanguageServerActions,
+        coordinates: { x: number; y: number } | null,
+    ): void {
+        const clicked =
+            coordinates === null ? null : this.view.posAtCoords(coordinates);
+
+        // A jump starts from the caret, which is also where Back returns to.
+        if (action === "goToDefinition" && clicked !== null) {
+            this.view.dispatch({ selection: { anchor: clicked } });
+        }
+
+        this.view.state
+            .facet(languageServerActions)
+            ?.[action](
+                this.view,
+                clicked ?? this.view.state.selection.main.head,
+            );
+    }
+
     /** Hands the keyboard back so typing continues where the user right-clicked. */
     focus(): void {
         this.view.focus();
@@ -208,6 +241,14 @@ export function EditorContextMenu(props: {
         ? clipboardMutation.variables
         : undefined;
 
+    /** Closes the menu before the answer arrives, since a tooltip would open beneath it. */
+    const askLanguageServer = (action: keyof LanguageServerActions) => {
+        const position = props.position;
+        props.onClose();
+        actions.focus();
+        actions.askLanguageServer(action, position);
+    };
+
     return (
         <>
             <ContextMenu
@@ -247,6 +288,31 @@ export function EditorContextMenu(props: {
                             Paste
                         </ContextMenuItem>
                         <ContextMenuSeparator />
+                        {props.position !== null &&
+                        actions.hasLanguageServer() ? (
+                            <>
+                                <ContextMenuItem
+                                    icon={
+                                        <CornerRightDown className="h-4 w-4" />
+                                    }
+                                    shortcut="F12"
+                                    onClick={() =>
+                                        askLanguageServer("goToDefinition")
+                                    }
+                                >
+                                    Go to definition
+                                </ContextMenuItem>
+                                <ContextMenuItem
+                                    icon={<Info className="h-4 w-4" />}
+                                    onClick={() =>
+                                        askLanguageServer("showHover")
+                                    }
+                                >
+                                    Show hover information
+                                </ContextMenuItem>
+                                <ContextMenuSeparator />
+                            </>
+                        ) : null}
                         <ContextMenuItem
                             icon={<TextSearch className="h-4 w-4" />}
                             shortcut={formatKeyChord({ mod: true, key: "f" })}

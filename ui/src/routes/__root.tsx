@@ -8,6 +8,7 @@ import type { TerminalSessions } from "#ui/terminal/terminal-sessions";
 import type { UploadQueue } from "#ui/upload-queue";
 import type { EditorWorkspace } from "#ui/editor/editor-workspace";
 import type { VaultSession } from "#ui/vault/vault-session";
+import type { LanguageServers } from "#ui/language-server/language-servers";
 import type { MermaidRenderer } from "#ui/mermaid-renderer";
 
 interface AppRouterContext {
@@ -19,6 +20,8 @@ interface AppRouterContext {
     uploads: UploadQueue;
     /** Owns the single editor view and open files' buffers, so they outlive the editor route. */
     editor: EditorWorkspace;
+    /** Owns the connections to language servers, which open files keep across routes. */
+    languageServers: LanguageServers;
     /** Holds the unlocked vault keys of this tab, shared with the other tabs. */
     vault: VaultSession;
     /** Draws markdown previews' Mermaid diagrams in one sandboxed frame shared by every preview. */

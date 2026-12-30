@@ -2,10 +2,13 @@
 
 use super::RouterError;
 use super::state::CopyContentKind;
-use super::streams::{ConnectionStreams, CreditViolation, OutboundStream, OutputReceiver};
+use super::streams::{
+    ConnectionStreams, CreditViolation, EventReceiver, OutboundStream, OutputReceiver,
+};
 use crate::actors::lanes::ControlLanes;
 use crate::watchdog::WatchdogSnapshot;
 use crate::workspaces::AgentKey;
+use redoor_protocol::api::language_servers::LanguageServerEvent;
 use redoor_protocol::ids::{AgentId, RequestId, SocketId, TransferId, UnixTimestampSeconds};
 use redoor_protocol::wire::request::CommandOutcome;
 use redoor_protocol::wire::terminal::{TerminalServerMessage, TerminalSize};
@@ -452,16 +455,33 @@ pub struct OpenAgentLogStreamRequest {
     pub reply: RouterReply<Result<LogStream, RouterError>>,
 }
 
-/// The server's ends of one terminal attach stream.
-pub struct TerminalStream {
-    pub stream: RequestId,
-    /// The session's snapshot, then live PTY output, credited with the terminal window.
-    pub output: OutputReceiver,
-    /// Keystrokes to the PTY, on the interactive lane.
-    pub input: OutboundStream,
-    /// Ready, exit and attach error events, in the stream's frame order.
-    pub events: tokio::sync::mpsc::Receiver<TerminalServerMessage>,
+/// Attaches to a language server of a connected agent as one stream of its connection.
+pub struct AttachLanguageServerRequest {
+    pub agent_id: AgentKey,
+    pub server: redoor_protocol::ids::LanguageServerId,
+    /// The browser page, which replaces its own earlier attachment.
+    pub window: uuid::Uuid,
+    /// Replaces another window that is attached instead of reporting it.
+    pub take_over: bool,
+    pub reply: RouterReply<Result<LanguageServerStream, RouterError>>,
 }
+
+/// The server's ends of one attach stream, whose lifecycle events are of type `E`.
+pub struct AttachStream<E> {
+    pub stream: RequestId,
+    /// What the agent sends the window, credited with the interactive window.
+    pub output: OutputReceiver,
+    /// What the window sends the agent, on the interactive lane.
+    pub input: OutboundStream,
+    /// Lifecycle events, in the stream's frame order.
+    pub events: EventReceiver<E>,
+}
+
+/// Attachment to a shell: its screen and output one way, keystrokes the other.
+pub type TerminalStream = AttachStream<TerminalServerMessage>;
+
+/// Attachment to a language server: NDJSON JSON-RPC messages both ways.
+pub type LanguageServerStream = AttachStream<LanguageServerEvent>;
 
 /// The server's end of one log stream: NDJSON `LogEvent` lines split across frames.
 pub struct LogStream {
@@ -579,6 +599,7 @@ pub enum RouterMsg {
     StartCopyRest(StartCopyRequest),
     TransferProgressUpdate(TransferProgressUpdateRequest),
     AttachTerminal(AttachTerminalRequest),
+    AttachLanguageServer(AttachLanguageServerRequest),
     OpenAgentLogStream(OpenAgentLogStreamRequest),
     /// A terminal or log bridge ended: forget the stream and stop it on the agent.
     CloseStream {

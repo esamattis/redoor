@@ -5,6 +5,7 @@
 //! after a frame reached the socket (re-exec) travel with the frame instead of being inferred by
 //! re-parsing outgoing text.
 
+use crate::language_server::registry::LanguageServers;
 use redoor_core::{log, log_command_failure, log_error};
 use redoor_protocol::{
     ids::RequestId,
@@ -29,7 +30,10 @@ pub(crate) enum PostSend {
 impl PostSend {
     /// Performs the action; re-exec replaces the process (failure exits it), so this does not
     /// return in practice.
-    pub(crate) fn run(self) {
+    ///
+    /// The new image does not know the old one's language servers, so they end first.
+    pub(crate) fn run(self, language_servers: &LanguageServers) {
+        language_servers.kill_all();
         match self {
             Self::Reexec { path: Some(path) } => redoor_core::process::reexec_process(&path),
             Self::Reexec { path: None } => redoor_core::process::reexec_current_process(),

@@ -4,6 +4,10 @@
 
 use super::{
     access::Principal,
+    attach_bridge::{
+        AttachEvent, EventRole, MAX_ATTACH_MESSAGE_SIZE, forward_agent_to_browser,
+        forward_browser_to_agent, send_event,
+    },
     auth::ActiveSession,
     session_watch::{SessionWatch, close_for_ended_session},
     state::ServerState,
@@ -12,42 +16,29 @@ use super::{
 };
 use crate::actors::lanes::ControlLanes;
 use crate::actors::router::{
-    AttachTerminalRequest, OutboundStream, OutputReceiver, RouterHandle, RouterMsg,
-    StreamCloseGuard, TerminalStream,
+    AttachTerminalRequest, RouterHandle, RouterMsg, StreamCloseGuard, TerminalStream,
 };
 use crate::terminals::registry::{DetachReason, TerminalRegistry, ViewerTicket};
 use axum::{
     Extension,
     extract::{
         Path, Query, State as AxumState,
-        ws::{Message as WsMessage, WebSocket, WebSocketUpgrade},
+        ws::{WebSocket, WebSocketUpgrade},
     },
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
 };
-use futures_util::{
-    SinkExt, StreamExt,
-    stream::{SplitSink, SplitStream},
-};
+use futures_util::{SinkExt, StreamExt};
 use redoor_core::websocket::WebSocketTimeouts;
 use redoor_protocol::{
     ids::{RequestId, TerminalSessionId},
     wire::{
         ServerToAgent,
-        request::CommandError,
-        stream::StreamChunk,
         terminal::{TerminalClientMessage, TerminalServerMessage, TerminalSize},
     },
 };
 use serde::Deserialize;
-use std::time::Duration;
-use tokio::sync::{mpsc, oneshot, watch};
-
-/// Caps websocket frames on terminal sockets so one message cannot force a large allocation.
-const MAX_TERMINAL_MESSAGE_SIZE: usize = 1024 * 1024;
-/// How long the last message to a departing viewer may take. A viewer that is let go is
-/// often the one whose socket is stalled, and it must not keep the bridge alive.
-const FINAL_SEND_TIMEOUT: Duration = Duration::from_secs(5);
+use tokio::sync::watch;
 
 /// The viewer's terminal size, validated before the upgrade is accepted.
 #[derive(Deserialize)]
@@ -93,8 +84,8 @@ pub(crate) async fn attach_terminal_websocket_handler(
         watch: SessionWatch::new(state.auth.clone(), &session),
     };
     websocket
-        .max_message_size(MAX_TERMINAL_MESSAGE_SIZE)
-        .max_frame_size(MAX_TERMINAL_MESSAGE_SIZE)
+        .max_message_size(MAX_ATTACH_MESSAGE_SIZE)
+        .max_frame_size(MAX_ATTACH_MESSAGE_SIZE)
         .on_upgrade(move |socket| viewer.run(socket))
         .into_response()
 }
@@ -186,11 +177,21 @@ impl Viewer {
             events,
         } = terminal;
         let resizes = input.lease().link.lanes().clone();
+        // The registry dropping the reason means the session was closed.
+        let released = async {
+            Some(
+                reason
+                    .await
+                    .map_or(TerminalServerMessage::Closed, DetachReason::message),
+            )
+        };
         let (ready, ready_rx) = watch::channel(false);
         let (mut sink, source) = browser.split();
         let session_ended = tokio::select! {
-            () = forward_browser_to_agent(source, &input, &resizes, stream, ready_rx) => false,
-            () = forward_agent_to_browser(output, events, reason, &mut sink, timeouts, ready) => false,
+            () = forward_browser_to_agent(source, &input, ready_rx, |text| {
+                apply_resize(text, &resizes, stream)
+            }) => false,
+            () = forward_agent_to_browser(output, events, released, &mut sink, timeouts, ready) => false,
             () = session_watch.ended() => true,
         };
         if session_ended {
@@ -199,173 +200,28 @@ impl Viewer {
     }
 }
 
-/// Relays keystrokes and validated resizes until the browser closes.
+/// Applies a text frame from the browser, which can only be a resize; anything else ends the
+/// attachment.
 ///
-/// Nothing is read before the agent's `ready`, because the agent routes input only once the
-/// attachment exists; keystrokes typed meanwhile wait in the socket. Sending waits for
-/// credit, which holds the browser back while the shell is slow instead of buffering.
-async fn forward_browser_to_agent(
-    mut browser: SplitStream<WebSocket>,
-    input: &OutboundStream,
-    resizes: &ControlLanes,
-    stream: RequestId,
-    mut ready: watch::Receiver<bool>,
-) {
-    if ready.wait_for(|ready| *ready).await.is_err() {
-        return std::future::pending().await;
+/// Resizes go ahead of queued keystrokes, so a paste does not delay them.
+fn apply_resize(text: &str, resizes: &ControlLanes, stream: RequestId) -> bool {
+    let Ok(TerminalClientMessage::Resize { size }) = serde_json::from_str(text) else {
+        return false;
+    };
+    if size.validate().is_err() {
+        return false;
     }
-    while let Some(Ok(frame)) = browser.next().await {
-        match frame {
-            WsMessage::Binary(bytes) => {
-                // Keystrokes are tiny; copying them keeps a queued frame from pinning the
-                // browser socket's whole read buffer.
-                let bytes = bytes::Bytes::copy_from_slice(&bytes);
-                if input.send_data(bytes, false).await.is_err() {
-                    // The attachment is gone; its end reaches the browser the other way.
-                    return std::future::pending().await;
-                }
-            }
-            WsMessage::Text(text) => {
-                let Ok(TerminalClientMessage::Resize { size }) =
-                    serde_json::from_str::<TerminalClientMessage>(&text)
-                else {
-                    return;
-                };
-                if size.validate().is_err() {
-                    return;
-                }
-                // Resizes go ahead of queued keystrokes, so a paste does not delay them.
-                resizes.try_priority_or_command(ServerToAgent::TerminalResize { stream, size });
-            }
-            WsMessage::Ping(_) | WsMessage::Pong(_) => {}
-            WsMessage::Close(_) => return,
+    resizes.try_priority_or_command(ServerToAgent::TerminalResize { stream, size });
+    true
+}
+
+impl AttachEvent for TerminalServerMessage {
+    /// Server-only messages from an agent mean nothing.
+    fn role(&self) -> EventRole {
+        match self {
+            Self::Ready => EventRole::Ready,
+            Self::Exit { .. } | Self::Error { .. } => EventRole::Final,
+            Self::TakenOver | Self::Closed => EventRole::Ignored,
         }
     }
-}
-
-/// What the agent side produced for the browser.
-enum ViewerEvent {
-    Released(Result<DetachReason, oneshot::error::RecvError>),
-    Event(Option<TerminalServerMessage>),
-    Output(Option<Result<StreamChunk, CommandError>>),
-    Keepalive,
-}
-
-/// Relays the attach stream until it ends or the registry lets this viewer go.
-///
-/// The release reason is watched next to every send, so a takeover or close interrupts a
-/// send stuck on a slow browser, and the browser always learns why it was let go instead of
-/// seeing a dropped connection it would answer by attaching again. A stream that ends
-/// without a final event (the agent disconnected) closes the socket without one, so the
-/// browser does attach again.
-async fn forward_agent_to_browser(
-    mut output: OutputReceiver,
-    events: mpsc::Receiver<TerminalServerMessage>,
-    mut reason: oneshot::Receiver<DetachReason>,
-    browser: &mut SplitSink<WebSocket, WsMessage>,
-    timeouts: WebSocketTimeouts,
-    ready: watch::Sender<bool>,
-) {
-    let mut events = Some(events);
-    // The shell's final event; it is sent once the output before it has been relayed.
-    let mut ending = None;
-    let mut keepalive = timeouts.keepalive_interval();
-    loop {
-        let next = tokio::select! {
-            biased;
-            released = &mut reason => ViewerEvent::Released(released),
-            event = recv_event(&mut events) => ViewerEvent::Event(event),
-            chunk = output.recv() => ViewerEvent::Output(chunk),
-            _ = keepalive.tick() => ViewerEvent::Keepalive,
-        };
-        let message = match next {
-            ViewerEvent::Released(released) => {
-                let event = released.map_or(TerminalServerMessage::Closed, DetachReason::message);
-                return finish(browser, Some(&event)).await;
-            }
-            ViewerEvent::Event(None) => {
-                // A closed channel returns at once on every poll, so the arm turns off.
-                events = None;
-                continue;
-            }
-            ViewerEvent::Event(Some(TerminalServerMessage::Ready)) => {
-                let _ = ready.send(true);
-                event_message(&TerminalServerMessage::Ready)
-            }
-            ViewerEvent::Event(Some(
-                event @ (TerminalServerMessage::Exit { .. } | TerminalServerMessage::Error { .. }),
-            )) => {
-                ending = Some(event);
-                continue;
-            }
-            // Server-only messages from an agent mean nothing.
-            ViewerEvent::Event(Some(_)) => continue,
-            ViewerEvent::Output(Some(Ok(chunk))) if chunk.is_last => {
-                if !chunk.data.is_empty()
-                    && browser.send(WsMessage::Binary(chunk.data)).await.is_err()
-                {
-                    return;
-                }
-                // The event travels before FIN, so it has been received by now.
-                if ending.is_none()
-                    && let Some(events) = &mut events
-                {
-                    ending = events.try_recv().ok();
-                }
-                return finish(browser, ending.as_ref()).await;
-            }
-            ViewerEvent::Output(Some(Ok(chunk))) => WsMessage::Binary(chunk.data),
-            ViewerEvent::Output(Some(Err(_)) | None) => {
-                return finish(browser, ending.as_ref()).await;
-            }
-            ViewerEvent::Keepalive => WsMessage::Ping(bytes::Bytes::new()),
-        };
-        let sent = tokio::select! {
-            biased;
-            released = &mut reason => {
-                let event = released.map_or(TerminalServerMessage::Closed, DetachReason::message);
-                return finish(browser, Some(&event)).await;
-            }
-            sent = browser.send(message) => sent,
-        };
-        if sent.is_err() {
-            return;
-        }
-    }
-}
-
-/// Next lifecycle event; never resolves once the channel is gone.
-async fn recv_event(
-    events: &mut Option<mpsc::Receiver<TerminalServerMessage>>,
-) -> Option<TerminalServerMessage> {
-    match events {
-        Some(events) => events.recv().await,
-        None => std::future::pending().await,
-    }
-}
-
-/// Encodes one lifecycle event as a text frame.
-fn event_message(event: &TerminalServerMessage) -> WsMessage {
-    let json = serde_json::to_string(event).unwrap_or_default();
-    WsMessage::Text(json.into())
-}
-
-/// Sends a lifecycle event before the bridge returns, used before the socket is split.
-async fn send_event(socket: &mut WebSocket, event: &TerminalServerMessage) -> bool {
-    socket.send(event_message(event)).await.is_ok()
-}
-
-/// Sends the last event, if there is one, and closes the socket, bounded so a stalled
-/// browser cannot keep the bridge alive.
-async fn finish(
-    browser: &mut SplitSink<WebSocket, WsMessage>,
-    event: Option<&TerminalServerMessage>,
-) {
-    let _ = tokio::time::timeout(FINAL_SEND_TIMEOUT, async {
-        if let Some(event) = event {
-            browser.send(event_message(event)).await?;
-        }
-        browser.send(WsMessage::Close(None)).await
-    })
-    .await;
 }

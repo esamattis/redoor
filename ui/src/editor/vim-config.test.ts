@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-import { afterEach, expect, test } from "vitest";
-import { EditorState } from "@codemirror/state";
+import { afterEach, expect, test, vi } from "vitest";
+import { EditorState, StateEffect } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { getCM, vim, Vim } from "@replit/codemirror-vim";
+import { languageServerActions } from "#ui/language-server/editor-actions";
 import { applyVimConfig } from "./editor-extensions";
 import { parseVimConfig } from "./vim-config";
 
@@ -186,4 +187,30 @@ nnoremap z x`);
     if (cm === null) throw new Error("Missing Vim adapter");
     // An unhandled key in insert mode is inserted by CodeMirror, not treated as a motion.
     expect(Vim.handleKey(cm, "x", "user")).toBeUndefined();
+});
+
+test("gd asks the language server for the definition and gives way to the user's mapping", () => {
+    const goToDefinition = vi.fn();
+    const view = editor("one two");
+    applyVimConfig("");
+    // Without a server it must not fail or fall through to another command.
+    keys(view, "g", "d");
+    view.dispatch({
+        effects: StateEffect.appendConfig.of(
+            languageServerActions.of({
+                goToDefinition,
+                showHover: () => undefined,
+            }),
+        ),
+    });
+    keys(view, "w", "g", "d");
+    // The caret's place is what the definition is asked for.
+    expect(goToDefinition).toHaveBeenCalledExactlyOnceWith(view, 4);
+    expect(view.state.doc.toString()).toBe("one two");
+
+    applyVimConfig("nmap gd 0");
+    keys(view, "g", "d");
+    // The user's own configuration wins over redoor's command.
+    expect(view.state.selection.main.head).toBe(0);
+    expect(goToDefinition).toHaveBeenCalledOnce();
 });

@@ -1,0 +1,128 @@
+import type { Diagnostic } from "@codemirror/lint";
+import type { ChangeDesc, Text } from "@codemirror/state";
+import { z } from "zod";
+
+/** Counts lines and UTF-16 units from zero, like the editor's own offsets within a line. */
+export const positionSchema = z.object({
+    line: z.number().int().min(0),
+    character: z.number().int().min(0),
+});
+
+export const rangeSchema = z.object({
+    start: positionSchema,
+    end: positionSchema,
+});
+
+export const publishDiagnosticsSchema = z.object({
+    uri: z.string(),
+    version: z.number().nullish(),
+    diagnostics: z.array(
+        z.object({
+            range: rangeSchema,
+            severity: z.number().optional().catch(undefined),
+            message: z.string(),
+            source: z.string().optional().catch(undefined),
+        }),
+    ),
+});
+
+type PublishedDiagnostics = z.infer<typeof publishDiagnosticsSchema>;
+
+/**
+ * How many earlier versions of a document reports can still be placed in exactly. Texts share
+ * their unchanged parts, so this costs little and covers a long check during typing.
+ */
+export const MAX_HISTORY = 100;
+
+const severities = ["error", "warning", "info", "hint"] as const;
+
+/** Converts a server position, clamped because the server may know another text. */
+export function offsetAt(doc: Text, position: z.infer<typeof positionSchema>) {
+    if (position.line >= doc.lines) {
+        return doc.length;
+    }
+
+    const line = doc.line(position.line + 1);
+
+    return Math.min(line.from + position.character, line.to);
+}
+
+/** Moves problems along with an edit; one whose whole text was deleted is gone. */
+export function mapDiagnostics(
+    items: readonly Diagnostic[],
+    changes: ChangeDesc,
+): Diagnostic[] {
+    return items.flatMap((item) => {
+        const from = changes.mapPos(item.from, 1);
+        const to = Math.max(from, changes.mapPos(item.to, -1));
+
+        return from === to && item.from !== item.to
+            ? []
+            : [{ ...item, from, to }];
+    });
+}
+
+/**
+ * The problems a server reported for one open document, always placed in the text the server
+ * was sent last. Servers check in the background, so reports often describe an earlier
+ * version, and rust-analyzer does not repeat problems that stayed the same. Each report is
+ * therefore moved forward through the edits made since instead of being dropped.
+ */
+export class DocumentDiagnostics {
+    /** Current problems, for a view that starts showing the document. */
+    items: Diagnostic[] = [];
+    /** The edits that led away from earlier versions, oldest first. */
+    private history: { version: number; doc: Text; changes: ChangeDesc }[] = [];
+    private reportedVersion = Number.NEGATIVE_INFINITY;
+
+    /** Reports about versions before `firstVersion` belong to an earlier opening. */
+    constructor(private readonly firstVersion: number) {}
+
+    /** Records the edit that replaced `version`, whose text was `doc`. */
+    advance(version: number, doc: Text, changes: ChangeDesc) {
+        this.history = [...this.history, { version, doc, changes }].slice(
+            -MAX_HISTORY,
+        );
+        this.items = mapDiagnostics(this.items, changes);
+    }
+
+    /**
+     * Takes a report and tells whether it was used. An older report than the last one is
+     * refused, since reports of different checks can overtake each other.
+     */
+    receive(
+        report: PublishedDiagnostics,
+        current: { version: number; doc: Text },
+    ): boolean {
+        const version = report.version ?? current.version;
+
+        if (version < this.reportedVersion || version < this.firstVersion) {
+            return false;
+        }
+
+        this.reportedVersion = version;
+        const start = this.history.findIndex(
+            (entry) => entry.version === version,
+        );
+        const edits = start === -1 ? [] : this.history.slice(start);
+        // A version too old for the history is placed in the current text as well as possible.
+        const doc = edits[0]?.doc ?? current.doc;
+
+        this.items = edits.reduce(
+            (items, edit) => mapDiagnostics(items, edit.changes),
+            report.diagnostics.map((item): Diagnostic => {
+                const from = offsetAt(doc, item.range.start);
+
+                return {
+                    from,
+                    to: Math.max(from, offsetAt(doc, item.range.end)),
+                    severity: severities[(item.severity ?? 1) - 1] ?? "error",
+                    message: item.message,
+                    source: item.source,
+                };
+            }),
+        );
+
+        return true;
+    }
+}

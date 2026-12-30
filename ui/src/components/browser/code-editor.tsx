@@ -192,6 +192,7 @@ export function CodeEditor(props: CodeEditorProps) {
     const revealId = props.reveal?.id;
 
     const lineTargets: LineTargets = {
+        entry: lineEntry,
         link:
             props.scrollToLine === undefined
                 ? null

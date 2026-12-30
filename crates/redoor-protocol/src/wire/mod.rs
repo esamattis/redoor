@@ -68,8 +68,8 @@ pub enum ServerToAgent {
     /// Orders upload publication against cancellation in the router's authoritative lifecycle.
     PublishDecision { id: RequestId, allowed: bool },
 
-    /// Asks the agent to stop a request-cancelable command, a terminal attachment or a log
-    /// stream; they share one id space per connection.
+    /// Asks the agent to stop a request-cancelable command, an attachment to a terminal or a
+    /// language server, or a log stream; they share one id space per connection.
     ///
     /// Only sent for a command whose frame was already written, so the agent always knows the
     /// id; a cancel for an id the agent has already answered is ignored.
@@ -94,6 +94,19 @@ pub enum ServerToAgent {
     TerminalResize {
         stream: RequestId,
         size: terminal::TerminalSize,
+    },
+
+    /// Attaches a window to language server `server` on stream `stream` of this connection:
+    /// the agent answers with `ready`, or with a final event and FIN, and both directions
+    /// then carry NDJSON JSON-RPC messages. Canceling the stream only detaches. Only
+    /// `take_over` replaces another window that is attached, but `window`, a random id of the
+    /// page, always replaces its own earlier attachment: a page that reconnects would
+    /// otherwise be refused because of its own dead connection.
+    LanguageServerAttach {
+        stream: RequestId,
+        server: crate::ids::LanguageServerId,
+        window: uuid::Uuid,
+        take_over: bool,
     },
 
     /// Starts relaying this agent's log events as NDJSON on stream `stream`.
@@ -190,7 +203,7 @@ pub enum AgentToServer {
     PublishRequest { id: RequestId },
 
     /// Returns flow-control credit for one server-to-agent stream (upload, edit, copy
-    /// destination or terminal input) as the agent consumes frames, so a slow consumer stalls
+    /// destination, terminal or language server input) as the agent consumes frames, so a slow consumer stalls
     /// only its own stream. Upload streams start with zero credit, so the first grant is also
     /// the agent's signal that its worker is ready for data.
     Credit { stream: RequestId, frames: u32 },
@@ -202,6 +215,12 @@ pub enum AgentToServer {
     TerminalEvent {
         stream: RequestId,
         event: terminal::TerminalServerMessage,
+    },
+
+    /// Lifecycle of language server attach stream `stream`, in the stream's own frame order.
+    LanguageServerEvent {
+        stream: RequestId,
+        event: crate::api::language_servers::LanguageServerEvent,
     },
 
     /// Every terminal session of the agent process, sent after `hello` and again whenever one
@@ -239,6 +258,7 @@ impl AgentToServer {
             Self::PublishRequest { .. } => "publish_request",
             Self::Credit { .. } => "credit",
             Self::TerminalEvent { .. } => "terminal_event",
+            Self::LanguageServerEvent { .. } => "language_server_event",
             Self::TerminalSessions { .. } => "terminal_sessions",
             Self::OpenPath { .. } => "open_path",
         }

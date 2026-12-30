@@ -366,6 +366,30 @@ pub(crate) fn build_app(server_state: ServerState) -> Router {
             "/api/v1/agents/{agent}/systemd/user/{user}/linger",
             put(super::systemd::user_linger_handler),
         )
+        .route(
+            "/api/v1/agents/{agent}/language-servers",
+            get(super::language_servers::list_handler).post(super::language_servers::start_handler),
+        )
+        .route(
+            "/api/v1/agents/{agent}/language-servers/discover",
+            post(super::language_servers::discover_handler),
+        )
+        .route(
+            "/api/v1/agents/{agent}/language-servers/{id}",
+            axum::routing::delete(super::language_servers::stop_handler),
+        )
+        .route(
+            "/api/v1/agents/{agent}/language-servers/{id}/restart",
+            post(super::language_servers::restart_handler),
+        )
+        .route(
+            "/api/v1/agents/{agent}/language-servers/{id}/logs",
+            get(super::language_servers::logs_handler),
+        )
+        .route(
+            "/api/v1/agents/{agent}/language-servers/{id}/ws",
+            get(super::language_servers::attach_websocket_handler),
+        )
         .route("/api/v1/local-agents", post(create_local_agent_handler))
         .route(
             "/api/v1/local-agents/{agent}",

@@ -139,7 +139,7 @@ function show(
         fileName: `${request.key}.txt`,
         stored: null,
         settings,
-        lineTargets: { link: null, reveal: null },
+        lineTargets: { entry: "", link: null, reveal: null },
         handlers: noHandlers,
         ...request,
     });
@@ -488,7 +488,7 @@ test("a line request of the open files list is shown once, also after moving to 
     const view = show(first, {
         key: "a",
         deviceContent: content,
-        lineTargets: { link: null, reveal },
+        lineTargets: { entry: "", link: null, reveal },
     });
 
     // The requested line is selected when the file is first shown.
@@ -500,7 +500,7 @@ test("a line request of the open files list is shown once, also after moving to 
     ).toBe("three");
 
     view.dispatch({ selection: { anchor: 0 } });
-    first.goToLine("a", { link: null, reveal });
+    first.goToLine("a", { entry: "", link: null, reveal });
     // The same request does not pull the caret back once it was applied.
     expect(view.state.selection.main.head).toBe(0);
 
@@ -513,13 +513,17 @@ test("a line request of the open files list is shown once, also after moving to 
         key: "a",
         deviceContent: content,
         stored: api.read("a"),
-        lineTargets: { link: null, reveal },
+        lineTargets: { entry: "", link: null, reveal },
     });
 
     // The applied request is stored with the buffer, so another computer keeps the caret.
     expect(restored.state.selection.main.head).toBe(0);
 
-    second.goToLine("a", { link: null, reveal: { line: 2, entry: "r2" } });
+    second.goToLine("a", {
+        entry: "",
+        link: null,
+        reveal: { line: 2, entry: "r2" },
+    });
     // A new request for the file on screen moves to its line right away.
     expect(
         restored.state.sliceDoc(
@@ -538,7 +542,11 @@ test("following a link to a file supersedes its pending line request", async () 
     const view = show(workspace, {
         key: "a",
         deviceContent: content,
-        lineTargets: { link: { line: 4, entry: "history-1" }, reveal },
+        lineTargets: {
+            entry: "",
+            link: { line: 4, entry: "history-1" },
+            reveal,
+        },
     });
 
     // The link is the newer, explicit choice, so its line wins.
@@ -549,7 +557,7 @@ test("following a link to a file supersedes its pending line request", async () 
         ),
     ).toBe("four");
 
-    workspace.goToLine("a", { link: null, reveal });
+    workspace.goToLine("a", { entry: "", link: null, reveal });
     // The request counts as applied, so it does not move the caret later.
     expect(
         view.state.sliceDoc(
@@ -624,4 +632,69 @@ test("a file opens at once as plain text and gains its grammar once it has loade
     await loadSyntaxLanguage("rust");
     // The shown state is reconfigured with the grammar as soon as the load resolves.
     expect(view.state.facet(language)?.name).toBe("rust");
+});
+
+test("Back returns to the caret of a jump, also in a file that was only read", async () => {
+    const { workspace } = await createWorkspace();
+    const content = Array.from(
+        { length: 50 },
+        (_, line) => `line ${line}`,
+    ).join(
+        `
+`,
+    );
+    const first = { entry: "1", link: { line: 3, entry: "1" }, reveal: null };
+    const view = show(workspace, {
+        key: "a",
+        deviceContent: content,
+        lineTargets: first,
+    });
+    const jumpedFrom = view.state.doc.line(30).from + 4;
+    view.dispatch({ selection: { anchor: jumpedFrom } });
+    workspace.rememberPlace("1");
+
+    show(workspace, {
+        key: "b",
+        deviceContent: "definition",
+        lineTargets: { entry: "2", link: null, reveal: null },
+    });
+    // Precondition: a file that is not open loses its buffer, and with it the caret.
+    expect(workspace.document("a")).toBeNull();
+
+    show(workspace, {
+        key: "a",
+        deviceContent: content,
+        lineTargets: first,
+    });
+    // Not line 3 of the link, and without selecting the line, which typing would replace.
+    expect(view.state.selection.main).toMatchObject({
+        anchor: jumpedFrom,
+        head: jumpedFrom,
+    });
+
+    view.dispatch({ selection: { anchor: 0 } });
+    workspace.goToLine("a", {
+        entry: "3",
+        link: { line: 10, entry: "3" },
+        reveal: null,
+    });
+    // A new visit through a link still goes to its line.
+    expect(view.state.selection.main.from).toBe(view.state.doc.line(10).from);
+});
+
+test("Back leaves the selection of an open file alone when it is still at the jump", async () => {
+    const { workspace } = await createWorkspace();
+    workspace.setOpenKeys(["a"]);
+    const lineTargets = { entry: "1", link: null, reveal: null };
+    const view = show(workspace, {
+        key: "a",
+        deviceContent: "some text",
+        lineTargets,
+    });
+    view.dispatch({ selection: { anchor: 0, head: 4 } });
+    workspace.rememberPlace("1");
+    show(workspace, { key: "b", deviceContent: "definition" });
+    show(workspace, { key: "a", deviceContent: "some text", lineTargets });
+    // Its buffer kept the exact state, which is better than the remembered place.
+    expect(view.state.selection.main).toMatchObject({ anchor: 0, head: 4 });
 });

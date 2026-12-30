@@ -446,6 +446,8 @@ export function FileEditHeader(props: {
     onToggleFullWindow: () => void;
     onReload: () => void;
     onDelete: () => void;
+    /** The language server's status menu; null for files no server handles. */
+    languageServerMenu: React.ReactNode;
 }) {
     return (
         // Outside full window the toolbar moves into the tab row, leaving only the name here.
@@ -490,6 +492,7 @@ export function FileEditHeader(props: {
                             onDiscard={props.onDiscard}
                             onPreviewChange={props.onPreviewChange}
                         />
+                        {props.languageServerMenu}
                         {props.isFullWindow ? (
                             // The full-window editor covers the tab that names the file, so the
                             // name follows the editor actions that identify the buffer.

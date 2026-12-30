@@ -20,8 +20,9 @@ mod ui;
 
 pub use error::RouterError;
 pub use messages::{
-    AgentListEntry, ApplyManagedLifecycleRequest, AttachTerminalRequest, CancelPublicTransferError,
-    CommitDirectUploadRequest, CopyTarget, ExecuteCommandRequest, ExecuteStreamRequest, LogStream,
+    AgentListEntry, ApplyManagedLifecycleRequest, AttachLanguageServerRequest, AttachStream,
+    AttachTerminalRequest, CancelPublicTransferError, CommitDirectUploadRequest, CopyTarget,
+    ExecuteCommandRequest, ExecuteStreamRequest, LanguageServerStream, LogStream,
     OpenAgentLogStreamRequest, OutboundFailure, OutboundFailureReason, OutputStreamTracking,
     RegisterAgentRequest, RegisterManagedAgentRequest, RegisterUiSubscriberRequest,
     RegistrationRejection, ResumeVerification, RouteResponse, RouteTransferReadyRequest, RouterMsg,
@@ -31,7 +32,9 @@ pub use messages::{
 pub use state::CopyContentKind;
 pub use state::CopyOperation;
 pub use state::RequestIds;
-pub use streams::{ConnectionStreams, OutboundError, OutboundStream, OutputReceiver};
+pub use streams::{
+    ConnectionStreams, EventReceiver, OutboundError, OutboundStream, OutputReceiver,
+};
 
 use crate::workspaces::AgentKey;
 use flows::Flow;
@@ -474,6 +477,7 @@ impl RouterState {
                 }
             }
             RouterMsg::AttachTerminal(request) => self.attach_terminal(request),
+            RouterMsg::AttachLanguageServer(request) => self.attach_language_server(request),
             RouterMsg::OpenAgentLogStream(request) => self.open_log_stream(request),
             RouterMsg::CloseStream { agent_id, stream } => self.close_stream(&agent_id, stream),
             RouterMsg::TerminalsChanged { owner } => self.notify_terminals_changed(&owner),

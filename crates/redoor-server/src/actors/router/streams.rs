@@ -13,6 +13,7 @@ use crate::workspaces::AgentKey;
 use bytes::Bytes;
 use redoor_core::stream_credit::{CreditGate, CreditLedger};
 use redoor_protocol::{
+    api::language_servers::LanguageServerEvent,
     ids::RequestId,
     wire::{
         ServerToAgent,
@@ -27,7 +28,7 @@ use std::sync::{
     Arc, Mutex, MutexGuard, OnceLock, PoisonError,
     atomic::{AtomicU64, Ordering},
 };
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot, watch};
 use tokio_util::sync::CancellationToken;
 
 /// Message shown when an agent sends more frames than its credit allowed.
@@ -155,8 +156,35 @@ struct StreamTables {
     agent_id: AgentKey,
     inbound: Mutex<HashMap<RequestId, InboundSlot>>,
     outbound: Mutex<HashMap<RequestId, OutboundSlot>>,
-    /// Lifecycle events of open terminals, delivered in their stream's frame order.
-    terminal_events: Mutex<HashMap<RequestId, mpsc::Sender<TerminalServerMessage>>>,
+    /// Lifecycle events of open attachments, delivered in their stream's frame order.
+    attach_events: Mutex<HashMap<RequestId, AttachEvents>>,
+}
+
+/// Where the lifecycle events of one attachment go, by what the window is attached to.
+#[derive(Debug)]
+enum AttachEvents {
+    Terminal(mpsc::Sender<TerminalServerMessage>),
+    LanguageServer {
+        lifecycle: mpsc::Sender<LanguageServerEvent>,
+        /// Activity changes many times; only the latest matters, so a slow browser can
+        /// neither fill a queue with them nor miss the last one.
+        latest: watch::Sender<Option<LanguageServerEvent>>,
+        /// The final event; `None` once sent.
+        released: Option<oneshot::Sender<LanguageServerEvent>>,
+    },
+}
+
+/// The bridge's end of one attachment's events.
+#[derive(Debug)]
+pub struct EventReceiver<E> {
+    /// Ready and final events, each delivered in order.
+    pub(crate) lifecycle: mpsc::Receiver<E>,
+    /// An event of which only the newest matters, for attachments that have one.
+    pub(crate) latest: Option<watch::Receiver<Option<E>>>,
+    /// The final event of an attachment that ends at once, whatever output is still queued;
+    /// closed when the stream ends without one. Kept apart so it interrupts a send that is
+    /// stuck on a slow browser.
+    pub(crate) released: Option<oneshot::Receiver<E>>,
 }
 
 /// How an outbound stream's credit starts.
@@ -176,9 +204,9 @@ struct OutboundSlot {
     granted: bool,
 }
 
-/// Pending terminal lifecycle events per terminal; there are at most three (ready, exit or
-/// error), so the queue never fills for an honest agent.
-const TERMINAL_EVENT_QUEUE: usize = 4;
+/// Pending lifecycle events per attachment; there are at most three (ready and how it
+/// ended), so the queue never fills for an honest agent.
+const ATTACH_EVENT_QUEUE: usize = 4;
 
 /// Per-control-session routing for payload streams, used without the router actor.
 ///
@@ -196,7 +224,7 @@ impl ConnectionStreams {
                 agent_id,
                 inbound: Mutex::new(HashMap::new()),
                 outbound: Mutex::new(HashMap::new()),
-                terminal_events: Mutex::new(HashMap::new()),
+                attach_events: Mutex::new(HashMap::new()),
             }),
         }
     }
@@ -294,34 +322,101 @@ impl ConnectionStreams {
     pub(crate) fn open_terminal_events(
         &self,
         request_id: RequestId,
-    ) -> mpsc::Receiver<TerminalServerMessage> {
-        let (sender, events) = mpsc::channel(TERMINAL_EVENT_QUEUE);
-        self.terminal_events().insert(request_id, sender);
-        events
+    ) -> EventReceiver<TerminalServerMessage> {
+        let (sender, lifecycle) = mpsc::channel(ATTACH_EVENT_QUEUE);
+        self.attach_events()
+            .insert(request_id, AttachEvents::Terminal(sender));
+        EventReceiver {
+            lifecycle,
+            latest: None,
+            released: None,
+        }
+    }
+
+    /// Opens the lifecycle event queue of language server attachment `request_id` and the
+    /// place of its latest activity event.
+    pub(crate) fn open_language_server_events(
+        &self,
+        request_id: RequestId,
+    ) -> EventReceiver<LanguageServerEvent> {
+        let (sender, lifecycle) = mpsc::channel(ATTACH_EVENT_QUEUE);
+        let (latest_sender, latest) = watch::channel(None);
+        let (released_sender, released) = oneshot::channel();
+        self.attach_events().insert(
+            request_id,
+            AttachEvents::LanguageServer {
+                lifecycle: sender,
+                latest: latest_sender,
+                released: Some(released_sender),
+            },
+        );
+        EventReceiver {
+            lifecycle,
+            latest: Some(latest),
+            released: Some(released),
+        }
     }
 
     /// Delivers one terminal lifecycle event; events of unknown or closed terminals are
     /// dropped, and a flooding agent cannot make the reader wait.
     pub fn deliver_terminal_event(&self, request_id: RequestId, event: TerminalServerMessage) {
-        if let Some(events) = self.terminal_events().get(&request_id) {
+        if let Some(AttachEvents::Terminal(events)) = self.attach_events().get(&request_id) {
             let _ = events.try_send(event);
         }
     }
 
-    /// Forgets every table entry of one stream (terminals and log streams end this way).
+    /// Delivers one language server lifecycle event under the same rules as
+    /// [`Self::deliver_terminal_event`].
+    pub fn deliver_language_server_event(&self, request_id: RequestId, event: LanguageServerEvent) {
+        let mut events = self.attach_events();
+        let Some(AttachEvents::LanguageServer {
+            lifecycle,
+            latest,
+            released,
+        }) = events.get_mut(&request_id)
+        else {
+            return;
+        };
+        match event {
+            LanguageServerEvent::Ready => {
+                let _ = lifecycle.try_send(event);
+            }
+            LanguageServerEvent::Activity { .. } => {
+                latest.send_replace(Some(event));
+            }
+            LanguageServerEvent::InUse
+            | LanguageServerEvent::TakenOver
+            | LanguageServerEvent::Stopped { .. } => {
+                if let Some(released) = released.take() {
+                    let _ = released.send(event);
+                }
+            }
+        }
+    }
+
+    /// Lets the bridge of a language server attachment know that its stream ended, even while
+    /// it is stuck sending. A terminal's bridge first relays all output instead.
+    fn end_language_server_events(&self, request_id: RequestId) {
+        let mut events = self.attach_events();
+        if matches!(
+            events.get(&request_id),
+            Some(AttachEvents::LanguageServer { .. })
+        ) {
+            events.remove(&request_id);
+        }
+    }
+
+    /// Forgets every table entry of one stream (attachments and log streams end this way).
     pub(crate) fn close(&self, request_id: RequestId) {
         self.close_inbound(request_id);
         self.close_outbound(request_id);
-        self.terminal_events().remove(&request_id);
+        self.attach_events().remove(&request_id);
     }
 
-    /// Locks the terminal event table, tolerating poison because every operation leaves it
-    /// valid.
-    fn terminal_events(
-        &self,
-    ) -> MutexGuard<'_, HashMap<RequestId, mpsc::Sender<TerminalServerMessage>>> {
+    /// Locks the event table, tolerating poison because every operation leaves it valid.
+    fn attach_events(&self) -> MutexGuard<'_, HashMap<RequestId, AttachEvents>> {
         self.tables
-            .terminal_events
+            .attach_events
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
     }
@@ -332,7 +427,7 @@ impl ConnectionStreams {
         for (_, slot) in self.outbound().drain() {
             slot.gate.close();
         }
-        self.terminal_events().clear();
+        self.attach_events().clear();
     }
 
     /// Hands one frame from the connection to its stream's consumer.
@@ -355,6 +450,9 @@ impl ConnectionStreams {
             }
             route
         };
+        if chunk.is_last {
+            self.end_language_server_events(request_id);
+        }
         if cancel.is_cancelled() {
             return None;
         }

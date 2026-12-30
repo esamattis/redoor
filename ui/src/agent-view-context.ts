@@ -12,6 +12,7 @@ export type AgentViewContext =
     | { kind: "configuration"; agent: Agent }
     | { kind: "trash"; agent: Agent }
     | { kind: "systemd"; agent: Agent }
+    | { kind: "language-servers"; agent: Agent }
     | { kind: "directory"; agent: Agent; path: string }
     | { kind: "file"; agent: Agent; path: string }
     | null;
@@ -70,6 +71,10 @@ export function useAgentViewContext(): AgentViewContext {
             return isBrowsable(activeAgent)
                 ? { kind: "trash", agent: activeAgent }
                 : null;
+        case "/_app/agents/$deviceName/language-servers":
+            return isBrowsable(activeAgent)
+                ? { kind: "language-servers", agent: activeAgent }
+                : null;
         default:
             // Every systemd page, including disconnected and unsupported explanations, keeps
             // the device tabs, so the reader can always switch back to the other views.
@@ -79,7 +84,7 @@ export function useAgentViewContext(): AgentViewContext {
     }
 }
 
-/** Logs and trash only exist for a connected agent that has resolved its home directory. */
+/** Logs, trash and language servers only exist for a connected agent that has resolved its home directory. */
 function isBrowsable(agent: Agent): boolean {
     return agent.status === "connected" && agent.cwd !== null;
 }

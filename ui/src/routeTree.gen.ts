@@ -24,6 +24,7 @@ import { Route as AppSettingsVaultRouteImport } from './routes/_app/settings.vau
 import { Route as AppTransfersIndexRouteImport } from './routes/_app/transfers.index'
 import { Route as AppAgentsDeviceNameIndexRouteImport } from './routes/_app/agents.$deviceName.index'
 import { Route as AppAgentsDeviceNameEditRouteImport } from './routes/_app/agents.$deviceName.edit'
+import { Route as AppAgentsDeviceNameLanguageServersRouteImport } from './routes/_app/agents.$deviceName.language-servers'
 import { Route as AppAgentsDeviceNameLogsRouteImport } from './routes/_app/agents.$deviceName.logs'
 import { Route as AppAgentsDeviceNameSystemdRouteImport } from './routes/_app/agents.$deviceName.systemd'
 import { Route as AppAgentsDeviceNameTrashRouteImport } from './routes/_app/agents.$deviceName.trash'
@@ -110,6 +111,12 @@ const AppAgentsDeviceNameEditRoute = AppAgentsDeviceNameEditRouteImport.update({
   path: '/edit',
   getParentRoute: () => AppAgentsDeviceNameRoute,
 } as any)
+const AppAgentsDeviceNameLanguageServersRoute =
+  AppAgentsDeviceNameLanguageServersRouteImport.update({
+    id: '/language-servers',
+    path: '/language-servers',
+    getParentRoute: () => AppAgentsDeviceNameRoute,
+  } as any)
 const AppAgentsDeviceNameLogsRoute = AppAgentsDeviceNameLogsRouteImport.update({
   id: '/logs',
   path: '/logs',
@@ -183,6 +190,7 @@ export interface FileRoutesByFullPath {
   '/agents/': typeof AppAgentsIndexRoute
   '/transfers/': typeof AppTransfersIndexRoute
   '/agents/$deviceName/edit': typeof AppAgentsDeviceNameEditRoute
+  '/agents/$deviceName/language-servers': typeof AppAgentsDeviceNameLanguageServersRoute
   '/agents/$deviceName/logs': typeof AppAgentsDeviceNameLogsRoute
   '/agents/$deviceName/systemd': typeof AppAgentsDeviceNameSystemdRouteWithChildren
   '/agents/$deviceName/trash': typeof AppAgentsDeviceNameTrashRoute
@@ -208,6 +216,7 @@ export interface FileRoutesByTo {
   '/agents': typeof AppAgentsIndexRoute
   '/transfers': typeof AppTransfersIndexRoute
   '/agents/$deviceName/edit': typeof AppAgentsDeviceNameEditRoute
+  '/agents/$deviceName/language-servers': typeof AppAgentsDeviceNameLanguageServersRoute
   '/agents/$deviceName/logs': typeof AppAgentsDeviceNameLogsRoute
   '/agents/$deviceName/trash': typeof AppAgentsDeviceNameTrashRoute
   '/agents/$deviceName': typeof AppAgentsDeviceNameIndexRoute
@@ -235,6 +244,7 @@ export interface FileRoutesById {
   '/_app/agents/': typeof AppAgentsIndexRoute
   '/_app/transfers/': typeof AppTransfersIndexRoute
   '/_app/agents/$deviceName/edit': typeof AppAgentsDeviceNameEditRoute
+  '/_app/agents/$deviceName/language-servers': typeof AppAgentsDeviceNameLanguageServersRoute
   '/_app/agents/$deviceName/logs': typeof AppAgentsDeviceNameLogsRoute
   '/_app/agents/$deviceName/systemd': typeof AppAgentsDeviceNameSystemdRouteWithChildren
   '/_app/agents/$deviceName/trash': typeof AppAgentsDeviceNameTrashRoute
@@ -263,6 +273,7 @@ export interface FileRouteTypes {
     | '/agents/'
     | '/transfers/'
     | '/agents/$deviceName/edit'
+    | '/agents/$deviceName/language-servers'
     | '/agents/$deviceName/logs'
     | '/agents/$deviceName/systemd'
     | '/agents/$deviceName/trash'
@@ -288,6 +299,7 @@ export interface FileRouteTypes {
     | '/agents'
     | '/transfers'
     | '/agents/$deviceName/edit'
+    | '/agents/$deviceName/language-servers'
     | '/agents/$deviceName/logs'
     | '/agents/$deviceName/trash'
     | '/agents/$deviceName'
@@ -314,6 +326,7 @@ export interface FileRouteTypes {
     | '/_app/agents/'
     | '/_app/transfers/'
     | '/_app/agents/$deviceName/edit'
+    | '/_app/agents/$deviceName/language-servers'
     | '/_app/agents/$deviceName/logs'
     | '/_app/agents/$deviceName/systemd'
     | '/_app/agents/$deviceName/trash'
@@ -439,6 +452,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppAgentsDeviceNameEditRouteImport
       parentRoute: typeof AppAgentsDeviceNameRoute
     }
+    '/_app/agents/$deviceName/language-servers': {
+      id: '/_app/agents/$deviceName/language-servers'
+      path: '/language-servers'
+      fullPath: '/agents/$deviceName/language-servers'
+      preLoaderRoute: typeof AppAgentsDeviceNameLanguageServersRouteImport
+      parentRoute: typeof AppAgentsDeviceNameRoute
+    }
     '/_app/agents/$deviceName/logs': {
       id: '/_app/agents/$deviceName/logs'
       path: '/logs'
@@ -537,6 +557,7 @@ const AppAgentsDeviceNameSystemdRouteWithChildren =
 
 interface AppAgentsDeviceNameRouteChildren {
   AppAgentsDeviceNameEditRoute: typeof AppAgentsDeviceNameEditRoute
+  AppAgentsDeviceNameLanguageServersRoute: typeof AppAgentsDeviceNameLanguageServersRoute
   AppAgentsDeviceNameLogsRoute: typeof AppAgentsDeviceNameLogsRoute
   AppAgentsDeviceNameSystemdRoute: typeof AppAgentsDeviceNameSystemdRouteWithChildren
   AppAgentsDeviceNameTrashRoute: typeof AppAgentsDeviceNameTrashRoute
@@ -546,6 +567,8 @@ interface AppAgentsDeviceNameRouteChildren {
 
 const AppAgentsDeviceNameRouteChildren: AppAgentsDeviceNameRouteChildren = {
   AppAgentsDeviceNameEditRoute: AppAgentsDeviceNameEditRoute,
+  AppAgentsDeviceNameLanguageServersRoute:
+    AppAgentsDeviceNameLanguageServersRoute,
   AppAgentsDeviceNameLogsRoute: AppAgentsDeviceNameLogsRoute,
   AppAgentsDeviceNameSystemdRoute: AppAgentsDeviceNameSystemdRouteWithChildren,
   AppAgentsDeviceNameTrashRoute: AppAgentsDeviceNameTrashRoute,

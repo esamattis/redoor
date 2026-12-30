@@ -187,6 +187,39 @@ impl fmt::Display for TerminalSessionId {
     }
 }
 
+/// Identifies one language server run across REST, its websocket and the agent that runs it.
+///
+/// Every start gets a new id, so a window that still holds the id of a stopped server can
+/// never attach to its successor by accident.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, TS)]
+#[ts(export)]
+#[ts(type = "string")]
+pub struct LanguageServerId(pub Uuid);
+
+impl LanguageServerId {
+    /// Creates a fresh random id for a new language server run.
+    pub fn new() -> Self {
+        Self(Uuid::new_v4())
+    }
+
+    /// Parses a path segment; anything that is not a UUID cannot name a language server.
+    pub fn parse(value: &str) -> Option<Self> {
+        Uuid::parse_str(value).ok().map(Self)
+    }
+}
+
+impl Default for LanguageServerId {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl fmt::Display for LanguageServerId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
 /// Correlates one router command request with its eventual response.
 ///
 /// This is used for internal command routing between the server router,

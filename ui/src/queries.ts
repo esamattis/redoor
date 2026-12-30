@@ -208,6 +208,16 @@ export const queryKeys = {
     /** The status of one unit of one manager. */
     systemdUnit: (agentId: string, scopeKey: string, unit: string) =>
         [...queryKeys.systemd(agentId), "unit", scopeKey, unit] as const,
+    /** Prefix of an agent's language servers: the list, discovery answers and logs. */
+    languageServers: (agentId: string) =>
+        [...queryKeys.agent(agentId), "language-servers"] as const,
+    languageServerList: (agentId: string) =>
+        [...queryKeys.languageServers(agentId), "list"] as const,
+    /** Which project and server fit one file. */
+    languageServerDiscovery: (agentId: string, path: string) =>
+        [...queryKeys.languageServers(agentId), "discovery", path] as const,
+    languageServerLogs: (agentId: string, serverId: string) =>
+        [...queryKeys.languageServers(agentId), "logs", serverId] as const,
     transfers: () => [...queryKeys.all, "transfers"] as const,
     /** Resumable partials, rediscovered from the connected destination agents. */
     partials: () => [...queryKeys.all, "partials"] as const,

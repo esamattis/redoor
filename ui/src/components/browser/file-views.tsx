@@ -51,6 +51,7 @@ import type { GitGutterSource } from "#ui/editor/git-line-marks";
 import { SandboxedPreview } from "#ui/components/browser/sandboxed-preview";
 import { filePreviewKind } from "#ui/utils/sandboxed-preview-document";
 import type { FilePreviewKind } from "#ui/utils/sandboxed-preview-document";
+import { useEditorLanguageServerChrome } from "#ui/components/language-server/editor-chrome";
 import { FileEditHeader } from "#ui/components/browser/file-edit-toolbar";
 import {
     useVaultFile,
@@ -589,7 +590,7 @@ type FileEditViewProps = {
  * copy of the text in React state.
  */
 function useFileBuffer(props: FileEditViewProps) {
-    const { api, editor } = rootRouteApi.useRouteContext();
+    const { api, editor, languageServers } = rootRouteApi.useRouteContext();
     const queryClient = useQueryClient();
     const [userState] = useUserState();
     const readOnly = props.revision !== undefined;
@@ -670,6 +671,7 @@ function useFileBuffer(props: FileEditViewProps) {
                 vaultFile.adopt(saved.nextContent, saved.revision);
             }
 
+            languageServers.fileSaved(bufferKey);
             // Not awaited: the save is done, and the reload offer may follow a moment later.
             systemdReload.checkAfterSave();
         },
@@ -976,6 +978,14 @@ export function FileEditView(props: FileEditViewProps) {
         path: props.filePath,
     });
 
+    const languageServer = useEditorLanguageServerChrome({
+        agent: props.agent,
+        filePath: props.filePath,
+        bufferKey: buffer.bufferKey,
+        // An encrypted file's text must never leave the page for a process on the device.
+        enabled: canEdit && !buffer.isVault,
+    });
+
     const { reloadFile, handleSave } = useSaveAndReload({ buffer, canEdit });
     useFileSaveShortcut(handleSave);
 
@@ -1043,6 +1053,7 @@ export function FileEditView(props: FileEditViewProps) {
                     }}
                     onReload={reloadFile}
                     onDelete={() => setDeleteConfirmationOpen(true)}
+                    languageServerMenu={languageServer.menu}
                 />
                 <FileEditBanners
                     agent={props.agent}
@@ -1050,6 +1061,7 @@ export function FileEditView(props: FileEditViewProps) {
                     buffer={buffer}
                     onSave={handleSave}
                 />
+                {languageServer.notices}
                 {/* Inside the article, so it stays above the full-window editor. */}
                 {buffer.systemdReload.toast}
 

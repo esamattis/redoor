@@ -1,15 +1,16 @@
 //! Router handlers for agent registration, managed lifecycle, one-shot command routing and the
-//! terminal and log streams of a connection.
+//! attachment and log streams of a connection.
 
 use super::RouterError;
 use super::flows::{CommandFlow, Flow};
 use super::messages::{
-    AgentListEntry, ApplyManagedLifecycleRequest, AttachTerminalRequest, ExecuteCommandRequest,
-    LogStream, OpenAgentLogStreamRequest, RegisterAgentRequest, RegisterManagedAgentRequest,
-    RegistrationRejection, RouteResponse, TerminalStream, UnregisterManagedAgentRequest,
+    AgentListEntry, ApplyManagedLifecycleRequest, AttachLanguageServerRequest, AttachStream,
+    AttachTerminalRequest, ExecuteCommandRequest, LogStream, OpenAgentLogStreamRequest,
+    RegisterAgentRequest, RegisterManagedAgentRequest, RegistrationRejection, RouteResponse,
+    RouterReply, UnregisterManagedAgentRequest,
 };
 use super::state::{AgentConnection, KnownAgent, RouterState};
-use super::streams::{AgentLink, OutboundStart, OutboundStream, StreamLease};
+use super::streams::{AgentLink, EventReceiver, OutboundStart, OutboundStream, StreamLease};
 use crate::workspaces::AgentKey;
 use redoor_core::log;
 use redoor_protocol::wire::command::Command;
@@ -17,7 +18,9 @@ use redoor_protocol::wire::handshake::RejectReason;
 use redoor_protocol::wire::log::Level;
 use redoor_protocol::wire::policy::CancelScope;
 use redoor_protocol::wire::policy::CommandLane;
-use redoor_protocol::wire::stream::{STREAM_CREDIT_WINDOW_FRAMES, TERMINAL_CREDIT_WINDOW_FRAMES};
+use redoor_protocol::wire::stream::{
+    INTERACTIVE_CREDIT_WINDOW_FRAMES, STREAM_CREDIT_WINDOW_FRAMES,
+};
 use redoor_protocol::{api::agents::AgentConnectionStatus, wire::request::CommandOutcome};
 use redoor_protocol::{
     ids::{AgentId, RequestId, SocketId, UnixTimestampSeconds},
@@ -30,7 +33,29 @@ const MAX_TERMINALS_PER_CONNECTION: usize = 8;
 /// Live log streams one connection may run at once, matching the agent's own limit.
 const MAX_LOG_STREAMS_PER_CONNECTION: usize = 8;
 
+/// Language server attachments one connection may carry at once, matching the agent's own
+/// limit. Above the number of servers one agent runs, because a window that asks for one in
+/// use holds a stream until it was told so.
+const MAX_LANGUAGE_SERVERS_PER_CONNECTION: usize = 16;
+
+/// Kinds of streams that are not requests, each capped on its own so a busy kind cannot take
+/// the slots of another.
+#[derive(Clone, Copy)]
+enum StreamClass {
+    Terminal,
+    LanguageServer,
+    Log,
+}
+
 impl AgentConnection {
+    /// Frees the slot of a terminal, language server or log stream; returns whether it held
+    /// one.
+    fn release_stream(&mut self, stream: RequestId) -> bool {
+        self.terminals.remove(&stream)
+            | self.language_servers.remove(&stream)
+            | self.log_streams.remove(&stream)
+    }
+
     /// Builds one live router connection entry from the agent registration payload.
     pub(crate) fn from_register_request(request: RegisterAgentRequest) -> Self {
         Self {
@@ -45,6 +70,7 @@ impl AgentConnection {
             streams: request.streams,
             activity: request.activity,
             terminals: Default::default(),
+            language_servers: Default::default(),
             log_streams: Default::default(),
             tickets: Default::default(),
         }
@@ -745,41 +771,75 @@ impl RouterState {
     /// Output gets an inbound slot and input an interactive-lane producer before
     /// `terminal_attach` is queued, so no frame of the attachment can arrive unroutable.
     pub(crate) fn attach_terminal(&mut self, request: AttachTerminalRequest) {
+        self.open_attachment(
+            &request.agent_id,
+            StreamClass::Terminal,
+            super::streams::ConnectionStreams::open_terminal_events,
+            |stream| ServerToAgent::TerminalAttach {
+                stream,
+                session: request.session,
+                size: request.size,
+            },
+            request.reply,
+        );
+    }
+
+    /// Attaches a window to a language server as one stream of the agent's connection.
+    pub(crate) fn attach_language_server(&mut self, request: AttachLanguageServerRequest) {
+        self.open_attachment(
+            &request.agent_id,
+            StreamClass::LanguageServer,
+            super::streams::ConnectionStreams::open_language_server_events,
+            |stream| ServerToAgent::LanguageServerAttach {
+                stream,
+                server: request.server,
+                window: request.window,
+                take_over: request.take_over,
+            },
+            request.reply,
+        );
+    }
+
+    /// Opens both directions and the event queue of one attach stream and asks the agent to
+    /// attach it with the frame `open` builds.
+    fn open_attachment<E>(
+        &mut self,
+        agent_id: &AgentKey,
+        class: StreamClass,
+        events: impl FnOnce(&super::streams::ConnectionStreams, RequestId) -> EventReceiver<E>,
+        open: impl FnOnce(RequestId) -> ServerToAgent,
+        reply: RouterReply<Result<AttachStream<E>, RouterError>>,
+    ) {
         let stream = self.next_id();
         let result = self
-            .open_stream(&request.agent_id, stream, true)
+            .open_stream(agent_id, stream, class)
             .and_then(|connection| {
                 let link = connection.link();
                 let output = connection.streams.open_inbound(
                     StreamLease::new(stream, link.clone(), 0),
-                    TERMINAL_CREDIT_WINDOW_FRAMES,
+                    INTERACTIVE_CREDIT_WINDOW_FRAMES,
                 );
                 let input = OutboundStream::new(
                     StreamLease::new(stream, link, 0),
                     connection.streams.open_outbound(
                         stream,
-                        TERMINAL_CREDIT_WINDOW_FRAMES,
+                        INTERACTIVE_CREDIT_WINDOW_FRAMES,
                         OutboundStart::FullWindow,
                     ),
                     true,
                 );
-                let events = connection.streams.open_terminal_events(stream);
-                let open = ServerToAgent::TerminalAttach {
-                    stream,
-                    session: request.session,
-                    size: request.size,
-                };
-                Self::admit_stream(connection, stream, open)?;
-                Ok(TerminalStream {
+                let events = events(&connection.streams, stream);
+                Self::admit_stream(connection, stream, open(stream))?;
+                Ok(AttachStream {
                     stream,
                     output,
                     input,
                     events,
                 })
             });
-        if request.reply.send(result).is_err() {
+        if reply.send(result).is_err() {
             // The bridge gave up waiting; nobody will ever close the stream it would have got.
-            self.close_stream(&request.agent_id, stream);
+            self.close_stream(agent_id, stream);
         }
     }
 
@@ -787,7 +847,7 @@ impl RouterState {
     pub(crate) fn open_log_stream(&mut self, request: OpenAgentLogStreamRequest) {
         let stream = self.next_id();
         let result = self
-            .open_stream(&request.agent_id, stream, false)
+            .open_stream(&request.agent_id, stream, StreamClass::Log)
             .and_then(|connection| {
                 let output = connection.streams.open_inbound(
                     StreamLease::new(stream, connection.link(), 0),
@@ -802,12 +862,12 @@ impl RouterState {
         }
     }
 
-    /// Reserves a terminal or log stream slot on the agent's connection, within its cap.
+    /// Reserves a stream slot of `class` on the agent's connection, within its cap.
     fn open_stream(
         &mut self,
         agent_id: &AgentKey,
         stream: RequestId,
-        terminal: bool,
+        class: StreamClass,
     ) -> Result<&mut AgentConnection, RouterError> {
         let connection =
             self.agents
@@ -816,18 +876,22 @@ impl RouterState {
                 .ok_or_else(|| RouterError::AgentNotFound {
                     agent_id: agent_id.to_string(),
                 })?;
-        let (open, limit, kind) = if terminal {
-            (
+        let (open, limit, kind) = match class {
+            StreamClass::Terminal => (
                 &mut connection.terminals,
                 MAX_TERMINALS_PER_CONNECTION,
                 "terminals",
-            )
-        } else {
-            (
+            ),
+            StreamClass::LanguageServer => (
+                &mut connection.language_servers,
+                MAX_LANGUAGE_SERVERS_PER_CONNECTION,
+                "language servers",
+            ),
+            StreamClass::Log => (
                 &mut connection.log_streams,
                 MAX_LOG_STREAMS_PER_CONNECTION,
                 "log streams",
-            )
+            ),
         };
         if open.len() >= limit {
             return Err(RouterError::StreamLimitReached {
@@ -849,25 +913,23 @@ impl RouterState {
             return Ok(());
         }
         connection.streams.close(stream);
-        connection.terminals.remove(&stream);
-        connection.log_streams.remove(&stream);
+        connection.release_stream(stream);
         Err(RouterError::ControlQueueFull {
             agent_id: connection.agent_id.to_string(),
         })
     }
 
-    /// Forgets a terminal or log stream whose bridge ended and stops it on the agent.
+    /// Forgets an attachment or log stream whose bridge ended and stops it on the agent.
     pub(crate) fn close_stream(&mut self, agent_id: &AgentKey, stream: RequestId) {
         let Some(connection) = self.agents.by_id.get_mut(agent_id) else {
             return;
         };
-        let known = connection.terminals.remove(&stream) | connection.log_streams.remove(&stream);
-        if !known {
+        if !connection.release_stream(stream) {
             return;
         }
         connection.streams.close(stream);
         // The agent may still be producing. A stream whose open frame is still queued is
-        // withdrawn and needs nothing else, since terminals and log streams have no result.
+        // withdrawn and needs nothing else, since attachments and log streams have no result.
         let _ = connection.cancel_request(
             stream,
             redoor_protocol::wire::partials::CancelReason::Canceled,

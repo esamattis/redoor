@@ -2,7 +2,8 @@
 //!
 //! Every binary websocket message is one frame of one stream: an 8-byte stream id, a flags
 //! byte and up to 64 KiB of payload. Request streams use the request id as their stream id;
-//! terminals and log streams get their own ids from the same per-connection id space.
+//! terminals, language servers and log streams get their own ids from the same
+//! per-connection id space.
 //!
 //! A stream that completes ends with a `FIN` frame. A request stream that fails simply stops:
 //! its result, which always follows the stream's data, carries the error.
@@ -41,11 +42,12 @@ const FLAG_FIN: u8 = 0x01;
 /// Together with the 64 KiB frame size this bounds the memory one stream can occupy on its
 /// receiver to `(window + 1)` frames, independently of how many streams share a connection.
 pub const STREAM_CREDIT_WINDOW_FRAMES: u32 = 4;
-/// Window of terminal streams in both directions.
+/// Window of attach streams (terminals and language servers) in both directions.
 ///
-/// Terminal frames are small keystroke and output bursts, so a larger window keeps typing and
-/// output smooth without waiting for a grant round trip, while still bounding memory.
-pub const TERMINAL_CREDIT_WINDOW_FRAMES: u32 = 16;
+/// Their frames are mostly small bursts, such as keystrokes and output, so a larger window
+/// keeps typing and output smooth without waiting for a grant round trip, while still
+/// bounding memory.
+pub const INTERACTIVE_CREDIT_WINDOW_FRAMES: u32 = 16;
 /// Receivers return credit in batches so a grant is not sent for every single frame.
 ///
 /// Must not exceed the smallest window, or a drained receiver could hold back credit the

@@ -25,6 +25,10 @@ use crate::api::git::worktree::{
 };
 use crate::api::git::worktree_list::GitWorktreeListResponse;
 use crate::api::git::worktree_status::GitWorktreeStatusResponse;
+use crate::api::language_servers::{
+    DiscoverLanguageServerRequest, DiscoverLanguageServerResponse, LanguageServerInfo,
+    LanguageServerList, LanguageServerLogResponse, StartLanguageServerRequest,
+};
 use crate::api::search::CaseSensitivity;
 use crate::api::systemd::{
     SystemdLingerResponse, SystemdOverviewResponse, SystemdPathStatusResponse, SystemdScope,
@@ -32,7 +36,7 @@ use crate::api::systemd::{
 };
 use crate::api::transfers::CopyExistingMode;
 use crate::api::trash::TrashListResponse;
-use crate::ids::TerminalSessionId;
+use crate::ids::{LanguageServerId, TerminalSessionId};
 use crate::wire::command::{
     Command, CommandErrorKind, EchoResult, GitRevisionStatResult, LsDirectoryResult, LsFileResult,
     MoveMetadataResult, MoveSourceIdentity,
@@ -654,6 +658,48 @@ pub struct CloseTerminal {
     pub id: TerminalSessionId,
 }
 
+/// Finds the language server that fits a file without executing anything of its project.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DiscoverLanguageServer {
+    #[serde(flatten)]
+    pub request: DiscoverLanguageServerRequest,
+}
+
+/// Lists the agent's language servers with a fresh sample of their resource use.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ListLanguageServers {}
+
+/// Starts a language server that belongs to the agent process rather than to a connection,
+/// or answers with the one already running for the same kind and root.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StartLanguageServer {
+    #[serde(flatten)]
+    pub request: StartLanguageServerRequest,
+}
+
+/// Stops run `id` if it still runs, waits for it and starts a new one with a new id.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RestartLanguageServer {
+    pub id: LanguageServerId,
+    #[serde(flatten)]
+    pub request: StartLanguageServerRequest,
+}
+
+/// Stops a running language server, or forgets one that already stopped; answers whether
+/// it existed.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StopLanguageServer {
+    pub id: LanguageServerId,
+}
+
+/// Reads the retained log lines of a language server that follow `after`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LanguageServerLogs {
+    pub id: LanguageServerId,
+    /// The last `seq` the reader has, or `None` to start from the oldest retained line.
+    pub after: Option<u64>,
+}
+
 /// Summarizes the agent account's systemd situation (see [`SystemdOverviewResponse`]).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SystemdOverview {}
@@ -790,6 +836,12 @@ agent_requests! {
     SelfExec => (),
     CreateTerminal => TerminalSessionRecord,
     CloseTerminal => bool,
+    DiscoverLanguageServer => DiscoverLanguageServerResponse,
+    ListLanguageServers => LanguageServerList,
+    StartLanguageServer => LanguageServerInfo,
+    RestartLanguageServer => LanguageServerInfo,
+    StopLanguageServer => bool,
+    LanguageServerLogs => LanguageServerLogResponse,
     SystemdOverview => SystemdOverviewResponse,
     SystemdListUnits => SystemdUnitListResponse,
     SystemdUnitDetails => SystemdUnitDetailsResponse,
@@ -984,6 +1036,20 @@ mod tests {
         assert_round_trip::<SystemdPathStatus>(json!({"path": "/etc/systemd/system/a.service",
             "matches": [{"scope": {"type": "system"}, "unit": "a.service", "drop_in": false,
             "state": "needs_reload", "can_reload": true}]}));
+        assert_round_trip::<DiscoverLanguageServer>(json!({"candidate": {
+            "kind": "rust_analyzer", "project_root": "/repo", "config_root": "/repo",
+            "executable": null, "version": null, "problem": "not found"}}));
+        let server = json!({"id": "00000000-0000-4000-8000-000000000000", "kind": "typescript",
+            "project_root": "/repo", "config_root": "/repo", "command": ["tsc"],
+            "version": null, "status": {"type": "stopped", "reason": "failed",
+            "message": "Exited with code 1", "at": 2}, "started_at": 1, "last_used_at": 1,
+            "attached": false, "activity": {"title": "Indexing", "message": null,
+            "percentage": 3}, "usage": {"memory_bytes": 1, "cpu_percent": 12.5,
+            "process_count": 2}});
+        assert_round_trip::<StartLanguageServer>(server.clone());
+        assert_round_trip::<ListLanguageServers>(json!({"servers": [server]}));
+        assert_round_trip::<LanguageServerLogs>(json!({"lines": [
+            {"seq": 1, "at": 2, "source": "stderr", "text": "x"}]}));
         assert_round_trip::<GetLoggingLevel>(json!("debug"));
         assert_round_trip::<SetLoggingLevel>(json!("info"));
     }

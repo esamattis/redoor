@@ -1,0 +1,382 @@
+import * as React from "react";
+import { useSuspenseQuery } from "@tanstack/react-query";
+import {
+    Braces,
+    LoaderCircle,
+    Play,
+    RotateCcw,
+    ScrollText,
+    Settings,
+    Square,
+    X,
+} from "lucide-react";
+
+import type { LanguageServerInfo } from "#bindings/LanguageServerInfo";
+import type { Agent } from "#ui/api-client";
+import { Button } from "#ui/components/button";
+import { LanguageServerConfigDialog } from "#ui/components/language-server/config-dialog";
+import { LanguageServerLog } from "#ui/components/language-server/server-log";
+import { Toast } from "#ui/components/toast";
+import { Tooltip } from "#ui/components/tooltip";
+import { activityText } from "#ui/language-server/activity";
+import { languageServerNames } from "#ui/language-server/files";
+import { polledLanguageServerListQueryOptions } from "#ui/language-server/queries";
+import { isLiveServer } from "#ui/language-server/selection";
+import { stopText } from "#ui/language-server/status";
+import { useLanguageServerActions } from "#ui/language-server/use-language-server-actions";
+import { getLanguageServerConfig, useUserState } from "#ui/user-state";
+import type { LanguageServerConfig } from "#ui/user-state";
+import { formatElapsed, useNow } from "#ui/utils/agent-time";
+import { cn } from "#ui/utils/cn";
+import { getErrorMessage } from "#ui/utils/error";
+import { formatSize } from "#ui/utils/path";
+
+/** One measured value of a server, with an explanation where the number alone misleads. */
+function Fact(props: { label: string; tooltip?: string; children: string }) {
+    const value = (
+        <span className="tabular-nums text-slate-200">{props.children}</span>
+    );
+
+    return (
+        <div>
+            <dt className="text-xs text-slate-500">{props.label}</dt>
+            <dd className="text-sm">
+                {props.tooltip === undefined ? (
+                    value
+                ) : (
+                    <Tooltip content={props.tooltip}>{value}</Tooltip>
+                )}
+            </dd>
+        </div>
+    );
+}
+
+/** What a running server uses right now, and since when. */
+function ServerFacts(props: { server: LanguageServerInfo }) {
+    const now = useNow();
+    const { server } = props;
+    const usage = server.usage;
+    const cpu = usage?.cpu_percent ?? null;
+
+    return (
+        <dl
+            aria-label="Usage"
+            className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 @xl:grid-cols-3 @4xl:grid-cols-6"
+        >
+            <Fact
+                label="Memory"
+                tooltip="Resident memory of the server and every process it started"
+            >
+                {usage === null ? "Unknown" : formatSize(usage.memory_bytes)}
+            </Fact>
+            <Fact
+                label="CPU"
+                tooltip="Share of one CPU core since the previous refresh. A server that uses several cores goes above 100%."
+            >
+                {cpu === null ? "Measuring..." : `${cpu.toFixed(0)}% of a core`}
+            </Fact>
+            <Fact label="Processes">
+                {usage === null ? "Unknown" : String(usage.process_count)}
+            </Fact>
+            <Fact label="Uptime">
+                {formatElapsed((now - server.started_at) / 1000)}
+            </Fact>
+            <Fact
+                label="Last used"
+                tooltip="When an editor last opened or edited a file or asked something. A server unused for an hour is stopped."
+            >
+                {`${formatElapsed((now - server.last_used_at) / 1000)} ago`}
+            </Fact>
+            <Fact
+                label="Editor"
+                tooltip="Whether an editor window uses the server. Without one it is stopped after ten minutes."
+            >
+                {server.attached ? "Attached" : "Not attached"}
+            </Fact>
+        </dl>
+    );
+}
+
+/** One server run with its state, usage and everything that can be done with it. */
+function ServerCard(props: {
+    server: LanguageServerInfo;
+    isSelected: boolean;
+    isBusy: boolean;
+    onSelect: () => void;
+    onConfigure: () => void;
+    onStart: () => void;
+    onRemove: () => void;
+}) {
+    const { server } = props;
+    const status = server.status;
+    const isLive = isLiveServer(server);
+
+    return (
+        <article
+            aria-label={`${languageServerNames[server.kind]} in ${server.project_root}`}
+            className={cn(
+                "rounded-lg border bg-surface p-4",
+                props.isSelected ? "border-blue-500/50" : "border-slate-800",
+            )}
+        >
+            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                <h2 className="font-medium text-slate-100">
+                    {languageServerNames[server.kind]}
+                    {server.version === null ? null : (
+                        <span className="ml-2 text-sm font-normal text-slate-500">
+                            {server.version}
+                        </span>
+                    )}
+                </h2>
+                <span
+                    role="status"
+                    className={cn(
+                        "min-w-0 text-sm wrap-break-word",
+                        status.type === "running"
+                            ? "text-emerald-300"
+                            : status.type === "starting"
+                              ? "text-blue-300"
+                              : status.reason === "failed"
+                                ? "text-red-300"
+                                : "text-slate-400",
+                    )}
+                >
+                    {status.type === "running"
+                        ? "Running"
+                        : status.type === "starting"
+                          ? "Starting..."
+                          : stopText(status)}
+                </span>
+            </div>
+            <p className="mt-1 font-mono text-xs break-all text-slate-400">
+                {server.project_root}
+            </p>
+            <p className="mt-1 font-mono text-xs break-all text-slate-600">
+                {server.command.join(" ")}
+            </p>
+            {server.activity === null ? null : (
+                <p
+                    aria-label="Activity"
+                    className="mt-2 flex items-start gap-2 text-sm text-blue-300"
+                >
+                    <LoaderCircle
+                        className="mt-0.5 h-4 w-4 shrink-0 animate-spin"
+                        aria-hidden="true"
+                    />
+                    <span className="min-w-0 wrap-break-word">
+                        {activityText(server.activity)}
+                    </span>
+                </p>
+            )}
+            {isLive ? <ServerFacts server={server} /> : null}
+            <div className="mt-3 flex flex-wrap gap-2">
+                <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    aria-pressed={props.isSelected}
+                    tooltip="Show this server's log below"
+                    onClick={props.onSelect}
+                >
+                    <ScrollText className="h-4 w-4" aria-hidden="true" />
+                    Log
+                </Button>
+                <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    disabled={props.isBusy}
+                    tooltip={
+                        isLive
+                            ? "Stop it and start it again with the saved configuration"
+                            : "Start it again with the saved configuration"
+                    }
+                    onClick={props.onStart}
+                >
+                    {isLive ? (
+                        <RotateCcw className="h-4 w-4" aria-hidden="true" />
+                    ) : (
+                        <Play className="h-4 w-4" aria-hidden="true" />
+                    )}
+                    {isLive ? "Restart" : "Start again"}
+                </Button>
+                <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    disabled={props.isBusy}
+                    tooltip={
+                        isLive
+                            ? "Stop the server and everything it started"
+                            : "Remove this stopped server and its log from the list"
+                    }
+                    onClick={props.onRemove}
+                >
+                    {isLive ? (
+                        <Square className="h-4 w-4" aria-hidden="true" />
+                    ) : (
+                        <X className="h-4 w-4" aria-hidden="true" />
+                    )}
+                    {isLive ? "Stop" : "Remove"}
+                </Button>
+                <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    tooltip="Change the project's command, environment and settings"
+                    onClick={props.onConfigure}
+                >
+                    <Settings className="h-4 w-4" aria-hidden="true" />
+                    Configure
+                </Button>
+            </div>
+        </article>
+    );
+}
+
+/** Explains where servers come from, since this page cannot start the first one. */
+function NoServers() {
+    return (
+        <section className="rounded-lg border border-dashed border-slate-700 bg-slate-900/25 px-6 py-16 text-center">
+            <Braces
+                className="mx-auto h-10 w-10 text-slate-600"
+                aria-hidden="true"
+            />
+            <h2 className="mt-4 font-medium text-slate-200">
+                No language servers
+            </h2>
+            <p className="mt-1 text-sm text-slate-500">
+                Open a TypeScript, JavaScript or Rust file in the editor to
+                start one for its project.
+            </p>
+        </section>
+    );
+}
+
+/**
+ * Lists a device's language servers, because they keep using its memory and CPU after the
+ * editor that started them is out of sight. Live servers come first, the newest on top.
+ */
+export function LanguageServersView(props: {
+    agent: Agent;
+    selectedId: string | null;
+    onSelect: (serverId: string) => void;
+}) {
+    const list = useSuspenseQuery(
+        polledLanguageServerListQueryOptions(props.agent),
+    );
+
+    const [userState] = useUserState();
+    const actions = useLanguageServerActions(props.agent);
+
+    const [configured, setConfigured] =
+        React.useState<LanguageServerInfo | null>(null);
+
+    const servers = [...list.data.servers].reverse();
+
+    const ordered = [
+        ...servers.filter(isLiveServer),
+        ...servers.filter((server) => !isLiveServer(server)),
+    ];
+
+    const selected =
+        ordered.find((server) => server.id === props.selectedId) ?? ordered[0];
+
+    const configOf = (server: LanguageServerInfo) =>
+        getLanguageServerConfig(userState.languageServers, {
+            agentId: props.agent.id,
+            configRoot: server.config_root,
+            kind: server.kind,
+        });
+
+    /** Replaces a run, stopped or not, and follows the new one's log. */
+    const start = (
+        server: LanguageServerInfo,
+        config: LanguageServerConfig,
+    ) => {
+        actions.start.mutate(
+            { config, projectRoot: server.project_root, replaces: server.id },
+            { onSuccess: (started) => props.onSelect(started.id) },
+        );
+    };
+
+    const failed = [actions.start, actions.remove].find(
+        (mutation) => mutation.isError,
+    );
+
+    // The dialog may stay open while the server it was opened for stops.
+    const configuredServer = ordered.find(
+        (server) => server.id === configured?.id,
+    );
+
+    return (
+        <main className="h-full overflow-y-auto p-3 @xl:p-5 @4xl:p-7">
+            <div className="mx-auto w-full max-w-6xl">
+                <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">
+                    {props.agent.name}
+                </p>
+                <h1 className="mt-1 text-2xl font-semibold text-slate-100">
+                    Language servers
+                </h1>
+                <p className="mt-1 mb-5 text-sm text-slate-400">
+                    Running and recently stopped servers of the code editor.
+                </p>
+                {ordered.length === 0 ? (
+                    <NoServers />
+                ) : (
+                    <div className="flex flex-col gap-3">
+                        {ordered.map((server) => (
+                            <ServerCard
+                                key={server.id}
+                                server={server}
+                                isSelected={server.id === selected?.id}
+                                isBusy={
+                                    actions.start.isPending ||
+                                    actions.remove.isPending
+                                }
+                                onSelect={() => props.onSelect(server.id)}
+                                onConfigure={() => setConfigured(server)}
+                                onStart={() => start(server, configOf(server))}
+                                onRemove={() =>
+                                    actions.remove.mutate(server.id)
+                                }
+                            />
+                        ))}
+                    </div>
+                )}
+                {selected === undefined ? null : (
+                    <LanguageServerLog
+                        key={selected.id}
+                        agent={props.agent}
+                        server={selected}
+                    />
+                )}
+            </div>
+            {configured === null ? null : (
+                <LanguageServerConfigDialog
+                    target={configOf(configured)}
+                    executable={null}
+                    onRestart={
+                        configuredServer !== undefined &&
+                        isLiveServer(configuredServer)
+                            ? (config) => start(configuredServer, config)
+                            : null
+                    }
+                    onClose={() => setConfigured(null)}
+                />
+            )}
+            {failed === undefined ? null : (
+                <Toast
+                    tone="error"
+                    dismissAriaLabel="Dismiss language server error"
+                    onDismiss={() => failed.reset()}
+                >
+                    {getErrorMessage(
+                        failed.error,
+                        "The language server request failed",
+                    )}
+                </Toast>
+            )}
+        </main>
+    );
+}

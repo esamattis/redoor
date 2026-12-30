@@ -13,7 +13,7 @@ pub enum RouterError {
     /// The requested agent or transfer target no longer exists in router state.
     #[error("Agent not found: {agent_id}")]
     AgentNotFound { agent_id: String },
-    /// The agent already runs the per-connection maximum of terminals or log streams.
+    /// The agent already runs the per-connection maximum of attachments or log streams.
     #[error("Too many {kind} are open on agent: agent_id={agent_id}")]
     StreamLimitReached {
         agent_id: String,

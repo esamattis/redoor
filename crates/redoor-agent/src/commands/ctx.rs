@@ -1,9 +1,11 @@
 //! Execution context handed to every command and the reply it returns to the dispatcher.
 
 use crate::errors::AgentCommandError;
+use crate::language_server::registry::LanguageServers;
+use crate::runtime::attachments::AttachInputs;
 use crate::runtime::cancel::Registration;
 use crate::runtime::responder::{ControlSender, Responder, ResultLedger};
-use crate::terminal::{TerminalInputs, registry::TerminalSessions};
+use crate::terminal::registry::TerminalSessions;
 use crate::transfers::{
     copy::CopyContext,
     stream::{OutputCredits, StreamWriter},
@@ -40,10 +42,12 @@ pub(crate) struct AgentServices {
     pub(crate) grep_slots: Arc<Semaphore>,
     /// Routes inbound upload chunks and publication decisions to their workers.
     pub(crate) upload_routes: UploadRoutes,
-    /// Routes inbound terminal input and resizes to their attachments.
-    pub(crate) terminal_inputs: TerminalInputs,
+    /// Routes the input of terminal and language server attachments to them.
+    pub(crate) attach_inputs: AttachInputs,
     /// Every terminal session of the process; they outlive connections.
     pub(crate) terminal_sessions: TerminalSessions,
+    /// Every language server of the process; they outlive connections too.
+    pub(crate) language_servers: LanguageServers,
     /// Routes server credit grants to the output stream writers waiting for them.
     pub(crate) output_credits: OutputCredits,
     /// Requests of the current connection that still owe their one result.
@@ -70,8 +74,9 @@ impl AgentServices {
             trash,
             grep_slots: Arc::new(Semaphore::new(CONTENT_GREP_SLOTS)),
             upload_routes: UploadRoutes::default(),
-            terminal_inputs: TerminalInputs::default(),
+            attach_inputs: AttachInputs::default(),
             terminal_sessions: TerminalSessions::new(open_env),
+            language_servers: LanguageServers::default(),
             output_credits: OutputCredits::default(),
             results: ResultLedger::default(),
             loaded_config_path: loaded_config_path
@@ -125,7 +130,7 @@ impl AgentServices {
                 return;
             }
         };
-        if let Some(chunk) = self.terminal_inputs.deliver(chunk) {
+        if let Some(chunk) = self.attach_inputs.deliver(chunk) {
             self.upload_routes
                 .route_chunk(chunk, control, &self.results)
                 .await;

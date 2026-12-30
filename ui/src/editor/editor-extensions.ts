@@ -21,7 +21,11 @@ import {
     syntaxHighlighting,
 } from "@codemirror/language";
 import type { LanguageSupport } from "@codemirror/language";
-import { lintKeymap } from "@codemirror/lint";
+import {
+    diagnosticCount,
+    lintKeymap,
+    setDiagnosticsEffect,
+} from "@codemirror/lint";
 import { highlightSelectionMatches, search } from "@codemirror/search";
 import { Compartment, EditorState, Facet, Prec } from "@codemirror/state";
 import type { Extension, StateEffect } from "@codemirror/state";
@@ -42,6 +46,7 @@ import { tagHighlighter, tags } from "@lezer/highlight";
 import { vim, Vim } from "@replit/codemirror-vim";
 import { bbedit } from "@uiw/codemirror-theme-bbedit";
 import { tokyoNight } from "@uiw/codemirror-theme-tokyo-night";
+import { languageServerActions } from "#ui/language-server/editor-actions";
 import { vimYankHighlightExtension } from "../components/browser/vim-yank-highlight";
 import {
     gitGutter,
@@ -99,6 +104,20 @@ Vim.defineEx("wall", "wa", (cm) => {
     vimFacetHandler(cm, vimWriteAllHandler)?.();
 });
 
+/**
+ * Follows Vim's `gd` to the definition, through whichever language server the editor it ran in
+ * is connected to. Without one it does nothing, like Vim without a match.
+ */
+Vim.defineAction("goToDefinition", (cm) => {
+    const view: unknown = cm.cm6;
+
+    if (view instanceof EditorView) {
+        view.state
+            .facet(languageServerActions)
+            ?.goToDefinition(view, view.state.selection.main.head);
+    }
+});
+
 /** The Vim configuration the adapter holds, so an unchanged one is not rebuilt. */
 let appliedSource: string | null = null;
 
@@ -113,6 +132,9 @@ export function applyVimConfig(source: string): void {
     }
 
     Vim.mapclear();
+    // The adapter counts redoor's own command among the user mappings it just cleared. It goes
+    // in first, so the user's mappings take precedence.
+    Vim.mapCommand("gd", "action", "goToDefinition", {}, { context: "normal" });
 
     for (const mapping of parseVimConfig(source).mappings) {
         for (const context of mapping.contexts) {
@@ -192,6 +214,9 @@ export class EditorConfiguration {
      * opens at once as plain text and gains its highlighting a moment later.
      */
     private readonly languageCompartment = new Compartment();
+    /** Holds the connection to the file's language server, for files that have one running. */
+    private readonly languageServerCompartment = new Compartment();
+    private readonly noLanguageServer: Extension = [];
     private readonly noLanguage: Extension = [];
     /** Grammars that have loaded, by language, so later states get them at once. */
     private readonly loadedLanguages = new Map<
@@ -345,6 +370,7 @@ export class EditorConfiguration {
             this.shared,
             stateLanguage.of(language),
             this.languageCompartment.of(this.languageContent(language)),
+            this.languageServerCompartment.of(this.noLanguageServer),
         ];
     }
 
@@ -426,6 +452,28 @@ export class EditorConfiguration {
                 ? []
                 : [this.gitGutterCompartment.reconfigure(content)]),
             ...gitGutterSourceEffects(state, source),
+        ];
+    }
+
+    /**
+     * Lists the effects that connect a state to a language server, or disconnect it. The marks
+     * an earlier server left are cleared, since nothing would update them any more.
+     */
+    languageServerEffects(
+        state: EditorState,
+        extension: Extension | null,
+    ): StateEffect<unknown>[] {
+        const content = extension ?? this.noLanguageServer;
+
+        if (this.languageServerCompartment.get(state) === content) {
+            return [];
+        }
+
+        return [
+            this.languageServerCompartment.reconfigure(content),
+            ...(diagnosticCount(state) > 0
+                ? [setDiagnosticsEffect.of([])]
+                : []),
         ];
     }
 

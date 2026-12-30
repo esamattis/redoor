@@ -16,9 +16,18 @@ import { findCachedAgent, invalidateAllAgentData } from "#ui/queries";
 import { UploadQueue } from "#ui/upload-queue";
 import { saveFilesInBackground } from "#ui/editor/save-in-background";
 import { EditorWorkspace } from "#ui/editor/editor-workspace";
+import { invalidateLanguageServers } from "#ui/language-server/queries";
+import { LanguageServerOrigins } from "#ui/language-server/origins";
+import { LanguageServers } from "#ui/language-server/language-servers";
+import { browserRoute } from "#ui/browser-route";
+import { historyEntryKey } from "#ui/history-entry-state";
 import { VaultSession } from "#ui/vault/vault-session";
 import { MermaidRenderer } from "#ui/mermaid-renderer";
-import { setOpenFileLine, updateUserState } from "#ui/user-state";
+import {
+    getOpenFileKey,
+    setOpenFileLine,
+    updateUserState,
+} from "#ui/user-state";
 
 // The API lives on the same origin as the page: the redoor binary
 // embeds the UI alongside the API on a single port, and during local
@@ -83,10 +92,60 @@ const editor: EditorWorkspace = new EditorWorkspace(api, queryClient, {
         });
     },
     saveInBackground: (keys) =>
-        saveFilesInBackground({ api, queryClient, editor }, keys),
+        saveFilesInBackground(
+            {
+                api,
+                queryClient,
+                editor,
+                onSaved: (key) => languageServers.fileSaved(key),
+            },
+            keys,
+        ),
 });
 
 editor.start(window);
+
+// A language server keeps every loaded file of its project open, whichever route is on screen,
+// so its connection belongs to the page like the buffers do. It only attaches to servers the
+// user started; the LSP client loads with the first connection.
+const languageServers: LanguageServers = new LanguageServers({
+    documents: editor,
+    origins: new LanguageServerOrigins(window.sessionStorage),
+    openSocket: (request) =>
+        new WebSocket(
+            api.getLanguageServerWebSocketUrl(
+                request.target.agentId,
+                request.serverId,
+                { window: request.windowId, takeOver: request.takeOver },
+            ),
+        ),
+    createClient: async (options) => {
+        const { LanguageServerClient } =
+            await import("#ui/language-server/client");
+
+        return new LanguageServerClient(options);
+    },
+    openLocation: (agentId, location) => {
+        const agent = findCachedAgent(queryClient, api, agentId);
+
+        if (agent === undefined) {
+            return;
+        }
+
+        const { resolvedLocation, location: current } = router.state;
+        // Back from the definition returns to this history entry, and to this place in it.
+        editor.rememberPlace(historyEntryKey(resolvedLocation ?? current));
+        editor.requestFocus(getOpenFileKey({ agentId, path: location.path }));
+        void router.navigate({
+            ...browserRoute(agent, location.path),
+            search: { rev: undefined, line: location.line },
+        });
+    },
+    onServersChanged: (agentId) => {
+        void invalidateLanguageServers(queryClient, agentId);
+    },
+    onSessionEnded: () => api.notifySessionEnded(),
+});
 
 // The vault's lock state belongs to the page, not a route: an unlock in one place must serve
 // the editor, uploads and downloads alike, and the kept key is restored once here.
@@ -107,6 +166,7 @@ const router = createRouter({
         terminals,
         uploads,
         editor,
+        languageServers,
         vault,
         mermaid: new MermaidRenderer(),
     },

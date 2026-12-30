@@ -1,5 +1,10 @@
 import { isVaultPath } from "#ui/vault/vault-path";
-import type { EditorState, StateEffect, Text } from "@codemirror/state";
+import type {
+    EditorState,
+    Extension,
+    StateEffect,
+    Text,
+} from "@codemirror/state";
 import type { EditorView, ViewUpdate } from "@codemirror/view";
 import { MutationObserver } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
@@ -7,6 +12,7 @@ import type { DeleteEditorBufferResponse } from "#bindings/DeleteEditorBufferRes
 import type { PutEditorBufferRequest } from "#bindings/PutEditorBufferRequest";
 import type { PutEditorBufferResponse } from "#bindings/PutEditorBufferResponse";
 import type { ApiClient } from "#ui/api-client";
+import { HistoryEntryStore } from "#ui/history-entry-state";
 import { ExternalStore } from "#ui/utils/external-store";
 import {
     baseFromText,
@@ -57,6 +63,8 @@ export type LineTarget = { line: number; entry: string };
  * wins over a reveal because following a link is the newer, explicit choice.
  */
 export type LineTargets = {
+    /** The history entry on screen, whose remembered place wins over both (see `rememberPlace`). */
+    entry: string;
     link: LineTarget | null;
     reveal: LineTarget | null;
 };
@@ -114,6 +122,9 @@ type BufferWrite = {
     keepalive: boolean;
 };
 
+/** A caret position that survives small edits elsewhere in the file. */
+type Place = { key: string; line: number; column: number };
+
 /** One file's editor state while it is open or previewed. */
 type FileBuffer = {
     key: string;
@@ -143,6 +154,8 @@ type FileBuffer = {
      * copy builds a new state, which must get the gutter back.
      */
     gitGutter: GitGutterSource;
+    /** Connects the file to its language server, kept here for the same reason; null for none. */
+    languageServer: Extension | null;
 };
 
 /**
@@ -175,6 +188,8 @@ export class EditorWorkspace extends ExternalStore<
     private readonly timers = new Map<string, number>();
     /** The server request chain of each key, so its writes and its delete never overlap. */
     private readonly requests = new Map<string, Promise<void>>();
+    /** Where a jump to another file left each history entry; see `rememberPlace`. */
+    private readonly places = new HistoryEntryStore<Place>();
     private readonly documentListeners = new Set<() => void>();
     private openKeys = new Set<string>();
     private view: EditorView | null = null;
@@ -327,6 +342,13 @@ export class EditorWorkspace extends ExternalStore<
             : this.currentState(buffer).doc.toString();
     }
 
+    /** The current document of a buffer, or null if it is not loaded. */
+    document(key: string): Text | null {
+        const buffer = this.buffers.get(key);
+
+        return buffer === undefined ? null : this.currentState(buffer).doc;
+    }
+
     /** Whether any encrypted file has edits that exist only in this page. */
     private hasDirtyVaultBuffer(): boolean {
         return [...this.buffers.values()].some(
@@ -449,6 +471,26 @@ export class EditorWorkspace extends ExternalStore<
     }
 
     /**
+     * Remembers the shown file's caret for the history entry a jump leaves. A file that was only
+     * opened for reading loses its buffer once another one is shown, and its `?line=`, if any,
+     * is where the reader came in and not where they left, so Back needs this to return to the
+     * line of the jump.
+     */
+    rememberPlace(entry: string) {
+        if (this.activeKey === null || this.view === null) {
+            return;
+        }
+
+        const head = this.view.state.selection.main.head;
+        const line = this.view.state.doc.lineAt(head);
+        this.places.set(entry, {
+            key: this.activeKey,
+            line: line.number,
+            column: head - line.from,
+        });
+    }
+
+    /**
      * Follows a `?line=` link or a line request of the open files list to the file already on
      * screen. A target is applied once per entry, so re-rendering or coming back to the same
      * history entry keeps the user's place.
@@ -459,7 +501,8 @@ export class EditorWorkspace extends ExternalStore<
         if (
             buffer !== undefined &&
             this.isShown(key) &&
-            pendingLineTarget(buffer, lineTargets) !== null
+            (pendingLineTarget(buffer, lineTargets) !== null ||
+                this.places.get(lineTargets.entry)?.key === key)
         ) {
             this.restoreScroll(buffer, lineTargets);
         }
@@ -477,6 +520,29 @@ export class EditorWorkspace extends ExternalStore<
         }
 
         buffer.gitGutter = source;
+
+        if (this.isShown(key)) {
+            this.reconfigure();
+        }
+    }
+
+    /**
+     * Connects a buffer to its language server, or disconnects it with null. A buffer that is
+     * not on screen gets the extension when it is activated next. Encrypted files are refused
+     * here too, so no caller can hand their plaintext to a process on the device.
+     */
+    setLanguageServer(key: string, extension: Extension | null) {
+        const buffer = this.buffers.get(key);
+
+        if (
+            buffer === undefined ||
+            buffer.languageServer === extension ||
+            isVaultPath(key)
+        ) {
+            return;
+        }
+
+        buffer.languageServer = extension;
 
         if (this.isShown(key)) {
             this.reconfigure();
@@ -798,6 +864,7 @@ export class EditorWorkspace extends ExternalStore<
             lastSeenVersion: null,
             unsynced: false,
             gitGutter: GIT_GUTTER_HIDDEN,
+            languageServer: null,
         };
 
         if (request.stored !== null && restored !== null) {
@@ -870,10 +937,24 @@ export class EditorWorkspace extends ExternalStore<
             return;
         }
 
+        const place = this.places.get(lineTargets.entry);
+
+        if (place?.key === buffer.key) {
+            // The place is newer than the link that opened the entry, which is thus done.
+            buffer.lineEntry = lineTargets.link?.entry ?? buffer.lineEntry;
+        }
+
         let effect: StateEffect<unknown> | null = null;
         const target = pendingLineTarget(buffer, lineTargets);
 
-        if (target !== null) {
+        const isElsewhere =
+            place?.key === buffer.key &&
+            view.state.doc.lineAt(view.state.selection.main.head).number !==
+                place.line;
+
+        if (target === null && place !== undefined && isElsewhere) {
+            effect = this.requireEngine().moveCaretToPlace(view, place);
+        } else if (target !== null) {
             // A link supersedes a pending reveal, so both count as applied. The caret move
             // marks the buffer changed, so the applied entries are written too.
             if (lineTargets.link !== null) {
@@ -918,8 +999,8 @@ export class EditorWorkspace extends ExternalStore<
     }
 
     /**
-     * Matches the shown state's compartments to the current preferences and its buffer's Git
-     * gutter, which every state swapped into the view passes through.
+     * Matches the shown state's compartments to the current preferences, its buffer's Git
+     * gutter and its language server, which every state swapped into the view passes through.
      */
     private reconfigure() {
         if (
@@ -942,10 +1023,16 @@ export class EditorWorkspace extends ExternalStore<
             ...configuration.languageEffects(this.view.state),
             ...(shown === undefined
                 ? []
-                : configuration.gitGutterEffects(
-                      this.view.state,
-                      shown.gitGutter,
-                  )),
+                : [
+                      ...configuration.gitGutterEffects(
+                          this.view.state,
+                          shown.gitGutter,
+                      ),
+                      ...configuration.languageServerEffects(
+                          this.view.state,
+                          shown.languageServer,
+                      ),
+                  ]),
         ];
 
         if (effects.length > 0) {
@@ -1193,7 +1280,7 @@ export class EditorWorkspace extends ExternalStore<
 }
 
 /** Shows a file where it was, for a state swapped in without any line to go to. */
-const NO_LINE_TARGETS: LineTargets = { link: null, reveal: null };
+const NO_LINE_TARGETS: LineTargets = { entry: "", link: null, reveal: null };
 
 /**
  * The line a buffer should go to now: a `?line=` link not applied yet, otherwise a line

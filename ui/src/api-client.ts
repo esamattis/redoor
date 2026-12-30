@@ -166,6 +166,12 @@ import type { VaultFileWriteResponse } from "#bindings/VaultFileWriteResponse";
 import type { VaultKeyWrap } from "#bindings/VaultKeyWrap";
 import type { RewrapVaultFileRequest } from "#bindings/RewrapVaultFileRequest";
 import type { ReencryptVaultFileRequest } from "#bindings/ReencryptVaultFileRequest";
+import type { DiscoverLanguageServerRequest } from "#bindings/DiscoverLanguageServerRequest";
+import type { DiscoverLanguageServerResponse } from "#bindings/DiscoverLanguageServerResponse";
+import type { LanguageServerInfo } from "#bindings/LanguageServerInfo";
+import type { LanguageServerList } from "#bindings/LanguageServerList";
+import type { LanguageServerLogResponse } from "#bindings/LanguageServerLogResponse";
+import type { StartLanguageServerRequest } from "#bindings/StartLanguageServerRequest";
 import type { SystemdSupport } from "#bindings/SystemdSupport";
 import type { SystemdScope } from "#bindings/SystemdScope";
 import type { SystemdOverviewResponse } from "#bindings/SystemdOverviewResponse";
@@ -961,6 +967,95 @@ export class Agent {
         return apiRequest<MetadataResponse>(
             this.filesystemUrl("metadata", path),
             undefined,
+            this.requestContext,
+        );
+    }
+
+    /** Builds a URL below the agent's language servers, or of the collection itself. */
+    private languageServersUrl(...segments: string[]): string {
+        return [
+            `${this.baseUrl}/api/v1/agents/${encodeURIComponent(this.info.id)}/language-servers`,
+            ...segments.map(encodeURIComponent),
+        ].join("/");
+    }
+
+    /** Asks which language server fits a file; it never starts or executes anything. */
+    async discoverLanguageServer(
+        path: string,
+        options: { signal?: AbortSignal } = {},
+    ): Promise<DiscoverLanguageServerResponse> {
+        const request: DiscoverLanguageServerRequest = { path };
+
+        return apiRequest<DiscoverLanguageServerResponse>(
+            this.languageServersUrl("discover"),
+            {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(request),
+                signal: options.signal,
+            },
+            this.requestContext,
+        );
+    }
+
+    /** Lists running and recently stopped language servers with their current usage. */
+    async listLanguageServers(
+        options: { signal?: AbortSignal } = {},
+    ): Promise<LanguageServerList> {
+        return apiRequest<LanguageServerList>(
+            this.languageServersUrl(),
+            { signal: options.signal },
+            this.requestContext,
+        );
+    }
+
+    /**
+     * Starts a language server, or returns the one already running for the project. It
+     * resolves once the process was spawned, long before the server can answer.
+     */
+    async startLanguageServer(
+        request: StartLanguageServerRequest,
+    ): Promise<LanguageServerInfo> {
+        return this.postJson<LanguageServerInfo, StartLanguageServerRequest>(
+            this.languageServersUrl(),
+            request,
+        );
+    }
+
+    /** Replaces a server run by a new one with a new id; also starts a stopped one again. */
+    async restartLanguageServer(
+        id: string,
+        request: StartLanguageServerRequest,
+    ): Promise<LanguageServerInfo> {
+        return this.postJson<LanguageServerInfo, StartLanguageServerRequest>(
+            this.languageServersUrl(id, "restart"),
+            request,
+        );
+    }
+
+    /** Stops a running server, or removes the entry of one that already stopped. */
+    async deleteLanguageServer(id: string): Promise<void> {
+        const response = await fetch(
+            this.languageServersUrl(id),
+            withAuthentication({ method: "DELETE" }, this.requestContext),
+        );
+
+        await requireSuccessfulResponse(response, this.requestContext);
+    }
+
+    /** Reads retained log lines after a sequence number, or from the oldest without one. */
+    async languageServerLogs(
+        id: string,
+        options: { after?: number; signal?: AbortSignal } = {},
+    ): Promise<LanguageServerLogResponse> {
+        const query =
+            options.after === undefined
+                ? ""
+                : `?after=${String(options.after)}`;
+
+        return apiRequest<LanguageServerLogResponse>(
+            `${this.languageServersUrl(id, "logs")}${query}`,
+            { signal: options.signal },
             this.requestContext,
         );
     }
@@ -2608,6 +2703,24 @@ export class ApiClient {
         url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
         url.searchParams.set("rows", String(size.rows));
         url.searchParams.set("cols", String(size.cols));
+
+        return url.toString();
+    }
+
+    /** Builds the socket that attaches this window's editor to a running language server. */
+    getLanguageServerWebSocketUrl(
+        agentId: string,
+        id: string,
+        attachment: { window: string; takeOver: boolean },
+    ): string {
+        const url = new URL(
+            `/api/v1/agents/${encodeURIComponent(agentId)}/language-servers/${encodeURIComponent(id)}/ws`,
+            this.baseUrl,
+        );
+
+        url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+        url.searchParams.set("window", attachment.window);
+        url.searchParams.set("take_over", String(attachment.takeOver));
 
         return url.toString();
     }

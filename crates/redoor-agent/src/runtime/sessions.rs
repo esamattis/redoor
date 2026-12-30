@@ -1,4 +1,4 @@
-//! Cancellable work owned by the current connection: requests, terminals and log streams.
+//! Cancellable work owned by the current connection: requests, attachments and log streams.
 
 use super::cancel::CancelRegistry;
 use crate::transfers::upload::UploadRoutes;
@@ -8,6 +8,9 @@ use tokio_util::sync::CancellationToken;
 
 /// Bounds terminal streams and their PTYs per connection.
 const MAX_TERMINALS: usize = 8;
+/// Bounds language server attachments per connection, above the number of servers because a
+/// window that finds one in use holds its stream until it was told so.
+const MAX_LANGUAGE_SERVER_WINDOWS: usize = 16;
 /// Bounds log streams per connection.
 const MAX_LOG_STREAMS: usize = 8;
 
@@ -19,6 +22,8 @@ pub(crate) struct Sessions {
     upload_routes: UploadRoutes,
     /// Terminal streams; duplicates and excess sessions are rejected.
     pub(crate) terminals: CancelRegistry<RequestId>,
+    /// Language server attachments; duplicates and excess ones are rejected.
+    pub(crate) language_servers: CancelRegistry<RequestId>,
     /// Log streams; duplicates and excess sessions are rejected.
     pub(crate) log_streams: CancelRegistry<RequestId>,
 }
@@ -30,6 +35,7 @@ impl Sessions {
             requests: CancelRegistry::new(None),
             upload_routes,
             terminals: CancelRegistry::new(Some(MAX_TERMINALS)),
+            language_servers: CancelRegistry::new(Some(MAX_LANGUAGE_SERVER_WINDOWS)),
             log_streams: CancelRegistry::new(Some(MAX_LOG_STREAMS)),
         }
     }
@@ -38,6 +44,7 @@ impl Sessions {
     pub(crate) fn rebind(&mut self, scope: &CancellationToken) {
         self.requests.rebind(scope.clone());
         self.terminals.rebind(scope.clone());
+        self.language_servers.rebind(scope.clone());
         self.log_streams.rebind(scope.clone());
         self.upload_routes.clear();
     }
@@ -47,14 +54,15 @@ impl Sessions {
         self.requests.revoke_all();
         self.upload_routes.clear();
         self.terminals.revoke_all();
+        self.language_servers.revoke_all();
         self.log_streams.revoke_all();
     }
 
-    /// Applies `cancel` to a request, terminal or log stream (they share one id space).
+    /// Applies `cancel` to a request, attachment or log stream (they share one id space).
     ///
     /// The server only cancels commands it has already written, and the connection is
     /// ordered, so the command is always known here; a cancel for an id that already finished
-    /// is simply ignored, with no state kept. Terminals and log streams give up their slot at
+    /// is simply ignored, with no state kept. Attachments and log streams give up their slot at
     /// once, because the server frees its own slot when it sends the cancel and may open a
     /// replacement right away.
     /// Workers need the disposition before their cancellation token wakes.
@@ -64,6 +72,7 @@ impl Sessions {
         reason: redoor_protocol::wire::partials::CancelReason,
     ) {
         if self.terminals.revoke(&request_id)
+            || self.language_servers.revoke(&request_id)
             || self.log_streams.revoke(&request_id)
             || self.requests.cancel_with_reason(&request_id, reason)
         {

@@ -6,6 +6,7 @@ mod connection;
 mod device_id;
 mod errors;
 mod exec;
+mod language_server;
 mod logs;
 mod notification;
 pub mod open_path;
@@ -23,6 +24,7 @@ use std::process::ExitCode;
 use anyhow::{Context, Result, bail};
 use args::{AgentArgs, NotificationDelay};
 use commands::ctx::AgentServices;
+use language_server::registry::LanguageServers;
 use redoor_core::config::RedoorConfig;
 use redoor_core::log;
 use redoor_core::paths::AppPaths;
@@ -98,6 +100,8 @@ struct PreparedAgent {
     handle: AgentHandle,
     receiver: tokio::sync::mpsc::Receiver<runtime::AgentMsg>,
     lifecycle_receiver: tokio::sync::mpsc::UnboundedReceiver<runtime::AgentLifecycleMsg>,
+    /// Kept to end the servers with the agent; everything else they need is in the services.
+    language_servers: LanguageServers,
 }
 
 impl PreparedAgent {
@@ -157,10 +161,11 @@ impl PreparedAgent {
 
         // Server- and relay-launched agents are restarted by their owner, which also keeps
         // their binary in step with that owner's version.
+        let mut reexec_requests = None;
         if std::env::var_os(redoor_core::process::MANAGED_AGENT_ENV).is_none() {
             let requests = redoor_core::process::listen_for_reexec()
                 .context("Failed to listen for the upgrade re-exec signal")?;
-            tokio::spawn(reexec_on_signal(requests));
+            reexec_requests = Some(requests);
         }
 
         let (handle, receiver, lifecycle_receiver) = AgentHandle::channel(AGENT_MAILBOX_CAPACITY);
@@ -181,12 +186,20 @@ impl PreparedAgent {
             loaded_config_path.as_deref(),
             open_listener.as_ref().map(open_path::OpenListener::env),
         );
+        spawn_termination_handler(services.language_servers.clone());
+        if let Some(requests) = reexec_requests {
+            tokio::spawn(reexec_on_signal(
+                requests,
+                services.language_servers.clone(),
+            ));
+        }
         if let Some(listener) = open_listener {
             listener.serve(services.terminal_sessions.clone(), handle.clone());
         }
         services
             .start_partial_cleanup(settings.partial_max_age_days.saturating_mul(24 * 60 * 60))
             .await;
+        let language_servers = services.language_servers.clone();
         let agent = AgentRuntime::new(
             AgentProfile {
                 agent_id,
@@ -208,6 +221,7 @@ impl PreparedAgent {
             handle,
             receiver,
             lifecycle_receiver,
+            language_servers,
         })
     }
 
@@ -217,6 +231,7 @@ impl PreparedAgent {
             .agent
             .run(self.receiver, self.lifecycle_receiver, self.handle)
             .await;
+        self.language_servers.kill_all();
         match exit {
             AgentExit::Shutdown => ExitCode::SUCCESS,
             AgentExit::Failure => ExitCode::FAILURE,
@@ -228,12 +243,67 @@ impl PreparedAgent {
 ///
 /// Mirrors the agent restart command, which also re-execs at once without draining work, so
 /// an upgrade interrupts running commands exactly like a restart from the UI does.
-async fn reexec_on_signal(mut requests: tokio::signal::unix::Signal) {
+async fn reexec_on_signal(
+    mut requests: tokio::signal::unix::Signal,
+    language_servers: LanguageServers,
+) {
     if requests.recv().await.is_some() {
         // Printed rather than logged: the log writer is asynchronous and exec would drop the
         // queued entry, while the restarted agent's startup log records the restart anyway.
         eprintln!("Re-exec signal received; restarting agent");
+        language_servers.kill_all();
         redoor_core::process::reexec_current_process();
+    }
+}
+
+/// How long ending the language servers may delay a requested stop. Well below the 10
+/// seconds after which `redoor agent stop` gives up and the managed ensure step kills.
+const TERMINATION_CLEANUP_LIMIT: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// Ends the language servers before a signal ends the agent, because the servers do not get
+/// the signal and may not notice their closed pipes.
+///
+/// The agent then dies of the same signal, so shells and service managers see the same
+/// status as from a process without a handler: systemd counts it as a clean stop, and
+/// launchd was told to stop the job. A signal the agent was started to ignore, such as with
+/// `nohup`, stays ignored.
+fn spawn_termination_handler(language_servers: LanguageServers) {
+    use nix::sys::signal::{SigHandler, Signal, raise, signal};
+    for number in [Signal::SIGTERM, Signal::SIGINT, Signal::SIGHUP] {
+        if is_ignored(number) {
+            continue;
+        }
+        let kind = tokio::signal::unix::SignalKind::from_raw(number as i32);
+        let mut requests = match tokio::signal::unix::signal(kind) {
+            Ok(requests) => requests,
+            Err(error) => {
+                log!(Level::Warning, "Failed to listen for {number}: {error}");
+                continue;
+            }
+        };
+        let language_servers = language_servers.clone();
+        tokio::spawn(async move {
+            if requests.recv().await.is_none() {
+                return;
+            }
+            let cleanup = tokio::task::spawn_blocking(move || language_servers.kill_all());
+            let _ = tokio::time::timeout(TERMINATION_CLEANUP_LIMIT, cleanup).await;
+            // SAFETY: the default action replaces the runtime's handler, which this process
+            // needs no more, and no handler of ours is installed.
+            let _ = unsafe { signal(number, SigHandler::SigDfl) };
+            let _ = raise(number);
+        });
+    }
+}
+
+/// Whether the process inherited `number` as ignored.
+fn is_ignored(number: nix::sys::signal::Signal) -> bool {
+    // SAFETY: a null action only reads the current one into the zeroed local, for which all
+    // zeroes is a valid value.
+    unsafe {
+        let mut current: libc::sigaction = std::mem::zeroed();
+        libc::sigaction(number as i32, std::ptr::null(), &mut current) == 0
+            && current.sa_sigaction == libc::SIG_IGN
     }
 }
 

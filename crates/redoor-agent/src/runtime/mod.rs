@@ -1,5 +1,6 @@
 //! The agent's single event loop: connection lifecycle, frame handling and teardown.
 
+pub(crate) mod attachments;
 pub(crate) mod cancel;
 pub(crate) mod dispatch;
 pub(crate) mod links;
@@ -9,10 +10,11 @@ pub(crate) mod sessions;
 use crate::commands::ctx::AgentServices;
 use crate::connection::AgentConnection;
 use crate::device_id::DeviceIdSource;
+use crate::language_server::AttachRequest;
 use crate::platform::identity::HostIdentity;
-use crate::terminal::TerminalLink;
 use crate::transfers::stream::StreamWriter;
 use crate::ws::{LaneReceivers, spawn_read_task, spawn_stdin_task, spawn_write_task};
+use attachments::AttachLink;
 use cancel::RegisterError;
 use dispatch::{DispatchLink, Dispatcher};
 use futures_util::StreamExt;
@@ -25,7 +27,8 @@ use redoor_core::{log, log_error};
 use redoor_protocol::wire::handshake::RejectReason;
 use redoor_protocol::wire::registration::{AgentCapabilities, AgentIdentity};
 use redoor_protocol::{
-    ids::{AgentId, RequestId, TerminalSessionId},
+    api::language_servers::LanguageServerEvent,
+    ids::{AgentId, LanguageServerId, RequestId, TerminalSessionId},
     wire::{
         AgentToServer, ServerToAgent, command::CommandErrorKind, log::Level,
         request::CommandOutcome, stream::StreamChunk, terminal::TerminalSize,
@@ -678,8 +681,14 @@ impl AgentRuntime {
             ServerToAgent::TerminalResize { stream, size } => self
                 .dispatcher
                 .services()
-                .terminal_inputs
+                .attach_inputs
                 .resize(stream, size),
+            ServerToAgent::LanguageServerAttach {
+                stream,
+                server,
+                window,
+                take_over,
+            } => self.attach_language_server(stream, server, AttachRequest { window, take_over }),
             ServerToAgent::LogStreamOpen { stream } => self.start_log_stream(stream),
         }
     }
@@ -829,16 +838,75 @@ impl AgentRuntime {
         };
         // The input route exists before the attachment can send `ready`, which is what lets
         // the server start sending keystrokes.
-        let link = TerminalLink {
+        let link = AttachLink {
             stream,
             interactive: lanes.interactive,
             control: lanes.control,
             credits: services.output_credits.clone(),
-            input: services.terminal_inputs.open(stream),
+            input: services.attach_inputs.open(stream),
         };
         tokio::spawn(async move {
             let cancel = registration.token().clone();
             crate::terminal::attach(link, session, size, cancel).await;
+            drop(registration);
+        });
+    }
+
+    /// Attaches a window to language server `server` on stream `stream`; the registration
+    /// lives as long as the attachment, the server as long as its run.
+    fn attach_language_server(
+        &mut self,
+        stream: RequestId,
+        server: LanguageServerId,
+        request: AttachRequest,
+    ) {
+        let Some(lanes) = self.control.lanes().cloned() else {
+            return;
+        };
+        let registration = match self.sessions.language_servers.register(stream) {
+            Ok(registration) => registration,
+            Err(error) => {
+                log!(
+                    Level::Warning,
+                    "Rejected language server attachment ({}): stream={}",
+                    error.reason(),
+                    stream
+                );
+                if error == RegisterError::Full {
+                    // The browser would otherwise wait for a ready event that never comes.
+                    tokio::spawn(crate::language_server::refuse(
+                        lanes.interactive,
+                        stream,
+                        LanguageServerEvent::Stopped {
+                            reason: None,
+                            message: "Too many editor windows are attached on this agent".into(),
+                        },
+                    ));
+                }
+                return;
+            }
+        };
+        let services = self.dispatcher.services();
+        let Some(server) = services.language_servers.get(server) else {
+            // The agent restarted or the entry was removed since the browser listed it.
+            tokio::spawn(crate::language_server::refuse(
+                lanes.interactive,
+                stream,
+                crate::language_server::gone(),
+            ));
+            return;
+        };
+        // The input route exists before the attachment can send `ready`, as for terminals.
+        let link = AttachLink {
+            stream,
+            interactive: lanes.interactive,
+            control: lanes.control,
+            credits: services.output_credits.clone(),
+            input: services.attach_inputs.open(stream),
+        };
+        tokio::spawn(async move {
+            let cancel = registration.token().clone();
+            crate::language_server::attach(link, server, request, cancel).await;
             drop(registration);
         });
     }
@@ -1081,6 +1149,7 @@ impl AgentRuntime {
             control_shutdown_rx,
             handle.clone(),
             connection_generation,
+            self.dispatcher.services().language_servers.clone(),
         );
 
         let host = HostIdentity::current();

@@ -16,8 +16,9 @@ mod pending_tail;
 pub(crate) mod registry;
 pub(crate) mod session;
 
+use crate::runtime::attachments::{AttachInput, AttachLink};
 use crate::runtime::responder::{ControlSender, OutboundFrame};
-use crate::transfers::stream::{OutputCredits, StreamWriter};
+use crate::transfers::stream::StreamWriter;
 use anyhow::{Context, Result, anyhow};
 use bytes::Bytes;
 use nix::{
@@ -31,7 +32,7 @@ use redoor_protocol::{
     wire::{
         AgentToServer,
         log::Level,
-        stream::{StreamChunk, TERMINAL_CREDIT_WINDOW_FRAMES, receive_queue_frames},
+        stream::{INTERACTIVE_CREDIT_WINDOW_FRAMES, StreamChunk},
         terminal::{TerminalServerMessage, TerminalSize},
     },
 };
@@ -39,9 +40,9 @@ use session::{
     AttachedViewer, DetachReason, InputChunk, PtyInput, PtyIo, PtyOutput, SessionCommand,
     TerminalSessionHandle, ViewerFrame,
 };
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::os::fd::AsFd;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 use std::{ffi::OsString, os::unix::process::ExitStatusExt, time::Duration};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
@@ -53,127 +54,12 @@ use tokio_util::sync::CancellationToken;
 
 /// PTY read size; small enough to keep interactive output latency low.
 const PTY_BUFFER_SIZE: usize = 8 * 1024;
-/// Pending resizes per attachment; resizes are rare, and a full queue only drops a stale size.
-const RESIZE_QUEUE_SIZE: usize = 4;
 /// Keystroke frames queued for the PTY writer. Small, because a shell that does not read
 /// should hold the attachment's input stream back rather than fill memory.
 const PTY_WRITE_QUEUE: usize = 4;
 /// How long teardown waits for the shell before escalating, so a stuck session cannot hold
 /// resources indefinitely.
 const PROCESS_EXIT_GRACE: Duration = Duration::from_secs(2);
-
-/// Input queues of one terminal, fed by the connection reader.
-struct TerminalRoute {
-    input: mpsc::Sender<StreamChunk>,
-    resize: mpsc::Sender<TerminalSize>,
-}
-
-/// Routes inbound terminal input frames and resizes to their PTY sessions.
-///
-/// Shared by the connection reader (frames), the runtime (resizes) and the sessions, so input
-/// never passes through the runtime mailbox.
-#[derive(Clone, Default)]
-pub(crate) struct TerminalInputs {
-    routes: Arc<Mutex<RouteTable>>,
-}
-
-/// The routes plus a serial per route, so a terminal that is still tearing down can never
-/// unroute a newer terminal that reuses its stream id.
-#[derive(Default)]
-struct RouteTable {
-    routes: HashMap<RequestId, (u64, TerminalRoute)>,
-    next_serial: u64,
-}
-
-/// Input of one terminal; dropping it unroutes the stream.
-pub(crate) struct TerminalInput {
-    inputs: TerminalInputs,
-    stream: RequestId,
-    serial: u64,
-    pub(crate) frames: mpsc::Receiver<StreamChunk>,
-    pub(crate) resizes: mpsc::Receiver<TerminalSize>,
-}
-
-impl Drop for TerminalInput {
-    /// Unroutes the stream so late frames are dropped instead of queued for nobody, unless a
-    /// newer terminal already owns the stream id.
-    fn drop(&mut self) {
-        let mut table = self.inputs.table();
-        if table
-            .routes
-            .get(&self.stream)
-            .is_some_and(|(serial, _)| *serial == self.serial)
-        {
-            table.routes.remove(&self.stream);
-        }
-    }
-}
-
-impl TerminalInputs {
-    /// Locks the table, tolerating poison because every operation leaves it consistent.
-    fn table(&self) -> std::sync::MutexGuard<'_, RouteTable> {
-        self.routes.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    /// Routes stream `stream` to a new terminal.
-    pub(crate) fn open(&self, stream: RequestId) -> TerminalInput {
-        let (input, frames) = mpsc::channel(receive_queue_frames(TERMINAL_CREDIT_WINDOW_FRAMES));
-        let (resize, resizes) = mpsc::channel(RESIZE_QUEUE_SIZE);
-        let mut table = self.table();
-        table.next_serial = table.next_serial.wrapping_add(1);
-        let serial = table.next_serial;
-        table
-            .routes
-            .insert(stream, (serial, TerminalRoute { input, resize }));
-        drop(table);
-        TerminalInput {
-            inputs: self.clone(),
-            stream,
-            serial,
-            frames,
-            resizes,
-        }
-    }
-
-    /// Hands `chunk` to its terminal, or returns it when the stream is not a terminal.
-    ///
-    /// The server sends at most its credit window, so a full queue is a protocol violation;
-    /// it unroutes only that terminal, whose session then ends.
-    pub(crate) fn deliver(&self, chunk: StreamChunk) -> Option<StreamChunk> {
-        let mut table = self.table();
-        let Some((_, route)) = table.routes.get(&chunk.request_id) else {
-            return Some(chunk);
-        };
-        let stream = chunk.request_id;
-        if let Err(mpsc::error::TrySendError::Full(_)) = route.input.try_send(chunk) {
-            log!(
-                Level::Warning,
-                "Terminal input exceeded its flow-control credit: stream={}",
-                stream
-            );
-            table.routes.remove(&stream);
-        }
-        None
-    }
-
-    /// Queues a resize for terminal `stream`; resizes for unknown terminals are ignored.
-    pub(crate) fn resize(&self, stream: RequestId, size: TerminalSize) {
-        if let Some((_, route)) = self.table().routes.get(&stream) {
-            let _ = route.resize.try_send(size);
-        }
-    }
-}
-
-/// Connection resources one attachment uses.
-pub(crate) struct TerminalLink {
-    pub(crate) stream: RequestId,
-    /// Interactive lane for output frames and lifecycle events, in one order.
-    pub(crate) interactive: ControlSender,
-    /// Control lane for input credit grants.
-    pub(crate) control: ControlSender,
-    pub(crate) credits: OutputCredits,
-    pub(crate) input: TerminalInput,
-}
 
 /// Tells the session the attachment ended, however the stream ends.
 struct DetachGuard {
@@ -195,12 +81,12 @@ impl Drop for DetachGuard {
 /// The stream always ends with FIN after the last output and lifecycle event, so the server
 /// knows no frame of it follows. The shell keeps running afterwards.
 pub(crate) async fn attach(
-    link: TerminalLink,
+    link: AttachLink,
     session: TerminalSessionHandle,
     size: TerminalSize,
     cancel: CancellationToken,
 ) {
-    let TerminalLink {
+    let AttachLink {
         stream,
         interactive,
         control,
@@ -210,7 +96,7 @@ pub(crate) async fn attach(
     let mut writer = StreamWriter::new(
         interactive,
         stream,
-        credits.register_with_window(stream, TERMINAL_CREDIT_WINDOW_FRAMES),
+        credits.register_with_window(stream, INTERACTIVE_CREDIT_WINDOW_FRAMES),
     );
     let Ok(AttachedViewer {
         serial,
@@ -286,7 +172,7 @@ async fn forward_frames(
 /// Hands input frames to the session's PTY queue, applies resizes and returns credit for
 /// consumed input. Only returns when the input route is gone, which ends the attachment.
 async fn apply_input(
-    mut input: TerminalInput,
+    mut input: AttachInput,
     mut queue: Option<mpsc::Sender<InputChunk>>,
     session: &TerminalSessionHandle,
     serial: u64,
@@ -707,20 +593,6 @@ mod tests {
 
         // The sixth proc stat field identifies every process belonging to the PTY session.
         assert_eq!(process_session_id(stat), Some(456));
-    }
-
-    /// A terminal still tearing down must not unroute a newer terminal with the same id.
-    #[test]
-    fn stale_input_drop_keeps_the_newer_route() {
-        let inputs = super::TerminalInputs::default();
-        let stream = redoor_protocol::ids::RequestId::new(3);
-        let old = inputs.open(stream);
-        let mut new = inputs.open(stream);
-        drop(old);
-        let chunk = redoor_protocol::wire::stream::StreamChunk::data(stream, b"k".to_vec(), false);
-        // The newer terminal still receives its input after the old one went away.
-        assert!(inputs.deliver(chunk).is_none());
-        assert!(new.frames.try_recv().is_ok());
     }
 
     /// A refused terminal tells the browser why and ends its stream.

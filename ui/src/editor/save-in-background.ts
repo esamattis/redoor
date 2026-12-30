@@ -22,6 +22,8 @@ export async function saveFilesInBackground(
         api: ApiClient;
         queryClient: QueryClient;
         editor: EditorWorkspace;
+        /** Hears about each saved file, so its language server can check it. */
+        onSaved: (key: string) => void;
     },
     keys: readonly string[],
 ): Promise<string> {
@@ -92,6 +94,7 @@ export async function saveFilesInBackground(
             });
             context.editor.rebase(key, text);
             context.queryClient.setQueryData(query.queryKey, text);
+            context.onSaved(key);
             savedCount += 1;
         }),
     );

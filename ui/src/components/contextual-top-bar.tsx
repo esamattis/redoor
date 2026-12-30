@@ -1,5 +1,6 @@
 import { createLink } from "@tanstack/react-router";
 import {
+    Braces,
     Files,
     HardDrive,
     PanelLeftOpen,
@@ -183,6 +184,18 @@ function ContextualViewSwitch(props: { context: AgentViewContext }) {
                 >
                     <ServerCog className="h-4 w-4" aria-hidden="true" />
                     <span>Systemd</span>
+                </ViewSwitchLink>
+            ) : null}
+            {canBrowse ? (
+                <ViewSwitchLink
+                    {...deviceRoute(
+                        agent,
+                        "/agents/$deviceName/language-servers",
+                    )}
+                    active={kind === "language-servers"}
+                >
+                    <Braces className="h-4 w-4" aria-hidden="true" />
+                    <span>Language servers</span>
                 </ViewSwitchLink>
             ) : null}
             {canBrowse ? (

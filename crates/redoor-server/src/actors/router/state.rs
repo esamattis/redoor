@@ -46,6 +46,8 @@ pub struct AgentConnection {
     pub activity: crate::actors::activity::ConnectionActivity,
     /// Open terminal streams, bounded per connection.
     pub terminals: HashSet<RequestId>,
+    /// Open language server streams, bounded per connection.
+    pub language_servers: HashSet<RequestId>,
     /// Open log streams, bounded per connection.
     pub log_streams: HashSet<RequestId>,
     /// Write tickets of queued commands and stream opens, so a cancel can withdraw work the

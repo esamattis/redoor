@@ -1,6 +1,7 @@
 //! Connection reader, writer, liveness monitor and stdin forwarding.
 
 use crate::commands::ctx::AgentServices;
+use crate::language_server::registry::LanguageServers;
 use crate::runtime::responder::{ControlSender, OutboundFrame, PostSend};
 use crate::runtime::{AgentHandle, AgentMsg};
 use futures_util::{Sink, SinkExt, StreamExt};
@@ -195,14 +196,17 @@ pub(super) fn spawn_write_task<W>(
     shutdown: watch::Receiver<bool>,
     agent_ref: AgentHandle,
     connection_generation: u64,
+    language_servers: LanguageServers,
 ) where
     W: Sink<WsMessage> + Unpin + Send + 'static,
     W::Error: Send,
 {
     tokio::spawn(async move {
-        if write_frames(write, lanes, shutdown, PostSend::run)
-            .await
-            .is_err()
+        if write_frames(write, lanes, shutdown, |action| {
+            action.run(&language_servers)
+        })
+        .await
+        .is_err()
         {
             log!(Level::Warning, "Failed to send WebSocket message");
             report_connection_loss(

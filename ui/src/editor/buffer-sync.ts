@@ -92,9 +92,11 @@ export function reconcileDeviceContent(
 /**
  * Replaces only the differing middle of a document, so the caret, selection and scroll
  * position outside an external edit stay where the user left them, instead of the whole
- * document being swapped and every position collapsing to the start.
+ * document being swapped and every position collapsing to the start. It never cuts a character
+ * outside the basic plane, such as an emoji, in half: two of them can share one UTF-16 half,
+ * and a half on its own is not valid text for whoever receives the change.
  */
-export function minimalChange(from: Text, to: Text): ChangeSpec {
+export function minimalChange(from: Text, to: Text) {
     const before = from.toString();
     const after = to.toString();
     const shortest = Math.min(before.length, after.length);
@@ -107,6 +109,10 @@ export function minimalChange(from: Text, to: Text): ChangeSpec {
         prefix += 1;
     }
 
+    if (isInsidePair(before, prefix) || isInsidePair(after, prefix)) {
+        prefix -= 1;
+    }
+
     let suffix = 0;
 
     while (
@@ -117,9 +123,27 @@ export function minimalChange(from: Text, to: Text): ChangeSpec {
         suffix += 1;
     }
 
+    if (
+        isInsidePair(before, before.length - suffix) ||
+        isInsidePair(after, after.length - suffix)
+    ) {
+        suffix -= 1;
+    }
+
     return {
         from: prefix,
         to: before.length - suffix,
         insert: after.slice(prefix, after.length - suffix),
     };
+}
+
+/** Whether an offset falls between the two UTF-16 halves of one character. */
+export function isInsidePair(text: string, offset: number): boolean {
+    return (
+        offset > 0 &&
+        offset < text.length &&
+        /^[\uD800-\uDBFF][\uDC00-\uDFFF]$/.test(
+            text.slice(offset - 1, offset + 1),
+        )
+    );
 }

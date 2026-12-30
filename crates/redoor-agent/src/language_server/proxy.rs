@@ -1,0 +1,1014 @@
+//! What the agent changes in the JSON-RPC traffic between a window and a language server.
+//!
+//! The server outlives the windows, but LSP allows one client and one handshake. The agent
+//! is therefore the client: it initializes the server, answers the server's own requests and
+//! presents the initialized server to each window as if it were new. This module is that
+//! logic without any I/O, so every rule can be tested on plain messages.
+//!
+//! Message contents are passed through unparsed and never judged by their document: a window
+//! follows definitions into dependencies outside the project root.
+
+use super::activity::ActivityTracker;
+use super::diagnostics::DiagnosticsQuery;
+use super::framing::to_line;
+use super::logs::{MAX_LINE_BYTES, truncate};
+use bytes::Bytes;
+use redoor_protocol::api::language_servers::{LanguageServerActivity, LanguageServerKind};
+use serde::Deserialize;
+use serde_json::{Value, json, value::RawValue};
+use std::borrow::Cow;
+use std::collections::{BTreeMap, HashMap};
+
+/// JSON-RPC error codes the agent answers with or reacts to.
+const METHOD_NOT_FOUND: i32 = -32601;
+const SERVER_NOT_INITIALIZED: i32 = -32002;
+const CONTENT_MODIFIED: i32 = -32801;
+const SERVER_CANCELLED: i32 = -32802;
+/// `window/logMessage` types up to this one are errors and warnings.
+const LOG_TYPE_WARNING: i64 = 2;
+
+/// Documents the attached window has open, by URI, with their latest version.
+pub(crate) type Documents = BTreeMap<String, i64>;
+
+/// The top level of any JSON-RPC message, borrowing what is passed on as it is.
+#[derive(Deserialize)]
+struct Envelope<'a> {
+    #[serde(borrow)]
+    id: Option<&'a RawValue>,
+    #[serde(borrow)]
+    method: Option<Cow<'a, str>>,
+    #[serde(borrow)]
+    params: Option<&'a RawValue>,
+    #[serde(borrow)]
+    result: Option<&'a RawValue>,
+    #[serde(borrow)]
+    error: Option<&'a RawValue>,
+}
+
+/// The document a `textDocument/did*` notification is about.
+#[derive(Deserialize)]
+struct DocumentParams {
+    #[serde(rename = "textDocument")]
+    text_document: DocumentIdentifier,
+}
+
+/// Identifier and, where the method has one, version of a document.
+#[derive(Deserialize)]
+struct DocumentIdentifier {
+    uri: String,
+    version: Option<i64>,
+}
+
+/// Who waits for the answer to a request the server got from the agent.
+enum Pending {
+    /// The window, under the id it chose.
+    Window {
+        id: String,
+    },
+    Initialize,
+    Shutdown,
+    Diagnostics(DiagnosticsQuery),
+}
+
+/// What handling one message from the window leads to.
+#[derive(Debug, Default)]
+pub(crate) struct WindowStep {
+    pub(crate) to_server: Option<Bytes>,
+    pub(crate) to_window: Option<Bytes>,
+    /// Someone works with the server, as opposed to merely being attached to it.
+    pub(crate) used: bool,
+    /// The document whose text changed, appeared or went away.
+    pub(crate) changed: Option<String>,
+}
+
+/// What handling one message from the server leads to.
+#[derive(Debug, Default)]
+pub(crate) struct ServerStep {
+    pub(crate) to_server: Option<Bytes>,
+    pub(crate) to_window: Option<Bytes>,
+    pub(crate) signal: Option<ServerSignal>,
+}
+
+/// Something in a server message the session acts on itself.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum ServerSignal {
+    /// The handshake is complete.
+    Initialized {
+        version: Option<String>,
+    },
+    InitializeFailed {
+        message: String,
+    },
+    ShutdownAnswered,
+    /// Text for the log.
+    Log(String),
+    /// The server started, continued or ended some work.
+    ActivityChanged {
+        /// A health problem for the log.
+        problem: Option<String>,
+    },
+    /// Diagnostics answered earlier may be outdated.
+    RefreshDiagnostics,
+    Diagnostics {
+        query: DiagnosticsQuery,
+        /// JSON array of diagnostics, `None` when the server could not answer.
+        items: Option<String>,
+        /// The server asks for the same question again.
+        retry: bool,
+    },
+}
+
+/// Protocol state of one server run.
+pub(crate) struct Proxy {
+    kind: LanguageServerKind,
+    root: String,
+    /// User settings: an object or null.
+    settings: Value,
+    next_id: u64,
+    pending: HashMap<u64, Pending>,
+    /// The server's `initialize` result, kept to answer every window's own handshake.
+    initialize_result: Option<String>,
+    /// Id of the window's `initialize` request that came before the server was ready.
+    waiting_initialize: Option<String>,
+    documents: Documents,
+    activity: ActivityTracker,
+}
+
+impl Proxy {
+    /// Prepares the traffic of a server that runs in `root`.
+    pub(crate) fn new(kind: LanguageServerKind, root: String, settings: Value) -> Self {
+        Self {
+            kind,
+            root,
+            settings,
+            next_id: 0,
+            pending: HashMap::new(),
+            initialize_result: None,
+            waiting_initialize: None,
+            documents: Documents::new(),
+            activity: ActivityTracker::default(),
+        }
+    }
+
+    /// Documents the window has open.
+    pub(crate) fn documents(&self) -> &Documents {
+        &self.documents
+    }
+
+    /// What the server is working on.
+    pub(crate) fn activity(&self) -> Option<LanguageServerActivity> {
+        self.activity.current()
+    }
+
+    /// Whether the window waits for the handshake; it has nothing useful to say before.
+    pub(crate) fn window_waits(&self) -> bool {
+        self.waiting_initialize.is_some()
+    }
+
+    /// Whether the server answers diagnostics questions instead of pushing diagnostics.
+    ///
+    /// rust-analyzer supports both and pushes to a client that does not claim to ask.
+    fn pulls_diagnostics(&self) -> bool {
+        self.kind == LanguageServerKind::Typescript
+    }
+
+    /// Builds the agent's own `initialize`, the first message of every server.
+    ///
+    /// The capabilities are those of the browser's client, because its features are what the
+    /// answers end up in.
+    pub(crate) fn initialize(&mut self) -> Bytes {
+        let mut capabilities = json!({
+            "general": {
+                "positionEncodings": ["utf-16"],
+                "markdown": {"parser": "marked"},
+            },
+            "textDocument": {
+                "synchronization": {"didSave": true},
+                "publishDiagnostics": {"versionSupport": true},
+                "completion": {
+                    "completionItem": {
+                        "snippetSupport": true,
+                        "documentationFormat": ["markdown", "plaintext"],
+                        "insertReplaceSupport": false,
+                    },
+                    "completionList": {
+                        "itemDefaults": ["commitCharacters", "editRange", "insertTextFormat"],
+                    },
+                    "contextSupport": true,
+                },
+                "hover": {"contentFormat": ["markdown", "plaintext"]},
+                "signatureHelp": {
+                    "contextSupport": true,
+                    "signatureInformation": {
+                        "documentationFormat": ["markdown", "plaintext"],
+                        "parameterInformation": {"labelOffsetSupport": true},
+                        "activeParameterSupport": true,
+                    },
+                },
+                "definition": {"linkSupport": false},
+            },
+            "window": {"showMessage": {}, "workDoneProgress": true},
+            "workspace": {"configuration": true, "workspaceFolders": true},
+        });
+        if self.pulls_diagnostics() {
+            capabilities["textDocument"]["diagnostic"] = json!({"relatedDocumentSupport": false});
+            capabilities["workspace"]["diagnostics"] = json!({"refreshSupport": true});
+        }
+        if self.kind == LanguageServerKind::RustAnalyzer {
+            capabilities["experimental"] = json!({"serverStatusNotification": true});
+        }
+        let folder = self.workspace_folder();
+        let mut params = json!({
+            "processId": std::process::id(),
+            "clientInfo": {"name": "redoor"},
+            "rootUri": folder["uri"],
+            "workspaceFolders": [folder],
+            "capabilities": capabilities,
+        });
+        let options = self.own_settings();
+        if options.is_object() {
+            params["initializationOptions"] = options.clone();
+        }
+        self.request("initialize", &params.to_string(), Pending::Initialize)
+    }
+
+    /// Asks the server to prepare for its exit.
+    pub(crate) fn shutdown(&mut self) -> Bytes {
+        self.request("shutdown", "null", Pending::Shutdown)
+    }
+
+    /// Asks for the diagnostics of one open document.
+    pub(crate) fn diagnostics(&mut self, query: DiagnosticsQuery) -> Bytes {
+        let params = json!({"textDocument": {"uri": query.uri}}).to_string();
+        self.request(
+            "textDocument/diagnostic",
+            &params,
+            Pending::Diagnostics(query),
+        )
+    }
+
+    /// The project root as the server's only workspace folder.
+    fn workspace_folder(&self) -> Value {
+        let uri = file_uri(std::path::Path::new(&self.root)).unwrap_or_default();
+        let name = self.root.rsplit('/').next().unwrap_or_default();
+        json!({"uri": uri, "name": name})
+    }
+
+    /// Encodes a request under a fresh id and remembers who waits for its answer.
+    fn request(&mut self, method: &str, params: &str, pending: Pending) -> Bytes {
+        self.next_id += 1;
+        let id = self.next_id;
+        self.pending.insert(id, pending);
+        let id = format!(r#""id":{id},"#);
+        call(&id, method, params)
+    }
+
+    /// Handles one message from the attached window; `None` when it is not JSON-RPC.
+    pub(crate) fn window_message(&mut self, message: &Bytes) -> Option<WindowStep> {
+        let envelope: Envelope<'_> = serde_json::from_slice(message).ok()?;
+        // A window never gets requests, so it has nothing to answer.
+        let method = envelope.method?;
+        let params = envelope.params.map_or("null", RawValue::get);
+        let mut step = WindowStep::default();
+        if let Some(id) = envelope.id {
+            let id = id.get();
+            match (&*method, &self.initialize_result) {
+                ("initialize", Some(result)) => {
+                    step.to_window = Some(to_line(response(id, result).as_bytes()));
+                }
+                ("initialize", None) => self.waiting_initialize = Some(id.to_string()),
+                // The window only ends its own attachment, not the server.
+                ("shutdown", _) => {
+                    step.to_window = Some(to_line(response(id, "null").as_bytes()));
+                }
+                (_, None) => {
+                    let error =
+                        error_response(id, SERVER_NOT_INITIALIZED, "The server is starting");
+                    step.to_window = Some(to_line(error.as_bytes()));
+                }
+                (method, Some(_)) => {
+                    step.used = true;
+                    let pending = Pending::Window { id: id.to_string() };
+                    step.to_server = Some(self.request(method, params, pending));
+                }
+            }
+            return Some(step);
+        }
+        if matches!(&*method, "initialized" | "exit") || self.initialize_result.is_none() {
+            return Some(step);
+        }
+        if method == "$/cancelRequest" {
+            step.to_server = self.cancel(params);
+            return Some(step);
+        }
+        step.used = matches!(
+            &*method,
+            "textDocument/didOpen" | "textDocument/didChange" | "textDocument/didSave"
+        );
+        step.changed = self.track_document(&method, params);
+        step.to_server = Some(message.clone());
+        Some(step)
+    }
+
+    /// Follows which documents are open; returns the one whose text changed.
+    fn track_document(&mut self, method: &str, params: &str) -> Option<String> {
+        if !matches!(
+            method,
+            "textDocument/didOpen" | "textDocument/didChange" | "textDocument/didClose"
+        ) {
+            return None;
+        }
+        let DocumentIdentifier { uri, version } = serde_json::from_str::<DocumentParams>(params)
+            .ok()?
+            .text_document;
+        if method == "textDocument/didClose" {
+            self.documents.remove(&uri);
+        } else {
+            self.documents
+                .insert(uri.clone(), version.unwrap_or_default());
+        }
+        Some(uri)
+    }
+
+    /// Rewrites a cancel to the id the server knows; a request that was already answered
+    /// needs none.
+    fn cancel(&self, params: &str) -> Option<Bytes> {
+        /// The request a `$/cancelRequest` names.
+        #[derive(Deserialize)]
+        struct CancelParams<'a> {
+            #[serde(borrow)]
+            id: &'a RawValue,
+        }
+        let canceled = serde_json::from_str::<CancelParams<'_>>(params).ok()?;
+        self.pending.iter().find_map(|(server_id, pending)| {
+            matches!(pending, Pending::Window { id } if id == canceled.id.get())
+                .then(|| cancel_notification(*server_id))
+        })
+    }
+
+    /// Forgets the window and returns what makes the server forget it too: its open
+    /// questions are canceled and its documents closed, wherever they are. Without that the
+    /// server would keep unsaved text as the truth for the next window.
+    pub(crate) fn detach(&mut self) -> Vec<Bytes> {
+        self.waiting_initialize = None;
+        let mut messages = Vec::new();
+        self.pending.retain(|id, pending| {
+            let ours = matches!(pending, Pending::Initialize | Pending::Shutdown);
+            if !ours {
+                messages.push(cancel_notification(*id));
+            }
+            ours
+        });
+        messages.extend(std::mem::take(&mut self.documents).into_keys().map(|uri| {
+            notification(
+                "textDocument/didClose",
+                &json!({"textDocument": {"uri": uri}}),
+            )
+        }));
+        messages
+    }
+
+    /// Handles one message from the server; `None` when it is not JSON-RPC.
+    pub(crate) fn server_message(&mut self, message: &Bytes) -> Option<ServerStep> {
+        let envelope: Envelope<'_> = serde_json::from_slice(message).ok()?;
+        let step = match (envelope.method, envelope.id) {
+            (Some(method), Some(id)) => {
+                self.answer(&method, id.get(), envelope.params.map(RawValue::get))
+            }
+            (Some(method), None) => self.notified(&method, envelope.params, message),
+            (None, Some(id)) => {
+                let id = id.get().parse().ok()?;
+                match self.pending.remove(&id) {
+                    Some(pending) => self.answered(pending, envelope.result, envelope.error),
+                    // The window that asked is gone.
+                    None => ServerStep::default(),
+                }
+            }
+            (None, None) => return None,
+        };
+        Some(step)
+    }
+
+    /// Delivers the server's answer to whoever asked.
+    fn answered(
+        &mut self,
+        pending: Pending,
+        result: Option<&RawValue>,
+        error: Option<&RawValue>,
+    ) -> ServerStep {
+        let mut step = ServerStep::default();
+        match pending {
+            Pending::Window { id } => {
+                let answer = match error {
+                    Some(error) => {
+                        format!(r#"{{"jsonrpc":"2.0","id":{id},"error":{}}}"#, error.get())
+                    }
+                    None => response(&id, result.map_or("null", RawValue::get)),
+                };
+                step.to_window = Some(to_line(answer.as_bytes()));
+            }
+            Pending::Initialize => return self.initialized(result, error),
+            Pending::Shutdown => step.signal = Some(ServerSignal::ShutdownAnswered),
+            Pending::Diagnostics(query) => {
+                /// The part of a diagnostics report that is published.
+                #[derive(Deserialize)]
+                struct Report<'a> {
+                    #[serde(borrow)]
+                    items: &'a RawValue,
+                }
+                let items = result
+                    .and_then(|result| serde_json::from_str::<Report<'_>>(result.get()).ok())
+                    .map(|report| report.items.get().to_string());
+                let retry = error.is_some_and(|error| {
+                    matches!(error_parts(error).0, SERVER_CANCELLED | CONTENT_MODIFIED)
+                });
+                step.signal = Some(ServerSignal::Diagnostics {
+                    query,
+                    items,
+                    retry,
+                });
+            }
+        }
+        step
+    }
+
+    /// Completes the agent's handshake and the one of a window that attached meanwhile.
+    fn initialized(&mut self, result: Option<&RawValue>, error: Option<&RawValue>) -> ServerStep {
+        /// The part of an `initialize` result shown to people.
+        #[derive(Deserialize)]
+        struct InitializeResult {
+            #[serde(rename = "serverInfo")]
+            server_info: Option<ServerInfo>,
+        }
+        /// Name and version of a server.
+        #[derive(Deserialize)]
+        struct ServerInfo {
+            version: Option<String>,
+        }
+
+        let Some(result) = result.filter(|_| error.is_none()) else {
+            let message = error.map_or_else(String::new, |error| bounded(&error_parts(error).1));
+            return ServerStep {
+                signal: Some(ServerSignal::InitializeFailed { message }),
+                ..Default::default()
+            };
+        };
+        let version = serde_json::from_str::<InitializeResult>(result.get())
+            .ok()
+            .and_then(|result| result.server_info)
+            .and_then(|info| info.version)
+            .map(|version| bounded(&version));
+        let to_window = self
+            .waiting_initialize
+            .take()
+            .map(|id| to_line(response(&id, result.get()).as_bytes()));
+        self.initialize_result = Some(result.get().to_string());
+        ServerStep {
+            to_server: Some(notification("initialized", &json!({}))),
+            to_window,
+            signal: Some(ServerSignal::Initialized { version }),
+        }
+    }
+
+    /// Answers a request of the server. Windows come and go, so none of them could be relied
+    /// on to answer, and everything asked here is known to the agent.
+    fn answer(&self, method: &str, id: &str, params: Option<&str>) -> ServerStep {
+        let mut step = ServerStep::default();
+        let result = match method {
+            "workspace/configuration" => self.configuration(params),
+            "workspace/workspaceFolders" => json!([self.workspace_folder()]),
+            // Edits belong to the editor's own buffers and undo history.
+            "workspace/applyEdit" => json!({"applied": false}),
+            "client/registerCapability"
+            | "client/unregisterCapability"
+            | "window/workDoneProgress/create"
+            | "window/showMessageRequest" => Value::Null,
+            method if method.ends_with("/refresh") => {
+                if method == "workspace/diagnostic/refresh" {
+                    step.signal = Some(ServerSignal::RefreshDiagnostics);
+                }
+                Value::Null
+            }
+            _ => {
+                let error = error_response(id, METHOD_NOT_FOUND, "Not supported by redoor");
+                step.to_server = Some(error.into());
+                return step;
+            }
+        };
+        step.to_server = Some(response(id, &result.to_string()).into());
+        step
+    }
+
+    /// Logs the server's messages to people, follows its work and forwards every other
+    /// notification.
+    fn notified(&mut self, method: &str, params: Option<&RawValue>, message: &Bytes) -> ServerStep {
+        /// Parameters of `window/logMessage` and `window/showMessage`.
+        #[derive(Deserialize)]
+        struct MessageParams {
+            #[serde(rename = "type")]
+            kind: i64,
+            message: String,
+        }
+        let mut step = ServerStep::default();
+        // The window gets the resulting activity instead of every single report.
+        if matches!(method, "$/progress" | "experimental/serverStatus") {
+            let problem = params.and_then(|params| {
+                if method == "$/progress" {
+                    self.activity.progress(params);
+                    return None;
+                }
+                self.activity.server_status(params)
+            });
+            step.signal = Some(ServerSignal::ActivityChanged { problem });
+            return step;
+        }
+        let log = method == "window/logMessage";
+        if log || method == "window/showMessage" {
+            let params =
+                params.and_then(|params| serde_json::from_str::<MessageParams>(params.get()).ok());
+            step.signal = params.map(|MessageParams { kind, message }| {
+                // tsc logs dozens of multi-line reports per keystroke, one of which quotes
+                // the user's settings. Their first line tells what happened, and dropping
+                // the rest keeps settings out of the log and the log useful.
+                let text = if log && kind > LOG_TYPE_WARNING {
+                    message
+                        .lines()
+                        .find(|line| !line.trim().is_empty())
+                        .unwrap_or_default()
+                        .to_string()
+                } else {
+                    message
+                };
+                ServerSignal::Log(text)
+            });
+        }
+        // The log is read from the agent, so sending it to the window too would only cost
+        // bandwidth.
+        if !log {
+            step.to_window = Some(to_line(message));
+        }
+        step
+    }
+
+    /// Answers `workspace/configuration`, one value per requested item.
+    fn configuration(&self, params: Option<&str>) -> Value {
+        /// The requested settings sections.
+        #[derive(Deserialize)]
+        struct ConfigurationParams {
+            items: Vec<ConfigurationItem>,
+        }
+        /// One requested section; without a name the whole settings are meant.
+        #[derive(Deserialize)]
+        struct ConfigurationItem {
+            section: Option<String>,
+        }
+        let items = params
+            .and_then(|params| serde_json::from_str::<ConfigurationParams>(params).ok())
+            .map(|params| params.items)
+            .unwrap_or_default();
+        items
+            .iter()
+            .map(|item| self.section(item.section.as_deref()).clone())
+            .collect()
+    }
+
+    /// Names under which a server asks for its own settings.
+    fn own_sections(&self) -> &'static [&'static str] {
+        match self.kind {
+            LanguageServerKind::Typescript => &["js/ts", "typescript", "javascript"],
+            LanguageServerKind::RustAnalyzer => &["rust-analyzer"],
+        }
+    }
+
+    /// Whether the settings are written with the section's name around them, as in an
+    /// editor's settings file, rather than being the section itself.
+    fn settings_are_sectioned(&self) -> bool {
+        self.own_sections()
+            .iter()
+            .any(|section| self.settings.get(section).is_some())
+    }
+
+    /// Settings in the form servers take as `initializationOptions`, where rust-analyzer
+    /// expects its section's content. `tsc` has no single section, so it gets everything.
+    fn own_settings(&self) -> &Value {
+        match self.kind {
+            LanguageServerKind::RustAnalyzer => {
+                self.settings.get("rust-analyzer").unwrap_or(&self.settings)
+            }
+            LanguageServerKind::Typescript => &self.settings,
+        }
+    }
+
+    /// Looks up a section such as `rust-analyzer` or `rust-analyzer.check`.
+    fn section(&self, section: Option<&str>) -> &Value {
+        let Some(section) = section.filter(|section| !section.is_empty()) else {
+            return &self.settings;
+        };
+        if let Some(value) = self.settings.get(section) {
+            return value;
+        }
+        let mut parts = section.split('.').peekable();
+        if !self.settings_are_sectioned() {
+            // The settings are the server's own section, so its name is not part of them.
+            // Another section, such as `editor`, then has no settings at all.
+            let named = parts.next().unwrap_or_default();
+            if !self.own_sections().contains(&named) {
+                return &Value::Null;
+            }
+        }
+        parts
+            .try_fold(&self.settings, |value, part| value.get(part))
+            .unwrap_or(&Value::Null)
+    }
+}
+
+/// `file:` URI of an absolute path.
+pub(crate) fn file_uri(path: &std::path::Path) -> Option<String> {
+    url::Url::from_file_path(path).ok().map(String::from)
+}
+
+/// Encodes a notification.
+pub(crate) fn notification(method: &str, params: &Value) -> Bytes {
+    call("", method, &params.to_string())
+}
+
+/// Encodes a request or notification; `id` is its member with a comma, or empty.
+fn call(id: &str, method: &str, params: &str) -> Bytes {
+    let method = Value::from(method);
+    // Some servers refuse a null `params`, which means the same as leaving it out.
+    let params = match params {
+        "null" => String::new(),
+        params => format!(r#","params":{params}"#),
+    };
+    format!(r#"{{"jsonrpc":"2.0",{id}"method":{method}{params}}}"#).into()
+}
+
+/// `textDocument/publishDiagnostics` for the window, from an answered question.
+pub(crate) fn publish_diagnostics(query: &DiagnosticsQuery, items: &str) -> Bytes {
+    let uri = Value::from(query.uri.as_str());
+    let version = query.version;
+    to_line(
+        format!(
+            r#"{{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{{"uri":{uri},"version":{version},"diagnostics":{items}}}}}"#
+        )
+        .as_bytes(),
+    )
+}
+
+/// Cancels the request the server knows as `id`.
+fn cancel_notification(id: u64) -> Bytes {
+    notification("$/cancelRequest", &json!({"id": id}))
+}
+
+/// Encodes a successful response; `id` and `result` are JSON.
+fn response(id: &str, result: &str) -> String {
+    format!(r#"{{"jsonrpc":"2.0","id":{id},"result":{result}}}"#)
+}
+
+/// Encodes a failed response; `id` is JSON.
+fn error_response(id: &str, code: i32, message: &str) -> String {
+    let message = Value::from(message);
+    format!(r#"{{"jsonrpc":"2.0","id":{id},"error":{{"code":{code},"message":{message}}}}}"#)
+}
+
+/// Bounds text of the server that is kept and listed.
+fn bounded(text: &str) -> String {
+    truncate(text, MAX_LINE_BYTES).to_string()
+}
+
+/// Code and message of a JSON-RPC error object.
+fn error_parts(error: &RawValue) -> (i32, String) {
+    /// The fields every error has.
+    #[derive(Deserialize)]
+    struct ErrorObject {
+        #[serde(default)]
+        code: i32,
+        #[serde(default)]
+        message: String,
+    }
+    serde_json::from_str::<ErrorObject>(error.get())
+        .map(|error| (error.code, error.message))
+        .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Encodes a message as either side would send it.
+    fn message(value: Value) -> Bytes {
+        value.to_string().into()
+    }
+
+    /// Decodes what the proxy produced.
+    fn parse(bytes: &Bytes) -> Value {
+        serde_json::from_slice(bytes).unwrap()
+    }
+
+    /// A proxy with the given settings that has not started its handshake.
+    fn proxy(kind: LanguageServerKind, settings: Value) -> Proxy {
+        Proxy::new(kind, "/project".to_string(), settings)
+    }
+
+    /// A proxy whose server answered `initialize`.
+    fn running() -> Proxy {
+        let mut proxy = proxy(LanguageServerKind::RustAnalyzer, Value::Null);
+        let id = parse(&proxy.initialize())["id"].clone();
+        proxy
+            .server_message(&message(
+                json!({"id": id, "result": {"capabilities": {"hoverProvider": true}}}),
+            ))
+            .unwrap();
+        proxy
+    }
+
+    /// Sends a window's request and returns it as the server gets it.
+    fn ask(proxy: &mut Proxy, id: Value, method: &str) -> Value {
+        let step = proxy
+            .window_message(&message(json!({"id": id, "method": method, "params": {}})))
+            .unwrap();
+        // Asking something is what keeps a server from being idle.
+        assert!(step.used);
+        parse(&step.to_server.unwrap())
+    }
+
+    /// Opens a document in the window.
+    fn open(proxy: &mut Proxy, uri: &str) -> WindowStep {
+        proxy
+            .window_message(&message(json!({"method": "textDocument/didOpen",
+                "params": {"textDocument": {"uri": uri, "version": 1, "text": "x"}}})))
+            .unwrap()
+    }
+
+    /// Two windows use the same request ids, but each gets only its own answers.
+    #[test]
+    fn request_ids_survive_a_takeover() {
+        let mut proxy = running();
+        let first = ask(&mut proxy, json!(1), "textDocument/hover");
+        let canceled = proxy.detach();
+        // The server need not finish work nobody waits for.
+        assert_eq!(parse(&canceled[0])["params"]["id"], first["id"]);
+
+        let second = ask(&mut proxy, json!(1), "textDocument/hover");
+        // The server must be able to tell the two apart.
+        assert_ne!(first["id"], second["id"]);
+
+        let late = proxy
+            .server_message(&message(json!({"id": first["id"], "result": "old"})))
+            .unwrap();
+        // The first window's answer would otherwise look like the second one's.
+        assert!(late.to_window.is_none());
+        let answer = proxy
+            .server_message(&message(json!({"id": second["id"], "result": "new"})))
+            .unwrap();
+        let answer = parse(&answer.to_window.unwrap());
+        // The window finds its answer under the id it chose.
+        assert_eq!(
+            (&answer["id"], &answer["result"]),
+            (&json!(1), &json!("new"))
+        );
+    }
+
+    /// A cancel names the id the server knows, for string ids too, and only live requests.
+    #[test]
+    fn cancel_is_rewritten() {
+        let mut proxy = running();
+        let request = ask(&mut proxy, json!("a"), "textDocument/hover");
+        let cancel = message(json!({"method": "$/cancelRequest", "params": {"id": "a"}}));
+        let step = proxy.window_message(&cancel).unwrap();
+        assert_eq!(
+            parse(&step.to_server.unwrap())["params"]["id"],
+            request["id"]
+        );
+        // Canceling happens on its own while typing stops, so it is not use.
+        assert!(!step.used);
+        proxy
+            .server_message(&message(
+                json!({"id": request["id"], "error": {"code": -32800, "message": "canceled"}}),
+            ))
+            .unwrap();
+        // Once answered there is nothing to cancel, and the raw id could hit another request.
+        assert!(proxy.window_message(&cancel).unwrap().to_server.is_none());
+    }
+
+    /// Documents are closed on detach wherever they are, dependencies outside the root too.
+    #[test]
+    fn detach_closes_documents_inside_and_outside_the_root() {
+        let mut proxy = running();
+        let inside = "file:///project/src/main.rs";
+        let outside = "file:///home/me/.cargo/registry/src/x/dep-1.0.0/src/lib.rs";
+        for uri in [inside, outside, "file:///project/closed.rs"] {
+            let step = open(&mut proxy, uri);
+            // Definitions lead into dependencies, so no document is refused by its path.
+            assert_eq!(
+                parse(&step.to_server.unwrap())["method"],
+                "textDocument/didOpen"
+            );
+        }
+        let hover = proxy
+            .window_message(&message(json!({"id": 1, "method": "textDocument/hover",
+                "params": {"textDocument": {"uri": outside}}})))
+            .unwrap();
+        // Requests about such a document pass as well, with their parameters intact.
+        assert_eq!(
+            parse(&hover.to_server.unwrap())["params"]["textDocument"]["uri"],
+            outside
+        );
+        proxy
+            .window_message(&message(json!({"method": "textDocument/didClose",
+                "params": {"textDocument": {"uri": "file:///project/closed.rs"}}})))
+            .unwrap();
+        let closed: Vec<_> = proxy
+            .detach()
+            .iter()
+            .map(parse)
+            .filter(|message| message["method"] == "textDocument/didClose")
+            .map(|message| message["params"]["textDocument"]["uri"].clone())
+            .collect();
+        // Exactly the still open ones: closing one twice is a protocol error.
+        assert_eq!(closed, [json!(outside), json!(inside)]);
+        // The next window starts without documents.
+        assert!(proxy.documents().is_empty());
+    }
+
+    /// Every window sees a fresh handshake although the server had only one.
+    #[test]
+    fn window_handshake_is_answered_from_the_cache() {
+        let mut proxy = running();
+        for id in [1, 2] {
+            let step = proxy
+                .window_message(&message(
+                    json!({"id": id, "method": "initialize", "params": {}}),
+                ))
+                .unwrap();
+            // A second initialize would be an error for the server.
+            assert!(step.to_server.is_none() && !step.used);
+            assert_eq!(
+                parse(&step.to_window.unwrap())["result"]["capabilities"]["hoverProvider"],
+                true
+            );
+        }
+        for method in ["initialized", "exit"] {
+            let step = proxy
+                .window_message(&message(json!({"method": method})))
+                .unwrap();
+            // A closing window must not end the server for the next one.
+            assert!(step.to_server.is_none());
+        }
+    }
+
+    /// A window that attaches early gets its handshake once the server is ready.
+    #[test]
+    fn early_initialize_is_answered_when_the_server_is_ready() {
+        let mut proxy = proxy(LanguageServerKind::RustAnalyzer, Value::Null);
+        let initialize = parse(&proxy.initialize());
+        let step = proxy
+            .window_message(&message(
+                json!({"id": 7, "method": "initialize", "params": {}}),
+            ))
+            .unwrap();
+        // Nothing can be answered yet, and the window's request must not reach the server.
+        assert!(step.to_window.is_none() && step.to_server.is_none());
+        let step = proxy
+            .server_message(&message(json!({"id": initialize["id"],
+                "result": {"capabilities": {}, "serverInfo": {"name": "x", "version": "1.2".repeat(10_000)}}})))
+            .unwrap();
+        assert_eq!(parse(&step.to_window.unwrap())["id"], 7);
+        // The server is told first that the handshake is over.
+        assert_eq!(parse(&step.to_server.unwrap())["method"], "initialized");
+        let Some(ServerSignal::Initialized { version }) = step.signal else {
+            panic!("the handshake is complete");
+        };
+        // The version is listed on every poll, so a broken server must not bloat it.
+        assert_eq!(version.map(|version| version.len()), Some(MAX_LINE_BYTES));
+    }
+
+    /// Settings answer a section whether or not they are wrapped in its name.
+    #[test]
+    fn configuration_supports_sectioned_and_flat_settings() {
+        let inner = json!({"check": {"command": "clippy"}});
+        for settings in [json!({"rust-analyzer": inner}), inner.clone()] {
+            let mut proxy = proxy(LanguageServerKind::RustAnalyzer, settings);
+            // rust-analyzer wants the section's content, however it was written.
+            assert_eq!(
+                parse(&proxy.initialize())["params"]["initializationOptions"],
+                inner
+            );
+            let step = proxy
+                .server_message(&message(
+                    json!({"id": 5, "method": "workspace/configuration",
+                    "params": {"items": [{"section": "rust-analyzer"},
+                        {"section": "rust-analyzer.check"},
+                        {"section": "rust-analyzer.missing"}, {"section": "editor"}]}}),
+                ))
+                .unwrap();
+            // One answer per item in order, null for what the user did not set.
+            assert_eq!(
+                parse(&step.to_server.unwrap()),
+                json!({"jsonrpc": "2.0", "id": 5,
+                    "result": [inner, {"command": "clippy"}, null, null]})
+            );
+        }
+        let typescript = proxy(
+            LanguageServerKind::Typescript,
+            json!({"typescript": {"a": 1}}),
+        );
+        // Only the sections written down are answered once any is named.
+        assert_eq!(typescript.section(Some("typescript")), &json!({"a": 1}));
+        assert_eq!(typescript.section(Some("js/ts")), &Value::Null);
+    }
+
+    /// The server's own requests never need a window.
+    #[test]
+    fn server_requests_are_answered_by_the_agent() {
+        let mut proxy = running();
+        let mut answer = |method: &str| {
+            let step = proxy
+                .server_message(&message(
+                    json!({"id": "s1", "method": method, "params": {}}),
+                ))
+                .unwrap();
+            // A window could not answer them, because it may not exist.
+            assert!(step.to_window.is_none());
+            parse(&step.to_server.unwrap())
+        };
+        assert_eq!(answer("client/registerCapability")["result"], Value::Null);
+        assert_eq!(
+            answer("workspace/semanticTokens/refresh")["result"],
+            Value::Null
+        );
+        // Claiming an edit was applied would desynchronize the server from the files.
+        assert_eq!(answer("workspace/applyEdit")["result"]["applied"], false);
+        assert_eq!(
+            answer("workspace/workspaceFolders")["result"][0]["uri"],
+            "file:///project"
+        );
+        // Unknown requests need an answer too, or the server waits forever.
+        assert_eq!(answer("custom/unknown")["error"]["code"], METHOD_NOT_FOUND);
+    }
+
+    /// Verbose server logs are reduced to their first line, which leaves settings out.
+    #[test]
+    fn verbose_logs_keep_only_their_first_line() {
+        let mut proxy = running();
+        let mut log = |kind: i64| {
+            let text = "received options:\ntypescript: secret";
+            proxy
+                .server_message(&message(json!({"method": "window/logMessage",
+                    "params": {"type": kind, "message": text}})))
+                .unwrap()
+        };
+        let info = log(3);
+        // tsc prints the user's settings below such a heading.
+        assert_eq!(
+            info.signal,
+            Some(ServerSignal::Log("received options:".into()))
+        );
+        // The window reads the log elsewhere.
+        assert!(info.to_window.is_none());
+        // Errors keep their explanation.
+        assert!(
+            matches!(log(1).signal, Some(ServerSignal::Log(text)) if text.contains("typescript"))
+        );
+    }
+
+    /// Only tsc is asked for diagnostics; claiming support makes rust-analyzer stop pushing.
+    #[test]
+    fn only_typescript_is_told_that_diagnostics_are_pulled() {
+        for (kind, pulls) in [
+            (LanguageServerKind::Typescript, true),
+            (LanguageServerKind::RustAnalyzer, false),
+        ] {
+            let initialize = parse(&proxy(kind, Value::Null).initialize());
+            let text_document = &initialize["params"]["capabilities"]["textDocument"];
+            assert_eq!(text_document.get("diagnostic").is_some(), pulls);
+        }
+    }
+
+    /// The agent's own questions are kept apart from the window's.
+    #[test]
+    fn pulled_diagnostics_become_a_signal() {
+        let mut proxy = running();
+        let query = DiagnosticsQuery {
+            uri: "file:///project/a.ts".into(),
+            version: 3,
+        };
+        let request = parse(&proxy.diagnostics(query.clone()));
+        let step = proxy
+            .server_message(&message(json!({"id": request["id"],
+                "result": {"kind": "full", "items": [{"message": "bad"}]}})))
+            .unwrap();
+        // The window did not ask, so it must not get a response.
+        assert!(step.to_window.is_none());
+        let Some(ServerSignal::Diagnostics { items, retry, .. }) = step.signal else {
+            panic!("a diagnostics answer is a signal");
+        };
+        assert!(!retry);
+        let published = parse(&publish_diagnostics(&query, &items.unwrap()));
+        // The version lets the editor drop diagnostics of an older text.
+        assert_eq!(
+            published["params"],
+            json!({"uri": query.uri, "version": 3, "diagnostics": [{"message": "bad"}]})
+        );
+    }
+}

@@ -66,6 +66,12 @@ pub enum Command {
     SelfExec(request::SelfExec),
     CreateTerminal(request::CreateTerminal),
     CloseTerminal(request::CloseTerminal),
+    DiscoverLanguageServer(request::DiscoverLanguageServer),
+    ListLanguageServers(request::ListLanguageServers),
+    StartLanguageServer(request::StartLanguageServer),
+    RestartLanguageServer(request::RestartLanguageServer),
+    StopLanguageServer(request::StopLanguageServer),
+    LanguageServerLogs(request::LanguageServerLogs),
     SystemdOverview(request::SystemdOverview),
     SystemdListUnits(request::SystemdListUnits),
     SystemdUnitDetails(request::SystemdUnitDetails),
@@ -249,6 +255,21 @@ impl Command {
                 format!("CreateTerminal id={} cwd={}", request.id, request.cwd)
             }
             Self::CloseTerminal(request) => format!("CloseTerminal id={}", request.id),
+            Self::DiscoverLanguageServer(request) => {
+                format!("DiscoverLanguageServer path={}", request.request.path)
+            }
+            Self::ListLanguageServers(_) => "ListLanguageServers".to_string(),
+            // The command, environment and settings are the user's and may hold secrets.
+            Self::StartLanguageServer(request) => format!(
+                "StartLanguageServer kind={:?} root={}",
+                request.request.kind, request.request.project_root
+            ),
+            Self::RestartLanguageServer(request) => format!(
+                "RestartLanguageServer id={} kind={:?} root={}",
+                request.id, request.request.kind, request.request.project_root
+            ),
+            Self::StopLanguageServer(request) => format!("StopLanguageServer id={}", request.id),
+            Self::LanguageServerLogs(request) => format!("LanguageServerLogs id={}", request.id),
             Self::SystemdOverview(_) => "SystemdOverview".to_string(),
             Self::SystemdListUnits(request) => {
                 format!("SystemdListUnits scope={}", request.scope)

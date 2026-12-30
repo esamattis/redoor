@@ -17,6 +17,10 @@ pub(crate) use redoor_protocol::wire::request::{
 };
 use redoor_protocol::wire::request::{CloseTerminal, CreateTerminal};
 pub(crate) use redoor_protocol::wire::request::{
+    DiscoverLanguageServer, LanguageServerLogs, ListLanguageServers, RestartLanguageServer,
+    StartLanguageServer, StopLanguageServer,
+};
+pub(crate) use redoor_protocol::wire::request::{
     SystemdDaemonReload, SystemdJournal, SystemdListUnits, SystemdOverview, SystemdPathStatus,
     SystemdSetLinger, SystemdUnitAction, SystemdUnitDetails,
 };
@@ -91,6 +95,10 @@ standard_calls! {
     GitRevisionStat => "inspecting a path at a git revision",
     GetAgentDetails => "fetching agent details",
     SelfExec => "starting the upgraded agent",
+    DiscoverLanguageServer => "finding a language server",
+    ListLanguageServers => "listing language servers",
+    StartLanguageServer => "starting a language server",
+    LanguageServerLogs => "reading a language server log",
     SystemdOverview => "reading the systemd overview",
     SystemdListUnits => "listing systemd units",
     SystemdUnitDetails => "reading a systemd unit",
@@ -201,6 +209,19 @@ impl AgentCall for CloseTerminal {
     fn timeout(&self) -> Option<Duration> {
         Some(QUICK_TIMEOUT)
     }
+}
+
+impl AgentCall for StopLanguageServer {
+    const OPERATION: &'static str = "stopping a language server";
+    /// Whoever asked wants it gone, even when they stopped waiting.
+    const RUNS_TO_COMPLETION: bool = true;
+}
+
+impl AgentCall for RestartLanguageServer {
+    const OPERATION: &'static str = "restarting a language server";
+    /// Stopping and starting belong together, so an abandoned call does not leave the
+    /// project without the server it had.
+    const RUNS_TO_COMPLETION: bool = true;
 }
 
 impl AgentCall for Restart {

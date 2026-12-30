@@ -1,0 +1,92 @@
+// @vitest-environment jsdom
+
+import {
+    onlineManager,
+    QueryClient,
+    QueryClientProvider,
+} from "@tanstack/react-query";
+import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
+import type * as React from "react";
+import { expect, onTestFinished, test, vi } from "vitest";
+
+import type { AgentInfoResponse } from "#bindings/AgentInfoResponse";
+import { Agent } from "#ui/api-client";
+import { getLanguageServerConfig } from "#ui/user-state";
+import { useLanguageServerActions } from "./use-language-server-actions";
+
+/** A connected device; the actions only read its id. */
+const info: AgentInfoResponse = {
+    id: "agent-1",
+    name: "Agent One",
+    cwd: "/home/agent",
+    managed: false,
+    configuration_editable: false,
+    ssh_target: null,
+    status: "connected",
+    connected_at: 1,
+    connection_id: "socket-1",
+    last_seen_at: 1,
+    connection_issue: null,
+    provisioning_status: [],
+    last_failed_attempt: null,
+    binary: null,
+    supports_native_open: false,
+    supports_move_to_trash: false,
+    supports_trash: false,
+    supports_upload_preconditions: false,
+    uid: null,
+    is_root: false,
+    systemd: null,
+    duplicate_id: null,
+};
+
+test("a click while offline fails at once and is never sent later", async () => {
+    onTestFinished(() => {
+        onlineManager.setOnline(true);
+        vi.restoreAllMocks();
+        cleanup();
+    });
+
+    const fetchMock = vi
+        .spyOn(globalThis, "fetch")
+        .mockRejectedValue(new TypeError("Failed to fetch"));
+
+    const queryClient = new QueryClient();
+    const agent = new Agent("http://localhost", info);
+
+    const hook = renderHook(() => useLanguageServerActions(agent), {
+        wrapper: (props: { children: React.ReactNode }) => (
+            <QueryClientProvider client={queryClient}>
+                {props.children}
+            </QueryClientProvider>
+        ),
+    });
+
+    onlineManager.setOnline(false);
+    const config = getLanguageServerConfig([], {
+        agentId: agent.id,
+        configRoot: "/app",
+        kind: "typescript",
+    });
+
+    act(() => {
+        hook.result.current.start.mutate({
+            config,
+            projectRoot: "/app",
+            replaces: null,
+        });
+        hook.result.current.remove.mutate("1");
+    });
+
+    // The user learns right away that nothing was started.
+    await waitFor(() => {
+        expect(hook.result.current.start.isError).toBe(true);
+        expect(hook.result.current.remove.isError).toBe(true);
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    act(() => onlineManager.setOnline(true));
+    await act(() => queryClient.resumePausedMutations());
+    // A server that starts minutes after the click would be starting by itself.
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+});

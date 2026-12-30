@@ -95,6 +95,22 @@ pub(crate) fn classify(method: &Method, matched_path: &str) -> Option<Access> {
         )
         | ("PUT", "/api/v1/agents/{agent}/systemd/user/{user}/linger") => Access::SessionOnly,
 
+        // Starting a language server runs project code and an attached window reads files, so a
+        // token must not reach one without the permissions of exec and file access.
+        (
+            "GET",
+            "/api/v1/agents/{agent}/language-servers"
+            | "/api/v1/agents/{agent}/language-servers/{id}/logs"
+            | "/api/v1/agents/{agent}/language-servers/{id}/ws",
+        )
+        | (
+            "POST",
+            "/api/v1/agents/{agent}/language-servers"
+            | "/api/v1/agents/{agent}/language-servers/discover"
+            | "/api/v1/agents/{agent}/language-servers/{id}/restart",
+        )
+        | ("DELETE", "/api/v1/agents/{agent}/language-servers/{id}") => Access::SessionOnly,
+
         // Changing the login password: a token must never be able to take over the account.
         ("PUT", "/api/v1/auth/password") => Access::SessionOnly,
         // Keeping a browser session alive; tokens do not idle out.
@@ -510,6 +526,27 @@ mod tests {
             (
                 Method::PUT,
                 "/api/v1/agents/{agent}/systemd/user/{user}/linger",
+                Access::SessionOnly,
+            ),
+            // Language servers run project code and are a browser feature.
+            (
+                Method::POST,
+                "/api/v1/agents/{agent}/language-servers/discover",
+                Access::SessionOnly,
+            ),
+            (
+                Method::POST,
+                "/api/v1/agents/{agent}/language-servers",
+                Access::SessionOnly,
+            ),
+            (
+                Method::DELETE,
+                "/api/v1/agents/{agent}/language-servers/{id}",
+                Access::SessionOnly,
+            ),
+            (
+                Method::GET,
+                "/api/v1/agents/{agent}/language-servers/{id}/ws",
                 Access::SessionOnly,
             ),
             (Method::POST, "/api/v1/copy", Access::Handler),
