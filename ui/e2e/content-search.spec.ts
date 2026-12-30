@@ -6,6 +6,7 @@ import { $ } from "zx";
 
 import {
     encodeFilesystemPath,
+    ignoreServerEvents,
     setupTestDir,
     teardownTestDir,
     WEB_BASE_URL,
@@ -821,6 +822,144 @@ last line`,
                 .poll(() => searchRequests)
                 .toBe(requestsBeforeOpening + 2);
         }
+    });
+
+    test("returns to the place in results opened while the search was running", async ({
+        page,
+    }) => {
+        const root = path.join(ctx.testDirPath, "held-maze");
+        await fs.mkdir(path.join(root, "one"), { recursive: true });
+        await fs.mkdir(path.join(root, "two"));
+
+        const inWalkOrder: string[] = [];
+
+        for await (const entry of await fs.opendir(root)) {
+            inWalkOrder.push(path.join(root, entry.name));
+        }
+
+        const [files, maze] = inWalkOrder;
+
+        if (files === undefined || maze === undefined) {
+            throw new Error("the search root should list both folders");
+        }
+
+        // The search walks folders in the order the directory lists them. With the files in
+        // the first one, all of them are found before the search gets lost in the maze.
+        await Promise.all(
+            Array.from({ length: 60 }, (_, index) =>
+                fs.writeFile(
+                    path.join(files, `held-scroll-${index + 10}.txt`),
+                    "",
+                ),
+            ),
+        );
+
+        // Paths through the maze double with every level, so only the deadline of a minute
+        // or leaving the dialog ends a search of it.
+        for (let level = 0; level <= 40; level++) {
+            const directory = path.join(maze, `level-${level}`);
+            await fs.mkdir(directory);
+
+            if (level < 40) {
+                const next = path.join(maze, `level-${level + 1}`);
+                await fs.symlink(next, path.join(directory, "a"));
+                await fs.symlink(next, path.join(directory, "b"));
+            }
+        }
+
+        // An edit by a parallel spec would refresh the search and take a held request.
+        await ignoreServerEvents(page);
+        await page.goto(
+            `${WEB_BASE_URL}/agents/${ctx.agentName}/browser/${encodeFilesystemPath(root)}?q=held-scroll&timeout=60`,
+        );
+
+        const dialog = page.getByRole("dialog", { name: "Search device" });
+        const status = dialog.getByRole("status");
+        const links = dialog.getByRole("link", {
+            name: /held-scroll-\d+\.txt/,
+        });
+
+        const input = dialog.getByRole("searchbox", {
+            name: "Search file paths",
+        });
+
+        const scrollTopOf = () =>
+            dialog.evaluate((element) => element.scrollTop);
+
+        await expect(links).toHaveCount(60);
+
+        const opened = links.nth(40);
+        await opened.scrollIntoViewIfNeeded();
+
+        const scrollTop = await scrollTopOf();
+        const openedName = (await opened.getAttribute("aria-label")) ?? "";
+
+        // The opened result must start out of view, or restoring the scroll proves nothing.
+        expect(scrollTop).toBeGreaterThan(0);
+        // The result is opened from a search that has not finished.
+        await expect(status).toContainText("Searching…");
+        await opened.click();
+        await expect(dialog).toBeHidden();
+
+        // Without the maze the next searches can finish.
+        await fs.rm(maze, { recursive: true });
+
+        /** Holds the next search until released, so the page is seen while it runs. */
+        const holdNextSearch = async () => {
+            let markStarted = () => {};
+            let release = () => {};
+
+            const started = new Promise<void>((resolve) => {
+                markStarted = resolve;
+            });
+
+            const released = new Promise<void>((resolve) => {
+                release = resolve;
+            });
+
+            await page.route(
+                "**/api/v1/agents/*/find-stream/**",
+                async (route) => {
+                    markStarted();
+                    await released;
+                    await route.continue();
+                },
+                { times: 1 },
+            );
+
+            return { started, release: () => release() };
+        };
+
+        const firstReturn = await holdNextSearch();
+        await page.goBack();
+        // Unfinished results are not kept, so Back has to search again.
+        await firstReturn.started;
+        await expect(status).toContainText("Searching…");
+        // The opened row is not focused in a list that may still change.
+        await expect(input).toBeFocused();
+
+        firstReturn.release();
+        await expect(status).toContainText("Found 60 results");
+        // The finished search brings back the opened result and the scroll position.
+        await expect(
+            dialog.getByRole("link", { name: openedName, exact: true }),
+        ).toBeFocused();
+        await expect.poll(scrollTopOf).toBe(scrollTop);
+
+        await page.goForward();
+        await expect(dialog).toBeHidden();
+
+        const secondReturn = await holdNextSearch();
+        await page.goBack();
+        await secondReturn.started;
+        await expect(links).toHaveCount(60);
+        // The reader moves on before the search finishes.
+        await links.first().focus();
+        secondReturn.release();
+        await expect(status).toContainText("Found 60 results");
+        await page.keyboard.press("j");
+        // Focus continues from the reader's row, so the finished search did not pull it away.
+        await expect(links.nth(1)).toBeFocused();
     });
 });
 

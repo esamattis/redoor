@@ -13,13 +13,14 @@ import { getImmediateParentPath } from "#ui/components/browser/utils";
 import { Dialog } from "#ui/components/dialog";
 import { PathBreadcrumbs } from "#ui/components/path-breadcrumbs";
 import { SearchResultList } from "#ui/components/search-results";
-import type { SearchResultTarget } from "#ui/components/search-results";
 import {
     GitRootToggle,
     SearchFilters,
     SearchQueryBar,
 } from "#ui/components/search-controls";
 import { Tooltip } from "#ui/components/tooltip";
+import { useRestoredResults } from "./use-restored-results";
+import type { ResultPlace, ResultTarget } from "./use-restored-results";
 import {
     contentGrepQueryOptions,
     fileSearchQueryOptions,
@@ -162,19 +163,21 @@ type SearchViewResults =
     | { mode: "content"; response: ContentGrepResponse };
 
 /**
- * Where the reader left a search when they opened a result. Back shows the same results
- * instead of searching again, which could reorder the list under the reader and keep the
- * agent busy for nothing on a large tree.
+ * Finished results of a search. Back shows them instead of searching again, which could
+ * reorder the list under the reader and keep the agent busy for nothing on a large tree.
  */
-type SearchView = {
+type KeptSearchResults = {
     /** Hash of the query key the results answer, so another query or option searches again. */
     queryHash: string;
     /** Kept here so the results outlive the query cache dropping results nobody observes. */
     results: SearchViewResults;
-    /** How far the dialog was scrolled, since the dialog scrolls itself, not the page. */
-    scrollTop: number;
-    /** Which result link was opened, so arrow keys continue from it. */
-    openedIndex: number;
+};
+
+/** How the reader left a search when they opened a result. */
+type SearchView = {
+    place: ResultPlace;
+    /** Missing when the result was opened before the search finished, so Back searches again. */
+    kept: KeptSearchResults | undefined;
 };
 
 /**
@@ -193,42 +196,14 @@ const restoredSearches = new HistoryEntryStore<RestoredSearch>(20);
  * such as writing the typed query into the URL, carries it over to the replacing entry.
  * Changing the search dismisses the view, so the same query typed again later searches.
  */
-function useRestoredSearchView(options: {
-    scope: string;
-    resultsRef: React.RefObject<HTMLDivElement | null>;
-    getResults: () => HTMLElement[];
-}) {
-    const placedView = React.useRef<SearchView>(undefined);
-
+function useRestoredSearchView(scope: string) {
     const [restored, update] = useHistoryEntryState<RestoredSearch>({
         store: restoredSearches,
-        scope: options.scope,
+        scope,
         initial: () => ({}),
     });
 
     const view = restored.view;
-
-    // Puts the reader back where they left the results. It runs after the dialog's own effect,
-    // which opens the dialog and focuses the search field, so the opened result keeps focus.
-    // TanStack's scroll restoration cannot do this: the dialog scrolls itself and opens only
-    // after the route renders. It checks after every render because the results may render
-    // later than the view, for example once the search scope resolves.
-    React.useEffect(() => {
-        if (view === undefined || placedView.current === view) {
-            return;
-        }
-
-        const link = options.getResults()[view.openedIndex];
-        const dialog = options.resultsRef.current?.closest("dialog");
-
-        if (link === undefined || !dialog) {
-            return;
-        }
-
-        placedView.current = view;
-        link.focus({ preventScroll: true });
-        dialog.scrollTop = view.scrollTop;
-    });
 
     return {
         view,
@@ -238,72 +213,71 @@ function useRestoredSearchView(options: {
             }
         },
         /**
-         * Stores the results and the place in them on the entry on screen. It must run before
-         * a navigation replaces the entry, which carries the view over to the replacing one.
+         * Stores the view on the entry on screen. It must run before a navigation replaces
+         * the entry, which carries the view over to the replacing one.
          */
-        save: (
-            results: SearchViewResults | undefined,
-            queryKey: QueryKey,
-            openedIndex: number,
-        ) => {
-            if (results === undefined) {
-                return;
-            }
-
-            update(() => ({
-                view: {
-                    queryHash: hashKey(queryKey),
-                    results,
-                    scrollTop:
-                        options.resultsRef.current?.closest("dialog")
-                            ?.scrollTop ?? 0,
-                    openedIndex,
-                },
-            }));
-        },
+        save: (next: SearchView) => update(() => ({ view: next })),
     };
 }
 
 /**
- * The results on screen once their search finished. A previous query's results shown while
- * searching are not this query's, and a list still streaming in, or one whose stream failed,
- * is partial: restoring it would show it as if the search had found nothing more.
+ * The results on screen that Back may show again, once their search finished. A previous
+ * query's results shown while searching are not this query's, and a list still streaming in,
+ * or one whose stream failed, is partial: restoring it would show it as if the search had
+ * found nothing more. A search paused while the browser is offline is just as unfinished.
  */
-function shownSearchResults(
-    isContentSearch: boolean,
-    pathSearch: UseQueryResult<FileSearchResponse>,
-    contentSearch: UseQueryResult<ContentGrepResponse>,
-): SearchViewResults | undefined {
-    if (isContentSearch) {
-        return contentSearch.data &&
-            contentSearch.isSuccess &&
-            !contentSearch.isPlaceholderData &&
-            !contentSearch.isFetching
-            ? { mode: "content", response: contentSearch.data }
+function finishedSearchResults(options: {
+    isContentSearch: boolean;
+    pathSearch: UseQueryResult<FileSearchResponse>;
+    contentSearch: UseQueryResult<ContentGrepResponse>;
+    activeQueryKey: QueryKey;
+    kept: KeptSearchResults | undefined;
+}): KeptSearchResults | undefined {
+    const queryHash = hashKey(options.activeQueryKey);
+
+    // Restored results are already on screen, whatever the cache knows about their query.
+    if (options.kept?.queryHash === queryHash) {
+        return options.kept;
+    }
+
+    const { pathSearch, contentSearch } = options;
+    const activeSearch = options.isContentSearch ? contentSearch : pathSearch;
+
+    if (
+        !activeSearch.isSuccess ||
+        activeSearch.isPlaceholderData ||
+        activeSearch.fetchStatus !== "idle"
+    ) {
+        return undefined;
+    }
+
+    if (options.isContentSearch) {
+        return contentSearch.data
+            ? {
+                  queryHash,
+                  results: { mode: "content", response: contentSearch.data },
+              }
             : undefined;
     }
 
-    return pathSearch.data &&
-        pathSearch.isSuccess &&
-        !pathSearch.isPlaceholderData &&
-        !pathSearch.isFetching
-        ? { mode: "path", response: pathSearch.data }
+    return pathSearch.data
+        ? { queryHash, results: { mode: "path", response: pathSearch.data } }
         : undefined;
 }
 
 /**
- * The restored results for a query, if the view is for that exact query. While they are
+ * The restored results for a query, if they were kept for that exact query. While they are
  * shown the query is static, so neither its observer nor an invalidation, such as the one
  * every finished upload or edit sends, asks for them again. They are selected over the
  * cache, which may hold newer results of the same search run from another entry.
  */
 function restoredSearchOptions<T>(
     response: T | undefined,
-    view: SearchView | undefined,
+    kept: KeptSearchResults | undefined,
     queryKey: QueryKey,
 ) {
     const matches =
-        response !== undefined && view?.queryHash === hashKey(queryKey);
+        response !== undefined && kept?.queryHash === hashKey(queryKey);
 
     return {
         initialData: matches ? response : undefined,
@@ -312,7 +286,7 @@ function restoredSearchOptions<T>(
     };
 }
 
-/** Runs the search the dialog shows, keeping a restored view's results as they were. */
+/** Runs the search the dialog shows, showing kept results as they were. */
 function useSearchQueries(options: {
     agent: Agent;
     directory: string;
@@ -320,9 +294,9 @@ function useSearchQueries(options: {
     canSearch: boolean;
     params: ContentGrepParams;
     directoriesOnly: boolean;
-    view: SearchView | undefined;
+    kept: KeptSearchResults | undefined;
 }) {
-    const view = options.view;
+    const kept = options.kept;
     const searchesPaths = options.canSearch && !options.isContentSearch;
     const searchesContent = options.canSearch && options.isContentSearch;
 
@@ -352,8 +326,8 @@ function useSearchQueries(options: {
     const pathSearch = useQuery({
         ...pathOptions,
         ...restoredSearchOptions(
-            view?.results.mode === "path" ? view.results.response : undefined,
-            view,
+            kept?.results.mode === "path" ? kept.results.response : undefined,
+            kept,
             pathOptions.queryKey,
         ),
         enabled: searchesPaths,
@@ -362,10 +336,10 @@ function useSearchQueries(options: {
     const contentSearch = useQuery({
         ...contentOptions,
         ...restoredSearchOptions(
-            view?.results.mode === "content"
-                ? view.results.response
+            kept?.results.mode === "content"
+                ? kept.results.response
                 : undefined,
-            view,
+            kept,
             contentOptions.queryKey,
         ),
         enabled: searchesContent,
@@ -475,11 +449,7 @@ function OpenSearchDialog(props: { agent: Agent }) {
         [],
     );
 
-    const restored = useRestoredSearchView({
-        scope: props.agent.id,
-        resultsRef,
-        getResults,
-    });
+    const restored = useRestoredSearchView(props.agent.id);
 
     const { pathSearch, contentSearch, activeQueryKey } = useSearchQueries({
         agent: props.agent,
@@ -496,24 +466,33 @@ function OpenSearchDialog(props: { agent: Agent }) {
             caseSensitivity,
         },
         directoriesOnly,
-        view: restored.view,
+        kept: restored.view?.kept,
+    });
+
+    const finished = finishedSearchResults({
+        isContentSearch,
+        pathSearch,
+        contentSearch,
+        activeQueryKey,
+        kept: restored.view?.kept,
+    });
+
+    const { takePlace } = useRestoredResults({
+        resultsRef,
+        place: restored.view?.place,
+        // Until the debounced query catches up, the results still answer the previous one.
+        isReady: finished !== undefined && query === debouncedQuery,
     });
 
     useArrayKeyboardFocus(getResults, true, shortcutPriority.modal);
 
     /**
-     * Snapshots the typed query onto this history entry, and the results with the place in
-     * them, so Back can restore the search as the reader left it.
+     * Snapshots the typed query onto this history entry, and the place in the results with
+     * the results themselves if they are complete, so Back can restore the search as the
+     * reader left it.
      */
-    const openSelectedResult = async (
-        target: SearchResultTarget,
-        index: number,
-    ) => {
-        restored.save(
-            shownSearchResults(isContentSearch, pathSearch, contentSearch),
-            activeQueryKey,
-            index,
-        );
+    const openSelectedResult = async (target: ResultTarget) => {
+        restored.save({ place: takePlace(target), kept: finished });
 
         if (query !== (search.q ?? "")) {
             await updateSearch({ q: query });
@@ -647,8 +626,8 @@ function OpenSearchDialog(props: { agent: Agent }) {
                     isContentSearch={isContentSearch}
                     pathResults={pathSearch.data?.results}
                     contentResults={contentSearch.data?.results}
-                    onOpen={(target, index) => {
-                        void openSelectedResult(target, index);
+                    onOpen={(target) => {
+                        void openSelectedResult(target);
                     }}
                     onSearchInFolder={searchContentsOfFolder}
                 />

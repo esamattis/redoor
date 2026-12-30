@@ -11,11 +11,10 @@ import {
     useBackgroundOpen,
 } from "#ui/components/browser/open-file-actions";
 import { IconButton } from "#ui/components/icon-button";
+import { resultTargetAttributes } from "./use-restored-results";
+import type { ResultTarget } from "./use-restored-results";
 import { cn } from "#ui/utils/cn";
 import { getBaseName, getParentPath } from "#ui/utils/path";
-
-/** Names where a search result leads, with the line a content match should reveal. */
-export type SearchResultTarget = { path: string; line?: number };
 
 /**
  * One result row: the link fills it and the row's action, opening a file in the background or
@@ -24,7 +23,7 @@ export type SearchResultTarget = { path: string; line?: number };
  */
 function SearchResultRow(props: {
     agent: Agent;
-    target: SearchResultTarget;
+    target: ResultTarget;
     /** Directories have nothing to open in the editor. */
     canOpenInBackground: boolean;
     /** Narrows the search to a directory result, offered in place of opening in the background. */
@@ -94,8 +93,8 @@ function handleSearchResultClick(
 function PathResult(props: {
     result: FileSearchEntry;
     agent: Agent;
-    target: SearchResultTarget;
-    onOpen: (target: SearchResultTarget) => void;
+    target: ResultTarget;
+    onOpen: (target: ResultTarget) => void;
     onSearchInFolder: () => void;
 }) {
     const isDirectory = props.result.type === "directory";
@@ -110,6 +109,7 @@ function PathResult(props: {
         >
             <Link
                 {...browserRoute(props.agent, props.target.path)}
+                {...resultTargetAttributes(props.target)}
                 search={{ line: props.target.line }}
                 className="flex min-w-0 flex-1 items-start gap-3 rounded-none px-3 py-2 text-left focus:bg-blue-500/10 focus:outline-none"
                 aria-label={`Open path ${props.result.path}`}
@@ -134,11 +134,11 @@ function PathResult(props: {
 }
 
 /** Presents a grep match with its line preview and exact navigation destination. */
-function ContentResult(props: {
+export function ContentResult(props: {
     result: ContentGrepMatch;
     agent: Agent;
-    target: SearchResultTarget;
-    onOpen: (target: SearchResultTarget) => void;
+    target: ResultTarget;
+    onOpen: (target: ResultTarget) => void;
 }) {
     return (
         <SearchResultRow
@@ -148,6 +148,7 @@ function ContentResult(props: {
         >
             <Link
                 {...browserRoute(props.agent, props.target.path)}
+                {...resultTargetAttributes(props.target)}
                 search={{ line: props.target.line }}
                 className="block min-w-0 flex-1 rounded-none px-3 py-2 text-left focus:bg-blue-500/10 focus:outline-none"
                 aria-label={`Open ${props.result.path} at line ${props.result.line_number}`}
@@ -212,24 +213,16 @@ function ContentResult(props: {
 }
 
 /**
- * The results of the active search mode. Only the result links are anchors, so the dialog's
- * arrow-key focus can walk them through `resultsRef`.
+ * Frames result rows and scrolls them sideways together, since code lines are often wider than
+ * the dialog. Only the result links are anchors, so the dialog's arrow-key focus can walk them
+ * through `resultsRef`.
  */
-export function SearchResultList(props: {
-    agent: Agent;
+export function SearchResultFrame(props: {
     resultsRef: React.RefObject<HTMLDivElement | null>;
-    isContentSearch: boolean;
-    pathResults: FileSearchEntry[] | undefined;
-    contentResults: ContentGrepMatch[] | undefined;
-    onOpen: (target: SearchResultTarget, index: number) => void;
-    onSearchInFolder: (path: string) => void;
+    hasResults: boolean;
+    children: React.ReactNode;
 }) {
     const { resultsRef } = props;
-    const results = props.isContentSearch
-        ? props.contentResults
-        : props.pathResults;
-
-    const hasResults = results !== undefined && results.length > 0;
 
     return (
         <div
@@ -238,7 +231,7 @@ export function SearchResultList(props: {
             // Without results the list is empty, and a border would draw a stray line under the status.
             className={cn(
                 "overflow-x-auto rounded-lg",
-                hasResults && "border border-slate-800",
+                props.hasResults && "border border-slate-800",
             )}
         >
             {/*
@@ -247,32 +240,56 @@ export function SearchResultList(props: {
              * different places whenever the list scrolls sideways.
              */}
             <div className="flex w-max min-w-full flex-col">
-                {props.isContentSearch
-                    ? props.contentResults?.map((result, index) => (
-                          <ContentResult
-                              key={`${result.path}:${result.line_number}:${result.line}`}
-                              result={result}
-                              agent={props.agent}
-                              target={{
-                                  path: result.path,
-                                  line: result.line_number,
-                              }}
-                              onOpen={(target) => props.onOpen(target, index)}
-                          />
-                      ))
-                    : props.pathResults?.map((result, index) => (
-                          <PathResult
-                              key={result.path}
-                              result={result}
-                              agent={props.agent}
-                              target={{ path: result.path }}
-                              onOpen={(target) => props.onOpen(target, index)}
-                              onSearchInFolder={() =>
-                                  props.onSearchInFolder(result.path)
-                              }
-                          />
-                      ))}
+                {props.children}
             </div>
         </div>
+    );
+}
+
+/** The results of the active search mode. */
+export function SearchResultList(props: {
+    agent: Agent;
+    resultsRef: React.RefObject<HTMLDivElement | null>;
+    isContentSearch: boolean;
+    pathResults: FileSearchEntry[] | undefined;
+    contentResults: ContentGrepMatch[] | undefined;
+    onOpen: (target: ResultTarget) => void;
+    onSearchInFolder: (path: string) => void;
+}) {
+    const results = props.isContentSearch
+        ? props.contentResults
+        : props.pathResults;
+
+    return (
+        <SearchResultFrame
+            resultsRef={props.resultsRef}
+            hasResults={results !== undefined && results.length > 0}
+        >
+            {props.isContentSearch
+                ? props.contentResults?.map((result) => (
+                      <ContentResult
+                          key={`${result.path}:${result.line_number}:${result.line}`}
+                          result={result}
+                          agent={props.agent}
+                          target={{
+                              path: result.path,
+                              line: result.line_number,
+                          }}
+                          onOpen={props.onOpen}
+                      />
+                  ))
+                : props.pathResults?.map((result) => (
+                      <PathResult
+                          key={result.path}
+                          result={result}
+                          agent={props.agent}
+                          target={{ path: result.path }}
+                          onOpen={props.onOpen}
+                          onSearchInFolder={() =>
+                              props.onSearchInFolder(result.path)
+                          }
+                      />
+                  ))}
+        </SearchResultFrame>
     );
 }

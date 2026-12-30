@@ -53,6 +53,52 @@ const inlineOptionClassName =
     "h-8 w-8 rounded text-slate-400 sm:h-7 sm:w-7 hover:bg-tint hover:text-slate-100 aria-pressed:bg-blue-500/20 aria-pressed:text-blue-300";
 
 /**
+ * The field a search dialog opens on. It takes the focus and keeps literal text as typed, and
+ * its children are buttons drawn inside its end, where editors put options of the query.
+ */
+export function SearchField(props: {
+    label: string;
+    value: string;
+    placeholder: string;
+    disabled: boolean;
+    inputRef: React.RefObject<HTMLInputElement | null>;
+    /** Pads the end of the text, so it does not run under the buttons. */
+    className: string;
+    onChange: (value: string) => void;
+    children: React.ReactNode;
+}) {
+    const { inputRef } = props;
+
+    return (
+        <div className="relative flex min-w-0 flex-1 items-center">
+            <Search
+                className="pointer-events-none absolute left-3 h-4 w-4 text-slate-500"
+                aria-hidden="true"
+            />
+            <InputControl
+                ref={inputRef}
+                autoFocus
+                type="search"
+                aria-label={props.label}
+                value={props.value}
+                disabled={props.disabled}
+                codeMode
+                onChange={(event) => props.onChange(event.target.value)}
+                placeholder={props.placeholder}
+                className={cn(
+                    // Phones get 16px text, since iOS zooms into smaller fields on focus.
+                    "h-11 w-full pl-9 text-base placeholder:text-slate-600 sm:h-10 sm:text-sm",
+                    props.className,
+                )}
+            />
+            <div className="absolute right-1.5 flex items-center gap-0.5">
+                {props.children}
+            </div>
+        </div>
+    );
+}
+
+/**
  * The search bar: the mode switch beside the query, with the matching options inside the
  * field. Keeping them on one line puts everything that changes what matches in one glance.
  */
@@ -76,8 +122,6 @@ export function SearchQueryBar(props: {
         sensitive: <CaseSensitive className="h-4 w-4" />,
         insensitive: <CaseLower className="h-4 w-4" />,
     } satisfies Record<CaseSensitivity, React.ReactNode>;
-
-    const { queryInputRef } = props;
 
     return (
         <div className="flex flex-col gap-2 sm:flex-row">
@@ -137,84 +181,67 @@ export function SearchQueryBar(props: {
                 </IconButton>
             </div>
 
-            <div className="relative flex min-w-0 flex-1 items-center">
-                <Search
-                    className="pointer-events-none absolute left-3 h-4 w-4 text-slate-500"
-                    aria-hidden="true"
-                />
-                <InputControl
-                    key={props.isContentSearch ? "content" : "path"}
-                    ref={queryInputRef}
-                    autoFocus
-                    type="search"
-                    aria-label={
-                        props.isContentSearch
-                            ? "Search file contents"
-                            : "Search file paths"
-                    }
-                    value={props.query}
-                    disabled={props.disabled}
-                    codeMode
-                    onChange={(event) =>
-                        props.onQueryChange(event.target.value)
-                    }
-                    placeholder={
-                        props.isContentSearch
-                            ? props.regex
-                                ? "Regular expression"
-                                : "Text inside files"
-                            : "File or folder name"
-                    }
+            <SearchField
+                // A new field for each mode takes the focus again when the reader switches.
+                key={props.isContentSearch ? "content" : "path"}
+                inputRef={props.queryInputRef}
+                label={
+                    props.isContentSearch
+                        ? "Search file contents"
+                        : "Search file paths"
+                }
+                value={props.query}
+                disabled={props.disabled}
+                placeholder={
+                    props.isContentSearch
+                        ? props.regex
+                            ? "Regular expression"
+                            : "Text inside files"
+                        : "File or folder name"
+                }
+                className={
+                    props.isContentSearch
+                        ? "pr-[4.75rem] sm:pr-16"
+                        : "pr-11 sm:pr-10"
+                }
+                onChange={props.onQueryChange}
+            >
+                <IconButton
+                    label={caseSensitivityLabel[props.caseSensitivity]}
+                    tooltip={caseSensitivityNextTooltip[props.caseSensitivity]}
+                    // Smart case is the default, so only an explicit choice is highlighted.
                     className={cn(
-                        // Phones get 16px text, since iOS zooms into smaller fields on focus.
-                        "h-11 w-full pl-9 text-base placeholder:text-slate-600 sm:h-10 sm:text-sm",
-                        props.isContentSearch
-                            ? "pr-[4.75rem] sm:pr-16"
-                            : "pr-11 sm:pr-10",
+                        inlineOptionClassName,
+                        props.caseSensitivity !== "smart" &&
+                            "bg-blue-500/20 text-blue-300",
                     )}
-                />
-                <div className="absolute right-1.5 flex items-center gap-0.5">
-                    <IconButton
-                        label={caseSensitivityLabel[props.caseSensitivity]}
+                    onClick={() =>
+                        void props.onUpdate({
+                            case: nextCaseSensitivity[props.caseSensitivity],
+                        })
+                    }
+                >
+                    {caseSensitivityIcon[props.caseSensitivity]}
+                </IconButton>
+                {props.isContentSearch ? (
+                    <ToggleButton
+                        label="Use regular expressions"
+                        pressed={props.regex}
                         tooltip={
-                            caseSensitivityNextTooltip[props.caseSensitivity]
+                            props.regex
+                                ? "Search as literal text"
+                                : "Use regular expressions"
                         }
-                        // Smart case is the default, so only an explicit choice is highlighted.
-                        className={cn(
-                            inlineOptionClassName,
-                            props.caseSensitivity !== "smart" &&
-                                "bg-blue-500/20 text-blue-300",
-                        )}
+                        variant="subtle"
+                        className={inlineOptionClassName}
                         onClick={() =>
-                            void props.onUpdate({
-                                case: nextCaseSensitivity[
-                                    props.caseSensitivity
-                                ],
-                            })
+                            void props.onUpdate({ regex: !props.regex })
                         }
                     >
-                        {caseSensitivityIcon[props.caseSensitivity]}
-                    </IconButton>
-                    {props.isContentSearch ? (
-                        <ToggleButton
-                            label="Use regular expressions"
-                            pressed={props.regex}
-                            tooltip={
-                                props.regex
-                                    ? "Search as literal text"
-                                    : "Use regular expressions"
-                            }
-                            variant="subtle"
-                            className={inlineOptionClassName}
-                            onClick={() =>
-                                void props.onUpdate({ regex: !props.regex })
-                            }
-                        >
-                            <Regex className="h-4 w-4" />
-                        </ToggleButton>
-                    ) : null}
-                </div>
-            </div>
+                        <Regex className="h-4 w-4" />
+                    </ToggleButton>
+                ) : null}
+            </SearchField>
         </div>
     );
 }
