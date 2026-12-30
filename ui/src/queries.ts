@@ -21,6 +21,7 @@ import type { ContentGrepResponse } from "#bindings/ContentGrepResponse";
 import type { FileSearchEntry } from "#bindings/FileSearchEntry";
 import type { FileSearchEvent } from "#bindings/FileSearchEvent";
 import type { FileSearchResponse } from "#bindings/FileSearchResponse";
+import type { LineExcerptsRequest } from "#bindings/LineExcerptsRequest";
 import type { Agent, ApiClient } from "#ui/api-client";
 import { ApiError } from "#ui/api-transport";
 import type { GitDiffMode } from "#bindings/GitDiffMode";
@@ -184,6 +185,8 @@ export const queryKeys = {
         [...queryKeys.agent(agentId), "file-search", path, search] as const,
     contentGrep: (agentId: string, path: string, search: ContentGrepParams) =>
         [...queryKeys.agent(agentId), "content-grep", path, search] as const,
+    lineExcerpts: (agentId: string, searchId: string) =>
+        [...queryKeys.agent(agentId), "line-excerpts", searchId] as const,
     /** Prefix of an agent's systemd state, which a daemon-reload can change all of. */
     systemd: (agentId: string) =>
         [...queryKeys.agent(agentId), "systemd"] as const,
@@ -1286,6 +1289,41 @@ export function contentGrepQueryOptions(
         }),
         enabled: search.query.trim() !== "",
         placeholderData: keepPreviousData,
+    });
+}
+
+/**
+ * What line excerpts show before their first event. `cancelled` stays set until the `done`
+ * line clears it, so data left behind by an aborted read is told apart from a whole answer.
+ */
+const UNFINISHED_LINE_EXCERPTS: ContentGrepResponse = {
+    ...EMPTY_CONTENT_GREP,
+    cancelled: true,
+};
+
+/**
+ * Streams the code around the lines a reference search found into the cache. The search id
+ * stands for the request in the key: its lines never change, and never being stale keeps an
+ * upload or a save from reading the code again. Only a finished answer is kept that way; one
+ * that was cut off, for example by closing the dialog, is read again by the next observer.
+ */
+export function lineExcerptsQueryOptions(
+    agent: Agent,
+    searchId: string,
+    request: LineExcerptsRequest,
+) {
+    return queryOptions({
+        queryKey: queryKeys.lineExcerpts(agent.id, searchId),
+        queryFn: streamedQuery<ContentGrepEvent[], ContentGrepResponse>({
+            streamFn: ({ signal }) =>
+                agent.streamLineExcerpts(request, { signal }),
+            reducer: reduceContentGrepEvents,
+            initialValue: UNFINISHED_LINE_EXCERPTS,
+            refetchMode: "replace",
+        }),
+        enabled: request.files.length > 0,
+        staleTime: (query) =>
+            query.state.data?.cancelled === false ? "static" : 0,
     });
 }
 

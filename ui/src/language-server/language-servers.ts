@@ -8,6 +8,7 @@ import type {
     LanguageServerClientOptions,
 } from "#ui/language-server/client";
 import type { LanguageServerOrigins } from "#ui/language-server/origins";
+import type { ReferenceRequest } from "#ui/language-server/references";
 import { languageServerTargetKey } from "#ui/language-server/selection";
 import type { LanguageServerTarget } from "#ui/language-server/selection";
 import type {
@@ -119,8 +120,10 @@ export type LanguageServersOptions = {
     ) => Promise<LanguageServerClientHandle>;
     /** Remembers which server led to a file, so that file keeps using it. */
     origins: LanguageServerOrigins;
-    /** Opens a definition found in another file of the device. */
+    /** Opens a definition or a reference in a file of the device. */
     openLocation: (agentId: string, location: FileLocation) => void;
+    /** Shows a search for references, which the user's dialog decides the fate of. */
+    showReferences: (request: ReferenceRequest) => void;
     /** A server stopped or could not be reached, so its listed state is out of date. */
     onServersChanged: (agentId: string) => void;
     /** The browser's sign-in session ended, which the socket reported on close. */
@@ -420,12 +423,12 @@ export class LanguageServers extends ExternalStore<LanguageServersSnapshot> {
 
         try {
             client = await this.options.createClient({
-                projectRoot: attachment.target.projectRoot,
-                serverName: attachment.target.name,
+                target: attachment.target,
                 currentActivity: () => attachment.activity.latest,
                 readDocument: (key) => this.options.documents.document(key),
                 openLocation: (location) =>
-                    this.openDefinition(attachment.target, location),
+                    this.openLocation(attachment.target, location),
+                showReferences: this.options.showReferences,
                 notify: (message) => this.notify(message),
             });
 
@@ -473,14 +476,11 @@ export class LanguageServers extends ExternalStore<LanguageServersSnapshot> {
     }
 
     /**
-     * Follows a definition to another file. Recording the server first lets the file attach to
-     * it even when it is outside the project, such as a dependency's source, and definitions
-     * followed from there carry it on.
+     * Opens a place a server found, such as a definition in another file or a reference.
+     * Recording the server first lets the file attach to it even when it is outside the project,
+     * such as a dependency's source, and jumps made from there carry it on.
      */
-    private openDefinition(
-        target: LanguageServerTarget,
-        location: FileLocation,
-    ) {
+    openLocation(target: LanguageServerTarget, location: FileLocation) {
         this.options.origins.record(location.path, target);
         this.options.openLocation(target.agentId, location);
     }

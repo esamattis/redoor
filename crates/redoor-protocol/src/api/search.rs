@@ -7,6 +7,12 @@ use ts_rs::TS;
 
 /// Bounds per-match context so the fixed result ceiling also bounds response memory.
 pub const MAX_GREP_CONTEXT_LINES: u64 = 20;
+/// Most lines one line excerpts request may ask for, over all its files together. Together with
+/// [`MAX_GREP_CONTEXT_LINES`] it bounds the answer, however many files the lines are in.
+pub const MAX_EXCERPT_LINES: usize = 1000;
+/// Deadline of a line excerpts request. It is fixed because the lines are few and known, so only
+/// a slow disk or waiting behind other searches can take long. The server waits by it too.
+pub const LINE_EXCERPTS_TIMEOUT_SECONDS: u64 = 15;
 /// Most paths a path search returns. The agent keeps this many while it walks and the server
 /// keeps the same number of streamed matches, so both end with the same list.
 pub const FILE_SEARCH_RESULT_LIMIT: usize = 100;
@@ -187,6 +193,64 @@ pub struct GrepRequest {
     #[serde(default)]
     #[ts(type = "number")]
     pub after_context: u64,
+}
+
+/// Asks for the code around lines whose positions are already known, such as the references a
+/// language server found, so the browser does not download whole files to show them.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct LineExcerptsRequest {
+    pub files: Vec<LineExcerptsFile>,
+    /// Lines wanted before and after each line, at most [`MAX_GREP_CONTEXT_LINES`].
+    #[ts(type = "number")]
+    pub context: u64,
+}
+
+impl LineExcerptsRequest {
+    /// Checks the limits every part of the system relies on and names the first one broken.
+    ///
+    /// Shared so the server rejects a bad request before it contacts the agent, while the agent
+    /// checks again because it does not trust the wire.
+    pub fn validate(&self) -> Result<(), String> {
+        if self.files.is_empty() {
+            return Err("Line excerpts need at least one file".to_string());
+        }
+        if self.context > MAX_GREP_CONTEXT_LINES {
+            return Err(format!(
+                "Line excerpts context must be between 0 and {MAX_GREP_CONTEXT_LINES} lines per direction"
+            ));
+        }
+        // Counted with a cap on the files too: files without lines would otherwise be free.
+        if self.files.len() > MAX_EXCERPT_LINES || self.line_count() > MAX_EXCERPT_LINES {
+            return Err(format!(
+                "Line excerpts are limited to {MAX_EXCERPT_LINES} lines per request"
+            ));
+        }
+        for file in &self.files {
+            if !file.path.starts_with('/') {
+                return Err("Line excerpts paths must be absolute".to_string());
+            }
+            if file.lines.contains(&0) {
+                return Err("Line excerpts line numbers start at 1".to_string());
+            }
+        }
+        Ok(())
+    }
+
+    /// Lines asked for over all files, as sent, so duplicates count too.
+    pub fn line_count(&self) -> usize {
+        self.files.iter().map(|file| file.lines.len()).sum()
+    }
+}
+
+/// The wanted lines of one file. They may repeat and come in any order.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct LineExcerptsFile {
+    pub path: String,
+    /// Line numbers starting at 1.
+    #[ts(type = "Array<number>")]
+    pub lines: Vec<u64>,
 }
 
 /// Returns matches completed before the grep deadline or supersession signal.

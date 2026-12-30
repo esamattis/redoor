@@ -211,6 +211,7 @@ impl Proxy {
                     },
                 },
                 "definition": {"linkSupport": false},
+                "references": {},
             },
             "window": {"showMessage": {}, "workDoneProgress": true},
             "workspace": {
@@ -892,6 +893,18 @@ mod tests {
         };
         // The version is listed on every poll, so a broken server must not bloat it.
         assert_eq!(version.map(|version| version.len()), Some(MAX_LINE_BYTES));
+    }
+
+    /// A server may offer an answer only to clients that say they can use it.
+    #[test]
+    fn initialize_declares_references() {
+        let mut proxy = proxy(&["rust-analyzer"], Value::Null);
+        let initialize = parse(&proxy.initialize());
+        // Without the declaration a server may leave out `referencesProvider`.
+        assert_eq!(
+            initialize["params"]["capabilities"]["textDocument"]["references"],
+            json!({})
+        );
     }
 
     /// Settings answer a section whether or not they are wrapped in its name.

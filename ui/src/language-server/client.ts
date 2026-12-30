@@ -32,7 +32,6 @@ const HIGHLIGHTED_TAGS = new Set(
 
 /** What the client needs from its owner. */
 export type LanguageServerClientOptions = ServerDocumentOptions & {
-    projectRoot: string;
     readDocument: DocumentReader;
 };
 
@@ -50,7 +49,7 @@ export class LanguageServerClient {
     /** Prepares the client; `connect` starts talking. */
     constructor(private readonly options: LanguageServerClientOptions) {
         this.client = new LSPClient({
-            rootUri: fileUriFromPath(options.projectRoot),
+            rootUri: fileUriFromPath(options.target.projectRoot),
             timeout: REQUEST_TIMEOUT_MS,
             workspace: (client) =>
                 new ProjectWorkspace(client, options.readDocument),

@@ -20,9 +20,9 @@ use super::{
         accounts_handler, agent_upgrade_status_handler, chmod_path_handler, chown_path_handler,
         content_grep_handler, content_grep_stream_handler, directory_size_handler,
         dismiss_agent_upgrade_handler, echo_agent_handler, file_search_agent_handler,
-        file_search_stream_handler, get_agent_details_handler, list_agents_handler,
-        ls_agent_handler, metadata_agent_handler, open_path_agent_handler, restart_agent_handler,
-        shutdown_agent_handler, start_agent_handler, upgrade_agent_handler,
+        file_search_stream_handler, get_agent_details_handler, line_excerpts_handler,
+        list_agents_handler, ls_agent_handler, metadata_agent_handler, open_path_agent_handler,
+        restart_agent_handler, shutdown_agent_handler, start_agent_handler, upgrade_agent_handler,
     },
     auth::{login_handler, logout_handler},
     copy::copy_file_handler,
@@ -455,6 +455,10 @@ pub(crate) fn build_app(server_state: ServerState) -> Router {
         .route(
             "/api/v1/agents/{agent}/grep-stream/{*path}",
             post(content_grep_stream_handler),
+        )
+        .route(
+            "/api/v1/agents/{agent}/line-excerpts",
+            post(line_excerpts_handler),
         )
         .route(
             "/api/v1/agents/{agent}/metadata",

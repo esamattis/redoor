@@ -4,6 +4,7 @@ import { agentSearchSchema } from "#ui/agent-search";
 import { useReloadUnavailableRoutes } from "#ui/agent-unavailable";
 import { useRememberProvisioningStatus } from "#ui/provisioning-status";
 import { DeviceNotFound } from "#ui/components/device-not-found";
+import { ReferencesDialog } from "#ui/components/language-server/references-dialog";
 import { SearchDialog } from "#ui/components/search-dialog";
 import { RouteError } from "#ui/components/route-error";
 import {
@@ -49,7 +50,7 @@ export const Route = createFileRoute("/_app/agents/$deviceName")({
     errorComponent: RouteError,
 });
 
-/** Hosts the device's child views and the search dialog that every one of them shares. */
+/** Hosts the device's child views and the search dialogs that every one of them shares. */
 function AgentRouteLayout() {
     const { deviceId } = Route.useLoaderData();
     const { deviceName } = Route.useParams();
@@ -68,6 +69,7 @@ function AgentRouteLayout() {
         <>
             <Outlet />
             <SearchDialog agent={agent} />
+            <ReferencesDialog agent={agent} />
         </>
     );
 }

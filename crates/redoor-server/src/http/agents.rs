@@ -22,6 +22,7 @@ mod chown;
 mod content_grep;
 mod directory_size;
 mod files;
+mod line_excerpts;
 mod open_path;
 pub(crate) mod upgrade;
 
@@ -34,6 +35,7 @@ pub(crate) use files::{
     echo_agent_handler, file_search_agent_handler, file_search_stream_handler, ls_agent_handler,
     metadata_agent_handler,
 };
+pub(crate) use line_excerpts::line_excerpts_handler;
 pub(crate) use open_path::open_path_agent_handler;
 pub(crate) use upgrade::{
     agent_upgrade_status_handler, dismiss_agent_upgrade_handler, upgrade_agent_handler,

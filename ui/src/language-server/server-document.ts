@@ -32,6 +32,13 @@ import {
     setExplicitHover,
 } from "#ui/language-server/explicit-hover";
 import { fileUriFromPath, pathFromFileUri } from "#ui/language-server/files";
+import { collectReferences } from "#ui/language-server/references";
+import type {
+    ReferenceAnswer,
+    ReferenceRequest,
+    References,
+} from "#ui/language-server/references";
+import type { LanguageServerTarget } from "#ui/language-server/selection";
 import type {
     ProjectFile,
     ProjectWorkspace,
@@ -71,14 +78,22 @@ const hoverSchema = z
 /** A place in a device file, with a 1-based line like the file browser's URLs. */
 export type FileLocation = { path: string; line: number };
 
+/** A server may answer a list, which can be empty, or nothing. */
+const referencesSchema = z
+    .array(locationSchema)
+    .nullish()
+    .transform((list) => list ?? []);
+
 /** What a server's documents need from the owner of the connection. */
 export type ServerDocumentOptions = {
-    /** Names the server in messages to the user. */
-    serverName: string;
+    /** The server, whose name is in messages to the user. */
+    target: LanguageServerTarget;
     /** What the server is busy with, which explains answers that find nothing. */
     currentActivity: () => LanguageServerActivity | null;
     /** Shows a definition that is in another file. */
     openLocation: (location: FileLocation) => void;
+    /** Shows a search for references while it runs, and its result. */
+    showReferences: (request: ReferenceRequest) => void;
     /** Tells the user why an action they asked for did nothing. */
     notify: (message: string) => void;
 };
@@ -190,6 +205,83 @@ async function hasDefinition(view: EditorView, position: number) {
             reply.answer !== null &&
             pathFromFileUri(reply.answer.uri) !== null,
     );
+}
+
+/**
+ * Asks servers for the uses of a symbol. All are asked at once, and the answer of the most
+ * preferred one that found something is used, as for definitions.
+ */
+async function findReferences(
+    asked: readonly ServerDocument[],
+    question: { view: EditorView; position: number; signal: AbortSignal },
+): Promise<ReferenceAnswer | null> {
+    const questions = asked.map((document) => ({
+        document,
+        reply: document.references(question),
+    }));
+
+    let empty: References | null = null;
+    let problem: string | null = null;
+
+    for (const { document, reply } of questions) {
+        const result = await reply;
+
+        if (result?.type === "failed") {
+            problem ??= getErrorMessage(
+                result.error,
+                "Could not find references",
+            );
+        } else if (result !== null) {
+            if (result.answer.references.length > 0) {
+                return {
+                    type: "found",
+                    ...result.answer,
+                    hint: document.incompleteResult(),
+                };
+            }
+
+            // One that found only places without a file has more to tell than one without any.
+            if (
+                empty === null ||
+                (empty.omitted === 0 && result.answer.omitted > 0)
+            ) {
+                empty = result.answer;
+            }
+        }
+    }
+
+    if (problem !== null) {
+        return { type: "failed", message: problem };
+    }
+
+    return empty === null
+        ? null
+        : { type: "found", ...empty, hint: incompleteResult(asked) };
+}
+
+/**
+ * Lists the uses of the symbol at a position. The list opens at once and is where the user
+ * waits or gives up, so unlike a jump the answer stays wanted until they close it.
+ */
+function showReferences(view: EditorView, position: number) {
+    const attached = view.state.facet(attachedDocuments);
+    const asked = attached.filter((document) => document.findsReferences);
+    const [first] = asked;
+
+    if (first === undefined) {
+        attached[0]?.notify("The language server cannot find references");
+
+        return;
+    }
+
+    // An earlier question must not jump away from the list or open something beneath it.
+    latestQuestion += 1;
+    const word = view.state.wordAt(position);
+
+    first.showReferences({
+        symbol: word === null ? "" : view.state.sliceDoc(word.from, word.to),
+        ask: (signal) => findReferences(asked, { view, position, signal }),
+    });
 }
 
 /** Shows what all servers know about a position, and its problems, until the reader moves on. */
@@ -345,6 +437,7 @@ const sharedExtension: Extension = [
         goToDefinition: (view, position) => {
             void goToDefinition(view, position);
         },
+        showReferences,
         showHover: (view, position) => {
             void showHover(view, position);
         },
@@ -355,6 +448,15 @@ const sharedExtension: Extension = [
             preventDefault: true,
             run: (view) => {
                 void goToDefinition(view, view.state.selection.main.head);
+
+                return true;
+            },
+        },
+        {
+            key: "Shift-F12",
+            preventDefault: true,
+            run: (view) => {
+                showReferences(view, view.state.selection.main.head);
 
                 return true;
             },
@@ -401,6 +503,11 @@ export class ServerDocument {
     /** Whether the server can look up definitions. */
     get findsDefinitions(): boolean {
         return Boolean(this.client.serverCapabilities?.definitionProvider);
+    }
+
+    /** Whether the server can look up the uses of a symbol. */
+    get findsReferences(): boolean {
+        return Boolean(this.client.serverCapabilities?.referencesProvider);
     }
 
     /** Whether the server has documentation for places in the text. */
@@ -474,6 +581,49 @@ export class ServerDocument {
     }
 
     /**
+     * Asks for every use of the symbol at a position. The code of open files is taken here, as
+     * the answer arrives, because it refers to the text the server was given, which may be
+     * unsaved and change again.
+     */
+    async references(question: {
+        view: EditorView;
+        position: number;
+        signal: AbortSignal;
+    }): Promise<Reply<References> | null> {
+        const reply = await this.ask(question.view, question.position, {
+            method: "textDocument/references",
+            schema: referencesSchema,
+            params: { context: { includeDeclaration: true } },
+            signal: question.signal,
+        });
+
+        return reply?.type === "answer"
+            ? {
+                  type: "answer",
+                  answer: {
+                      target: this.options.target,
+                      ...collectReferences(reply.answer, {
+                          path: this.file.path,
+                          openText: (path) =>
+                              this.workspace.files.find(
+                                  (file) => file.path === path,
+                              )?.doc ?? null,
+                      }),
+                  },
+              }
+            : reply;
+    }
+
+    /** Hands a search for references that started in this file to whoever shows it. */
+    showReferences(search: Pick<ReferenceRequest, "symbol" | "ask">) {
+        this.options.showReferences({
+            ...search,
+            agentId: this.options.target.agentId,
+            path: this.file.path,
+        });
+    }
+
+    /**
      * Shows a definition this server found: within the file by moving the caret, and otherwise
      * by opening the other file at the line. Returns false when it is in no file.
      */
@@ -541,7 +691,7 @@ ${item.value}
 
         return activity === null
             ? null
-            : incompleteResultText(this.options.serverName, activity);
+            : incompleteResultText(this.options.target.name, activity);
     }
 
     /** Tells the user why an action they asked for did nothing. */
@@ -552,12 +702,18 @@ ${item.value}
     /**
      * Asks the server something about a position of the shown file. Resolves to null when the
      * text changed or the view left the file or the server meanwhile, as the answer is then
-     * about something else.
+     * about something else. An aborted signal tells the server to stop looking.
      */
     private async ask<Answer>(
         view: EditorView,
         position: number,
-        question: { method: string; schema: z.ZodType<Answer> },
+        question: {
+            method: string;
+            schema: z.ZodType<Answer>;
+            /** What the method needs besides the position. */
+            params?: { context: { includeDeclaration: boolean } };
+            signal?: AbortSignal;
+        },
     ): Promise<Reply<Answer> | null> {
         const plugin = view.plugin(this.workspace.viewPlugin);
 
@@ -573,12 +729,25 @@ ${item.value}
             view.plugin(this.workspace.viewPlugin) === plugin &&
             view.state.doc === doc;
 
+        const params = {
+            ...question.params,
+            textDocument: { uri: plugin.uri },
+            position: plugin.toPosition(position),
+        };
+
+        // The client finds the request to cancel by the identity of its parameters.
+        question.signal?.addEventListener(
+            "abort",
+            () => this.client.cancelRequest(params),
+            { once: true },
+        );
+
         try {
             const answer = question.schema.parse(
-                await this.client.request<unknown, unknown>(question.method, {
-                    textDocument: { uri: plugin.uri },
-                    position: plugin.toPosition(position),
-                }),
+                await this.client.request<unknown, unknown>(
+                    question.method,
+                    params,
+                ),
             );
 
             return isCurrent() ? { type: "answer", answer } : null;

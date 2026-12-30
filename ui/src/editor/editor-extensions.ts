@@ -118,6 +118,17 @@ Vim.defineAction("goToDefinition", (cm) => {
     }
 });
 
+/** Lists the uses of the symbol at the caret for `gr`, the same way as `gd` finds its definition. */
+Vim.defineAction("showReferences", (cm) => {
+    const view: unknown = cm.cm6;
+
+    if (view instanceof EditorView) {
+        view.state
+            .facet(languageServerActions)
+            ?.showReferences(view, view.state.selection.main.head);
+    }
+});
+
 /** Carries the `gb` handler like `vimWriteHandler`, since that command is page-wide too. */
 const vimGoBackHandler = Facet.define<() => void, (() => void) | null>({
     combine: (handlers) => handlers[0] ?? null,
@@ -148,6 +159,7 @@ export function applyVimConfig(source: string): void {
     // The adapter counts redoor's own commands among the user mappings it just cleared. They go
     // in first, so the user's mappings take precedence.
     Vim.mapCommand("gd", "action", "goToDefinition", {}, { context: "normal" });
+    Vim.mapCommand("gr", "action", "showReferences", {}, { context: "normal" });
     // Not only in normal mode: a jump to another file selects the line it lands on, which Vim
     // takes for visual mode. Insert mode only runs commands that name it.
     Vim.mapCommand("gb", "action", "goBackFromDefinition", {}, {});

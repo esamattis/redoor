@@ -87,8 +87,11 @@ export class TextFilter {
 
     /** Whether a text contains every included word and none of the excluded ones. */
     matches(text: string): boolean {
-        const lowerText = text.toLowerCase();
+        return this.matchesLowercase(text.toLowerCase());
+    }
 
+    /** Like `matches`, for lists long enough to prepare their lowercase texts only once. */
+    matchesLowercase(lowerText: string): boolean {
         return (
             this.include.every((word) => lowerText.includes(word)) &&
             !this.exclude.some((word) => lowerText.includes(word))

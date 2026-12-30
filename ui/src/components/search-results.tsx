@@ -2,6 +2,7 @@ import * as React from "react";
 import { Link } from "@tanstack/react-router";
 import { File, Folder, FolderSearch } from "lucide-react";
 
+import type { ContentGrepContextLine } from "#bindings/ContentGrepContextLine";
 import type { ContentGrepMatch } from "#bindings/ContentGrepMatch";
 import type { FileSearchEntry } from "#bindings/FileSearchEntry";
 import type { Agent } from "#ui/api-client";
@@ -133,84 +134,98 @@ function PathResult(props: {
     );
 }
 
-/** Presents a grep match with its line preview and exact navigation destination. */
-export function ContentResult(props: {
-    result: ContentGrepMatch;
+/** Draws one line of code beside its number. */
+function CodeLine(props: { line: ContentGrepContextLine; isMatch: boolean }) {
+    return (
+        <span
+            className={cn(
+                "grid grid-cols-[3rem_minmax(0,1fr)]",
+                props.isMatch
+                    ? "bg-blue-500/10 text-slate-200"
+                    : "text-slate-500",
+            )}
+        >
+            <span
+                className={cn(
+                    "pr-3 text-right select-none",
+                    props.isMatch && "text-blue-300",
+                )}
+            >
+                {props.line.line_number}
+            </span>
+            <span className="whitespace-pre">
+                {props.line.line}
+                {props.line.line_truncated ? "…" : ""}
+            </span>
+        </span>
+    );
+}
+
+/**
+ * Presents a line of a file with its code and exact navigation destination. It is memoized,
+ * because typing in a filter renders a list of hundreds of them again.
+ */
+export const ContentResult = React.memo(function ContentResult(props: {
+    path: string;
+    line: number;
+    /** The folder as shown, for a list that shows paths relative to a project. */
+    folder?: string;
+    /** Missing while the code still loads or when it cannot be read. */
+    code: ContentGrepMatch | undefined;
     agent: Agent;
-    target: ResultTarget;
     onOpen: (target: ResultTarget) => void;
 }) {
+    const { code } = props;
+    const target: ResultTarget = { path: props.path, line: props.line };
+
     return (
         <SearchResultRow
             agent={props.agent}
-            target={props.target}
+            target={target}
             canOpenInBackground
         >
             <Link
-                {...browserRoute(props.agent, props.target.path)}
-                {...resultTargetAttributes(props.target)}
-                search={{ line: props.target.line }}
+                {...browserRoute(props.agent, props.path)}
+                {...resultTargetAttributes(target)}
+                search={{ line: props.line }}
                 className="block min-w-0 flex-1 rounded-none px-3 py-2 text-left focus:bg-blue-500/10 focus:outline-none"
-                aria-label={`Open ${props.result.path} at line ${props.result.line_number}`}
+                aria-label={`Open ${props.path} at line ${props.line}`}
                 onClick={(event) =>
-                    handleSearchResultClick(event, () =>
-                        props.onOpen(props.target),
-                    )
+                    handleSearchResultClick(event, () => props.onOpen(target))
                 }
             >
                 {/* The file name leads, so a narrow screen that cuts the row still shows it. */}
                 <span className="flex items-baseline gap-2 whitespace-nowrap">
                     <span className="text-sm font-medium text-blue-300">
-                        {getBaseName(props.result.path)}:
-                        {props.result.line_number}
+                        {getBaseName(props.path)}:{props.line}
                     </span>
                     <span className="font-mono text-[11px] text-slate-500 sm:text-xs">
-                        {getParentPath(props.result.path)}
+                        {props.folder ?? getParentPath(props.path)}
                     </span>
                 </span>
-                <span className="mt-1 block font-mono text-xs font-normal sm:text-sm">
-                    {props.result.before_context.map((line) => (
-                        <span
-                            key={line.line_number}
-                            className="grid grid-cols-[3rem_minmax(0,1fr)] text-slate-500"
-                        >
-                            <span className="pr-3 text-right select-none">
-                                {line.line_number}
-                            </span>
-                            <span className="whitespace-pre">
-                                {line.line}
-                                {line.line_truncated ? "…" : ""}
-                            </span>
-                        </span>
-                    ))}
-                    <span className="grid grid-cols-[3rem_minmax(0,1fr)] bg-blue-500/10 text-slate-200">
-                        <span className="pr-3 text-right text-blue-300 select-none">
-                            {props.result.line_number}
-                        </span>
-                        <span className="whitespace-pre">
-                            {props.result.line}
-                            {props.result.line_truncated ? "…" : ""}
-                        </span>
+                {code === undefined ? null : (
+                    <span className="mt-1 block font-mono text-xs font-normal sm:text-sm">
+                        {code.before_context.map((line) => (
+                            <CodeLine
+                                key={line.line_number}
+                                line={line}
+                                isMatch={false}
+                            />
+                        ))}
+                        <CodeLine line={code} isMatch />
+                        {code.after_context.map((line) => (
+                            <CodeLine
+                                key={line.line_number}
+                                line={line}
+                                isMatch={false}
+                            />
+                        ))}
                     </span>
-                    {props.result.after_context.map((line) => (
-                        <span
-                            key={line.line_number}
-                            className="grid grid-cols-[3rem_minmax(0,1fr)] text-slate-500"
-                        >
-                            <span className="pr-3 text-right select-none">
-                                {line.line_number}
-                            </span>
-                            <span className="whitespace-pre">
-                                {line.line}
-                                {line.line_truncated ? "…" : ""}
-                            </span>
-                        </span>
-                    ))}
-                </span>
+                )}
             </Link>
         </SearchResultRow>
     );
-}
+});
 
 /**
  * Frames result rows and scrolls them sideways together, since code lines are often wider than
@@ -219,6 +234,8 @@ export function ContentResult(props: {
  */
 export function SearchResultFrame(props: {
     resultsRef: React.RefObject<HTMLDivElement | null>;
+    /** Names the list for assistive technology. */
+    label?: string;
     hasResults: boolean;
     children: React.ReactNode;
 }) {
@@ -227,7 +244,7 @@ export function SearchResultFrame(props: {
     return (
         <div
             ref={resultsRef}
-            aria-label="Search results"
+            aria-label={props.label ?? "Search results"}
             // Without results the list is empty, and a border would draw a stray line under the status.
             className={cn(
                 "overflow-x-auto rounded-lg",
@@ -269,12 +286,10 @@ export function SearchResultList(props: {
                 ? props.contentResults?.map((result) => (
                       <ContentResult
                           key={`${result.path}:${result.line_number}:${result.line}`}
-                          result={result}
+                          path={result.path}
+                          line={result.line_number}
+                          code={result}
                           agent={props.agent}
-                          target={{
-                              path: result.path,
-                              line: result.line_number,
-                          }}
                           onOpen={props.onOpen}
                       />
                   ))

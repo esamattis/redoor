@@ -9,9 +9,11 @@ pub(crate) mod file_search;
 mod fs;
 pub(crate) mod git;
 mod host;
+mod line_excerpts;
 mod metadata;
 mod search_stream;
 pub(crate) mod systemd;
+mod text_lines;
 
 use crate::transfers::{
     download, edit::EditSession, raw_upload::RawFileSink, tar_upload::TarDirectorySink,
@@ -232,6 +234,24 @@ impl RunCommand for Command {
                         // Unregistered before the result, so a late cancel finds nothing to stop.
                         drop(output.registration);
                         Reply::stream::<request::ContentGrep>(stream, result)
+                    }
+                    Err(error) => Reply::failure(error),
+                }
+            }
+            Command::ReadLineExcerpts(request::ReadLineExcerpts { request }) => {
+                let grep_slots = ctx.services.grep_slots.clone();
+                match ctx.into_output() {
+                    Ok(output) => {
+                        let (stream, result) = line_excerpts::execute(
+                            request,
+                            output.stream,
+                            output.registration.token(),
+                            grep_slots,
+                        )
+                        .await;
+                        // Unregistered before the result, so a late cancel finds nothing to stop.
+                        drop(output.registration);
+                        Reply::stream::<request::ReadLineExcerpts>(stream, result)
                     }
                     Err(error) => Reply::failure(error),
                 }

@@ -359,7 +359,8 @@ export function Dialog(props: DialogProps) {
                 </h2>
             ) : (
                 <div className="flex items-start justify-between gap-4">
-                    <div>
+                    {/* A title can hold one long name, which must not push out the close button. */}
+                    <div className="min-w-0 wrap-anywhere">
                         <h2
                             id={titleId}
                             className={

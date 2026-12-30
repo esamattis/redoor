@@ -21,6 +21,7 @@ import { LanguageServerOrigins } from "#ui/language-server/origins";
 import { LanguageServers } from "#ui/language-server/language-servers";
 import { browserRoute } from "#ui/browser-route";
 import { historyEntryKey } from "#ui/history-entry-state";
+import { ReferenceSearches } from "#ui/language-server/reference-searches";
 import { VaultSession } from "#ui/vault/vault-session";
 import { MermaidRenderer } from "#ui/mermaid-renderer";
 import {
@@ -124,6 +125,9 @@ const editor: EditorWorkspace = new EditorWorkspace(api, queryClient, {
 
 editor.start(window);
 
+// The lists of references belong to history entries, so they outlive the pages showing them.
+const referenceSearches = new ReferenceSearches();
+
 // A language server keeps every loaded file of its project open, whichever route is on screen,
 // so its connection belongs to the page like the buffers do. It only attaches to servers the
 // user started; the LSP client loads with the first connection.
@@ -152,17 +156,27 @@ const languageServers: LanguageServers = new LanguageServers({
         }
 
         const { resolvedLocation, location: current } = router.state;
-        // Back from the definition returns to this history entry, and to this place in it.
-        const from = editor.rememberPlace(
-            historyEntryKey(resolvedLocation ?? current),
-        );
+        const entry = historyEntryKey(resolvedLocation ?? current);
+        // Back from the opened place returns to this history entry, and to this place in it.
+        const from = editor.rememberPlace(entry);
         editor.requestFocus(getOpenFileKey({ agentId, path: location.path }));
         const route = browserRoute(agent, location.path);
         void router.navigate({
             ...route,
-            state: { ...route.state, definitionJumpFrom: from ?? undefined },
+            state: {
+                ...route.state,
+                definitionJumpFrom: from ?? undefined,
+                definitionJumpEntry: entry,
+            },
             search: { rev: undefined, line: location.line },
         });
+    },
+    showReferences: (request) => {
+        const { resolvedLocation, location: current } = router.state;
+        referenceSearches.start(
+            historyEntryKey(resolvedLocation ?? current),
+            request,
+        );
     },
     onServersChanged: (agentId) => {
         void invalidateLanguageServers(queryClient, agentId);
@@ -190,6 +204,7 @@ const router = createRouter({
         uploads,
         editor,
         languageServers,
+        referenceSearches,
         vault,
         mermaid: new MermaidRenderer(),
     },
@@ -236,11 +251,14 @@ declare module "@tanstack/react-router" {
 // Links built from a device record its id, so the device route can tell a deliberate choice
 // of a device from navigation inside the page that is open (see `deviceRoute`).
 // An entry opened by a jump to a definition records the buffer key of the file the jump left,
-// so Vim's `gb` knows that going back returns from a jump, also after a reload.
+// so Vim's `gb` knows that going back returns from a jump, also after a reload. It also records
+// the history entry it left, because the router adds no entry for a location that only repeats
+// the current one, such as the reference on the very line another list of references led to.
 declare module "@tanstack/history" {
     interface HistoryState {
         deviceId?: string;
         definitionJumpFrom?: string;
+        definitionJumpEntry?: string;
     }
 }
 

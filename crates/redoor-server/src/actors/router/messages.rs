@@ -285,7 +285,7 @@ pub enum OutputStreamTracking {
         /// Independent terminal acknowledgement stays observable when output is saturated.
         terminal: tokio::sync::watch::Sender<Option<redoor_protocol::wire::exec::ExecEvent>>,
     },
-    /// NDJSON event streams (path and content searches, unit journals) have no history; their
+    /// NDJSON event streams (path and content searches, line excerpts, unit journals) have no history; their
     /// summary, if any, is a line of the data, so the result only matters when it is an
     /// error.
     Events,
@@ -298,9 +298,10 @@ impl OutputStreamTracking {
         use redoor_protocol::wire::command::Command;
         match command {
             Command::Exec(_) => matches!(self, Self::Execution { .. }),
-            Command::FileSearch(_) | Command::ContentGrep(_) | Command::SystemdJournal(_) => {
-                matches!(self, Self::Events)
-            }
+            Command::FileSearch(_)
+            | Command::ContentGrep(_)
+            | Command::ReadLineExcerpts(_)
+            | Command::SystemdJournal(_) => matches!(self, Self::Events),
             _ => matches!(self, Self::Download { .. }),
         }
     }

@@ -189,8 +189,9 @@ nnoremap z x`);
     expect(Vim.handleKey(cm, "x", "user")).toBeUndefined();
 });
 
-test("gd asks the language server for the definition and gives way to the user's mapping", () => {
+test("gd and gr ask the language server and give way to the user's mapping", () => {
     const goToDefinition = vi.fn();
+    const showReferences = vi.fn();
     const view = editor("one two");
     applyVimConfig("");
     // Without a server it must not fail or fall through to another command.
@@ -199,6 +200,7 @@ test("gd asks the language server for the definition and gives way to the user's
         effects: StateEffect.appendConfig.of(
             languageServerActions.of({
                 goToDefinition,
+                showReferences,
                 showHover: () => undefined,
             }),
         ),
@@ -206,9 +208,14 @@ test("gd asks the language server for the definition and gives way to the user's
     keys(view, "w", "g", "d");
     // The caret's place is what the definition is asked for.
     expect(goToDefinition).toHaveBeenCalledExactlyOnceWith(view, 4);
+    keys(view, "g", "r");
+    expect(showReferences).toHaveBeenCalledExactlyOnceWith(view, 4);
     expect(view.state.doc.toString()).toBe("one two");
 
-    applyVimConfig("nmap gd 0");
+    applyVimConfig(`nmap gr $
+nmap gd 0`);
+    keys(view, "g", "r");
+    expect(showReferences).toHaveBeenCalledOnce();
     keys(view, "g", "d");
     // The user's own configuration wins over redoor's command.
     expect(view.state.selection.main.head).toBe(0);

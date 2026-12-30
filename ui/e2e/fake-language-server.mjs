@@ -10,6 +10,8 @@
  * - a `progress.fifo` in the project makes it index until a test writes to that FIFO; it
  *   finds nothing meanwhile, like a real server
  * - definitions follow a comment such as `// other -> /path/file.ts:3`
+ * - references follow comments such as `// other used in /path/file.ts:3-9`, one per file, with
+ *   a line or a range of lines; every question is logged, so tests can count them
  */
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
@@ -60,8 +62,8 @@ function publishDiagnostics(textDocument) {
     });
 }
 
-/** Finds the target the comments of the document name for the word at a position. */
-function definition({ textDocument, position }) {
+/** Reads the asked document and the word at the asked position. */
+function wordAt({ textDocument, position }) {
     const text = documents.get(fileURLToPath(textDocument.uri)) ?? "";
     const line = text.split("\n")[position.line] ?? "";
 
@@ -70,6 +72,42 @@ function definition({ textDocument, position }) {
             match.index <= position.character &&
             position.character <= match.index + match[0].length,
     )?.[0];
+
+    return { text, word };
+}
+
+/** Lists the lines the comments of the document name for the word at a position. */
+function references(params) {
+    const { text, word } = wordAt(params);
+
+    send({
+        method: "window/logMessage",
+        params: { type: 3, message: `references of ${word}` },
+    });
+
+    const uses = new RegExp(
+        `// ${word} used in (.+):(\\d+)(?:-(\\d+))?$`,
+        "gm",
+    );
+
+    return [...text.matchAll(uses)].flatMap(([, path, first, last]) =>
+        Array.from(
+            { length: Number(last ?? first) - Number(first) + 1 },
+            (_, index) => {
+                const start = { line: Number(first) - 1 + index, character: 0 };
+
+                return {
+                    uri: pathToFileURL(path).href,
+                    range: { start, end: start },
+                };
+            },
+        ),
+    );
+}
+
+/** Finds the target the comments of the document name for the word at a position. */
+function definition(params) {
+    const { text, word } = wordAt(params);
 
     const target = new RegExp(`// ${word} -> (.+):(\\d+)$`, "m").exec(text);
 
@@ -128,6 +166,7 @@ function answer(method, params) {
                     textDocumentSync: 1,
                     hoverProvider: true,
                     definitionProvider: true,
+                    referencesProvider: true,
                     completionProvider: { triggerCharacters: ["."] },
                 },
                 serverInfo: { name: "fake", version: "7.9.9-fake" },
@@ -145,6 +184,8 @@ function answer(method, params) {
             return [{ label: "fakeCompletion", kind: 3 }];
         case "textDocument/definition":
             return isIndexing ? null : definition(params);
+        case "textDocument/references":
+            return isIndexing ? null : references(params);
         default:
             return null;
     }

@@ -14,7 +14,8 @@ use axum::response::Response;
 use redoor_protocol::{
     api::search::{
         ContentGrepEvent, ContentGrepResponse, FileSearchEvent, FileSearchRanking,
-        FileSearchResponse, FindRequest, GrepRequest,
+        FileSearchResponse, FindRequest, GrepRequest, LINE_EXCERPTS_TIMEOUT_SECONDS,
+        LineExcerptsRequest,
     },
     wire::{command::Command, request},
 };
@@ -108,6 +109,17 @@ impl AgentSearch<ContentGrepEvent> {
             after_context: search.after_context,
         });
         Self::open(router, agent_id, command, timeout_seconds).await
+    }
+
+    /// Starts reading the code around known lines, which answers with the events of a content
+    /// search, so the browser reads and shows both the same way.
+    pub(crate) async fn excerpts(
+        router: &RouterHandle,
+        agent_id: AgentKey,
+        request: LineExcerptsRequest,
+    ) -> Result<Self, ApiError> {
+        let command = Command::ReadLineExcerpts(request::ReadLineExcerpts { request });
+        Self::open(router, agent_id, command, LINE_EXCERPTS_TIMEOUT_SECONDS).await
     }
 
     /// Reads the whole stream into the JSON response, matches in the order found.

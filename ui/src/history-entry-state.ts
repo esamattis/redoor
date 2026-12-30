@@ -49,6 +49,11 @@ export class HistoryEntryStore<T> {
             }
         }
     }
+
+    /** Forgets a value on purpose, so that Back does not bring back what was closed. */
+    delete(key: string) {
+        this.values.delete(key);
+    }
 }
 
 /** Which entry and scope a view's state is read from and written to. */

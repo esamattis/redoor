@@ -8,6 +8,7 @@ import {
     Copy,
     CornerRightDown,
     Info,
+    ListTree,
     MessageSquareCode,
     Scissors,
     Search,
@@ -181,8 +182,8 @@ class EditorMenuActions {
         const clicked =
             coordinates === null ? null : this.view.posAtCoords(coordinates);
 
-        // A jump starts from the caret, which is also where Back returns to.
-        if (action === "goToDefinition" && clicked !== null) {
+        // A jump and a list of references start from the caret, where Back returns to.
+        if (action !== "showHover" && clicked !== null) {
             this.view.dispatch({ selection: { anchor: clicked } });
         }
 
@@ -198,6 +199,43 @@ class EditorMenuActions {
     focus(): void {
         this.view.focus();
     }
+}
+
+/** What the file's language server can tell about the place the menu was opened at. */
+function LanguageServerItems(props: {
+    onAsk: (action: keyof LanguageServerActions) => void;
+}) {
+    return (
+        <>
+            <Tooltip
+                content={`Also with ${isApplePlatform() ? "⌘" : "Ctrl"}+click on a word`}
+            >
+                <ContextMenuItem
+                    icon={<CornerRightDown className="h-4 w-4" />}
+                    shortcut="F12"
+                    onClick={() => props.onAsk("goToDefinition")}
+                >
+                    Go to definition
+                </ContextMenuItem>
+            </Tooltip>
+            <ContextMenuItem
+                icon={<ListTree className="h-4 w-4" />}
+                shortcut={formatKeyChord({
+                    shift: true,
+                    key: "F12",
+                })}
+                onClick={() => props.onAsk("showReferences")}
+            >
+                Show references
+            </ContextMenuItem>
+            <ContextMenuItem
+                icon={<Info className="h-4 w-4" />}
+                onClick={() => props.onAsk("showHover")}
+            >
+                Show hover information
+            </ContextMenuItem>
+        </>
+    );
 }
 
 /**
@@ -291,29 +329,9 @@ export function EditorContextMenu(props: {
                         {props.position !== null &&
                         actions.hasLanguageServer() ? (
                             <>
-                                <Tooltip
-                                    content={`Also with ${isApplePlatform() ? "⌘" : "Ctrl"}+click on a word`}
-                                >
-                                    <ContextMenuItem
-                                        icon={
-                                            <CornerRightDown className="h-4 w-4" />
-                                        }
-                                        shortcut="F12"
-                                        onClick={() =>
-                                            askLanguageServer("goToDefinition")
-                                        }
-                                    >
-                                        Go to definition
-                                    </ContextMenuItem>
-                                </Tooltip>
-                                <ContextMenuItem
-                                    icon={<Info className="h-4 w-4" />}
-                                    onClick={() =>
-                                        askLanguageServer("showHover")
-                                    }
-                                >
-                                    Show hover information
-                                </ContextMenuItem>
+                                <LanguageServerItems
+                                    onAsk={askLanguageServer}
+                                />
                                 <ContextMenuSeparator />
                             </>
                         ) : null}

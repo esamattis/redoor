@@ -108,12 +108,13 @@ export function useRestoredResults(options: {
         return () => listeners.abort();
     }, [resultsRef, place, isReady]);
 
-    return {
-        /**
-         * Takes the place to store when a result is opened. The reader is still there, so it
-         * is restored only by the dialog they return to.
-         */
-        takePlace: (opened: ResultTarget): ResultPlace => {
+    /**
+     * Takes the place to store when a result is opened. The reader is still there, so it is
+     * restored only by the dialog they return to. It never changes, so memoized rows can get a
+     * callback built on it.
+     */
+    const takePlace = React.useCallback(
+        (opened: ResultTarget): ResultPlace => {
             const taken = {
                 scrollTop:
                     resultsRef.current?.closest("dialog")?.scrollTop ?? 0,
@@ -124,5 +125,8 @@ export function useRestoredResults(options: {
 
             return taken;
         },
-    };
+        [resultsRef],
+    );
+
+    return { takePlace };
 }

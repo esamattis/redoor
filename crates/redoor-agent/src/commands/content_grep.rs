@@ -2,8 +2,8 @@
 
 use super::{
     file_search::{DirectoryIdentity, directory_identity, is_ignored, load_gitignore},
-    metadata::has_common_binary_magic,
     search_stream::{MatchSink, SearchStream},
+    text_lines::{ContextSize, ContextWindow, read_text_lines},
 };
 use crate::transfers::stream::StreamWriter;
 use grep_matcher::Matcher;
@@ -11,31 +11,24 @@ use grep_regex::RegexMatcherBuilder;
 use ignore::gitignore::Gitignore;
 use redoor_protocol::wire::request::CommandError;
 use redoor_protocol::{
-    api::search::{
-        CaseSensitivity, ContentGrepContextLine, ContentGrepEvent, ContentGrepMatch,
-        MAX_GREP_CONTEXT_LINES,
-    },
+    api::search::{CaseSensitivity, ContentGrepEvent, MAX_GREP_CONTEXT_LINES},
     wire::command::CommandErrorKind,
 };
 use std::{
     collections::{HashSet, VecDeque},
+    ops::ControlFlow,
     path::{Path, PathBuf},
     sync::Arc,
     time::{Duration, Instant},
 };
 use tokio::{
     fs::{DirEntry, ReadDir},
-    io::{AsyncBufReadExt, BufReader},
     sync::Semaphore,
 };
 use tokio_util::sync::CancellationToken;
 
 /// Bounds the matches one search streams and all retained matching-line state.
 const RESULT_LIMIT: usize = 100;
-/// Prevents one pathological physical line from growing an agent task without bound.
-const MAX_PHYSICAL_LINE_BYTES: usize = 1024 * 1024;
-/// Keeps each returned result useful while bounding serialization and transport work.
-const MAX_RETURNED_LINE_BYTES: usize = 500;
 /// Bounds synchronous regex compilation before the matcher can yield back to Tokio.
 const MAX_QUERY_BYTES: usize = 4096;
 /// Avoids opening files whose scan cost is disproportionate to interactive grep.
@@ -182,13 +175,6 @@ async fn search(
             })
         })
         .await
-}
-
-/// Physical lines kept before and after each match.
-#[derive(Clone, Copy)]
-struct ContextSize {
-    before: usize,
-    after: usize,
 }
 
 /// One directory's `.gitignore`, linked to the nearest ancestor that had one.
@@ -398,10 +384,9 @@ async fn sorted_entries(mut entries: ReadDir) -> Vec<DirEntry> {
     sorted
 }
 
-/// Buffers one bounded line and rejects binary prefixes before retaining any tentative matches.
+/// Searches one file and streams its matches once the whole file proved to be text.
 ///
-/// A file's matches are streamed only once the whole file proved to be text. Returns `false`
-/// when the writer is gone and the walk should stop.
+/// Returns `false` when the writer is gone and the walk should stop.
 async fn scan_file(
     path: &Path,
     matcher: &impl Matcher,
@@ -412,67 +397,26 @@ async fn scan_file(
     let Ok(file) = tokio::fs::File::open(path).await else {
         return true;
     };
-    let mut reader = BufReader::with_capacity(8192, file);
-    let mut line = Vec::new();
-    let mut line_number = 1_u64;
-    let mut oversized = false;
     let mut omitted_long_lines = 0_u64;
-    let mut is_first_chunk = true;
-    let mut state = FileGrepState::new(path, matcher, context.before, context.after);
-
-    loop {
-        let buffer = match reader.fill_buf().await {
-            Ok(buffer) => buffer,
-            Err(_) => return true,
-        };
-        if buffer.is_empty() {
-            if oversized {
-                omitted_long_lines = omitted_long_lines.saturating_add(1);
-                state.retain_physical_line(line_number, None);
-            } else if !line.is_empty() {
-                state.retain_physical_line(line_number, Some(&line));
-            }
-            break;
+    // One match more than can be sent tells that the results are truncated.
+    let mut window = ContextWindow::new(path, context, RESULT_LIMIT + 1, |_, line: &[u8]| {
+        matcher.is_match(line).unwrap_or(false)
+    });
+    let is_text = read_text_lines(file, |line_number, line| {
+        if line.is_none() {
+            omitted_long_lines = omitted_long_lines.saturating_add(1);
         }
-        if is_first_chunk {
-            if has_common_binary_magic(buffer) {
-                return true;
-            }
-            is_first_chunk = false;
-        }
-        if buffer.contains(&0) {
-            // Any tentative matches belong to a binary file and must never enter the response.
-            return true;
-        }
-        let consumed = buffer.len();
-        for byte in buffer {
-            if *byte == b'\n' {
-                if oversized {
-                    omitted_long_lines = omitted_long_lines.saturating_add(1);
-                    state.retain_physical_line(line_number, None);
-                } else {
-                    if line.last() == Some(&b'\r') {
-                        line.pop();
-                    }
-                    state.retain_physical_line(line_number, Some(&line));
-                }
-                line.clear();
-                oversized = false;
-                line_number = line_number.saturating_add(1);
-            } else if !oversized {
-                if line.len() < MAX_PHYSICAL_LINE_BYTES {
-                    line.push(*byte);
-                } else {
-                    line.clear();
-                    oversized = true;
-                }
-            }
-        }
-        reader.consume(consumed);
+        window.retain_physical_line(line_number, line);
+        ControlFlow::Continue(())
+    })
+    .await;
+    if !is_text {
+        // Any tentative matches belong to a binary file and must never enter the response.
+        return true;
     }
 
     output.omitted_long_lines = output.omitted_long_lines.saturating_add(omitted_long_lines);
-    for matched_line in state.matches {
+    for matched_line in window.into_matches() {
         if output.sent == RESULT_LIMIT {
             output.truncated = true;
             break;
@@ -490,95 +434,12 @@ async fn scan_file(
     true
 }
 
-/// Keeps context queues private to one file so tentative binary-file matches remain discardable.
-struct FileGrepState<'a, M> {
-    path: &'a Path,
-    matcher: &'a M,
-    before_context: usize,
-    after_context: usize,
-    previous_lines: VecDeque<Option<ContentGrepContextLine>>,
-    pending_after: VecDeque<usize>,
-    matches: Vec<ContentGrepMatch>,
-}
-
-impl<'a, M: Matcher> FileGrepState<'a, M> {
-    /// Allocates only the caller-selected context window before scanning starts.
-    fn new(path: &'a Path, matcher: &'a M, before_context: usize, after_context: usize) -> Self {
-        Self {
-            path,
-            matcher,
-            before_context,
-            after_context,
-            previous_lines: VecDeque::with_capacity(before_context),
-            pending_after: VecDeque::new(),
-            matches: Vec::new(),
-        }
-    }
-
-    /// Retains bounded context while oversized placeholders preserve physical-line distance.
-    fn retain_physical_line(&mut self, line_number: u64, line: Option<&[u8]>) {
-        let context_line = if self.before_context > 0 || !self.pending_after.is_empty() {
-            line.map(|line| bounded_context_line(line_number, line))
-        } else {
-            None
-        };
-        for index in self.pending_after.iter().copied() {
-            let matched_line_number = self.matches[index].line_number;
-            if line_number.saturating_sub(matched_line_number) <= self.after_context as u64
-                && let Some(context_line) = &context_line
-            {
-                self.matches[index].after_context.push(context_line.clone());
-            }
-        }
-        while self.pending_after.front().is_some_and(|index| {
-            line_number.saturating_sub(self.matches[*index].line_number)
-                >= self.after_context as u64
-        }) {
-            self.pending_after.pop_front();
-        }
-
-        if let Some(line) = line
-            && self.matches.len() <= RESULT_LIMIT
-            && self.matcher.is_match(line).unwrap_or(false)
-        {
-            let returned_length = line.len().min(MAX_RETURNED_LINE_BYTES);
-            self.matches.push(ContentGrepMatch {
-                path: self.path.to_string_lossy().into_owned(),
-                line_number,
-                line: String::from_utf8_lossy(&line[..returned_length]).into_owned(),
-                line_truncated: line.len() > MAX_RETURNED_LINE_BYTES,
-                before_context: self.previous_lines.iter().flatten().cloned().collect(),
-                after_context: Vec::with_capacity(self.after_context),
-            });
-            if self.after_context > 0 {
-                self.pending_after.push_back(self.matches.len() - 1);
-            }
-        }
-
-        if self.before_context > 0 {
-            if self.previous_lines.len() == self.before_context {
-                self.previous_lines.pop_front();
-            }
-            self.previous_lines.push_back(context_line);
-        }
-    }
-}
-
-/// Converts arbitrary file bytes to the same bounded representation used for matching lines.
-fn bounded_context_line(line_number: u64, line: &[u8]) -> ContentGrepContextLine {
-    let returned_length = line.len().min(MAX_RETURNED_LINE_BYTES);
-    ContentGrepContextLine {
-        line_number,
-        line: String::from_utf8_lossy(&line[..returned_length]).into_owned(),
-        line_truncated: line.len() > MAX_RETURNED_LINE_BYTES,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     use super::super::search_stream::test_support::{events, recording_writer, symlink_maze};
+    use super::super::text_lines::{MAX_PHYSICAL_LINE_BYTES, MAX_RETURNED_LINE_BYTES};
     use redoor_protocol::api::search::ContentGrepResponse;
     use redoor_protocol::wire::stream::StreamChunk;
 

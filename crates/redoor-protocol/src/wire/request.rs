@@ -29,7 +29,7 @@ use crate::api::language_servers::{
     DiscoverLanguageServerRequest, DiscoverLanguageServerResponse, LanguageServerInfo,
     LanguageServerList, LanguageServerLogResponse, StartLanguageServerRequest,
 };
-use crate::api::search::CaseSensitivity;
+use crate::api::search::{CaseSensitivity, LineExcerptsRequest};
 use crate::api::systemd::{
     SystemdLingerResponse, SystemdOverviewResponse, SystemdPathStatusResponse, SystemdScope,
     SystemdUnitDetailsResponse, SystemdUnitListResponse,
@@ -236,6 +236,16 @@ pub struct ContentGrep {
     pub before_context: u64,
     /// Following physical lines are opt-in and bounded to keep each match response small.
     pub after_context: u64,
+}
+
+/// Reads the code around known lines of many files, so the server never reads the files itself.
+/// It streams [`ContentGrepEvent`] lines like [`ContentGrep`], one match per wanted line.
+///
+/// [`ContentGrepEvent`]: crate::api::search::ContentGrepEvent
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ReadLineExcerpts {
+    #[serde(flatten)]
+    pub request: LineExcerptsRequest,
 }
 
 /// Streams one file, or a byte range of it.
@@ -790,6 +800,7 @@ agent_requests! {
     Ls => LsResponse,
     FileSearch => (),
     ContentGrep => (),
+    ReadLineExcerpts => (),
     RawDownload => (),
     TarDownload => (),
     RawUpload => (),
@@ -898,6 +909,7 @@ mod tests {
         for unit in [
             through_result_frame::<FileSearch>(Value::Null),
             through_result_frame::<ContentGrep>(Value::Null),
+            through_result_frame::<ReadLineExcerpts>(Value::Null),
             through_result_frame::<RawDownload>(Value::Null),
             through_result_frame::<TarDownload>(Value::Null),
             through_result_frame::<GitDownload>(Value::Null),

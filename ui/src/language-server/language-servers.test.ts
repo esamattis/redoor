@@ -26,6 +26,7 @@ import {
     UNUSED_DETACH_MS,
 } from "./language-servers";
 import { LanguageServerOrigins } from "./origins";
+import { ReferenceSearches } from "./reference-searches";
 import { languageServerTargetKey } from "./selection";
 import type { LanguageServerTarget } from "./selection";
 import type { FileLocation } from "./server-document";
@@ -107,6 +108,7 @@ afterEach(() => {
 /** What a test's server says it can do, besides taking documents. */
 type Capabilities = {
     definitionProvider?: boolean;
+    referencesProvider?: boolean;
     hoverProvider?: boolean;
     completionProvider?: { triggerCharacters?: string[] };
     signatureHelpProvider?: { triggerCharacters: string[] };
@@ -132,6 +134,7 @@ async function setup() {
         windowId: string;
     }[] = [];
     const opened: FileLocation[] = [];
+    const references = new ReferenceSearches();
     const origins = new LanguageServerOrigins({
         getItem: () => null,
         setItem: () => undefined,
@@ -153,6 +156,7 @@ async function setup() {
         },
         createClient: async (options) => new LanguageServerClient(options),
         openLocation: (_agentId, location) => opened.push(location),
+        showReferences: (request) => references.start("entry", request),
         onServersChanged: () => undefined,
         onSessionEnded: () => undefined,
     });
@@ -239,6 +243,7 @@ async function setup() {
         servers,
         sockets,
         opened,
+        references,
         origins,
         show,
         accept,
@@ -588,6 +593,7 @@ test("encrypted files never reach a server", async () => {
         key,
         languageServerActions.of({
             goToDefinition: () => undefined,
+            showReferences: () => undefined,
             showHover: () => undefined,
         }),
     );
@@ -667,10 +673,14 @@ test.each([
 });
 
 test("finding nothing while the server works says that results may be incomplete", async () => {
-    const { servers, show, accept } = await setup();
+    const { servers, show, accept, references } = await setup();
     const view = show("a.ts", "word");
     servers.attach(target, "1");
-    const socket = await accept();
+    const socket = await accept({
+        definitionProvider: true,
+        hoverProvider: true,
+        referencesProvider: true,
+    });
     socket.event({ type: "activity", activity: indexing });
 
     view.state.facet(languageServerActions)?.goToDefinition(view, 0);
@@ -690,6 +700,16 @@ test("finding nothing while the server works says that results may be incomplete
     expect(servers.getSnapshot().notice?.message).toBe(
         "TypeScript is still indexing, results may be incomplete",
     );
+
+    view.state.facet(languageServerActions)?.showReferences(view, 0);
+    await settle();
+    answer(socket, "textDocument/references", null);
+    await settle();
+    // The empty list explains itself, or it would read as "unused".
+    expect(references.get("entry")?.status).toMatchObject({
+        references: [],
+        hint: "TypeScript is still indexing, results may be incomplete",
+    });
 });
 
 test("two pages have different ids, so one cannot replace the other unasked", async () => {
@@ -1065,4 +1085,143 @@ test("switching to another server of a group closes the file in the first", asyn
     // The first server may still serve other files, but must not go on checking this one.
     expect(documentMessages(first).at(-1)?.method).toBe("didClose");
     expect(documentMessages(second).at(-1)?.method).toBe("didOpen");
+});
+
+/** What a server that only knows references offers. */
+const finder = { referencesProvider: true };
+
+/** A list of places in files, with lines counted from zero as in the protocol. */
+function places(...entries: [uri: string, line: number][]) {
+    return entries.map(([uri, line]) => ({
+        uri,
+        range: { start: { line, character: 0 }, end: { line, character: 0 } },
+    }));
+}
+
+/** Reads the shown search as path and line, or the state it is in without a result. */
+function listed(references: ReferenceSearches) {
+    const status = references.get("entry")?.status;
+
+    return status?.type === "found"
+        ? status.references.map(({ path, line }) => `${path}:${String(line)}`)
+        : status?.type;
+}
+
+test("references show the unsaved text of open files", async () => {
+    const { editor, servers, show, accept, references } = await setup();
+    editor.setOpenKeys(["a:/app/a.ts", "a:/app/b.ts"]);
+    show("a.ts", "saved").dispatch({ changes: { from: 0, insert: "un" } });
+    servers.attach(target, "1");
+    const socket = await accept(finder);
+    const view = show("b.ts", "word");
+    await settle();
+    view.state.facet(languageServerActions)?.showReferences(view, 1);
+    // The list opens before the answer, under the name of the word asked about.
+    expect(references.get("entry")).toMatchObject({
+        symbol: "word",
+        path: "/app/b.ts",
+        status: { type: "searching" },
+    });
+    await settle();
+    // Without the declaration the reader could not see what the uses refer to.
+    expect(socket.sent.at(-1)).toContain('"includeDeclaration":true');
+    answer(
+        socket,
+        "textDocument/references",
+        places(["file:///app/a.ts", 0], ["file:///app/c.ts", 4]),
+    );
+    await settle();
+
+    const status = references.get("entry")?.status;
+    // The server counted lines in the text it was given, which the device does not have.
+    expect(
+        status?.type === "found"
+            ? status.references.map(({ code }) => code?.line)
+            : status,
+    ).toEqual(["unsaved", undefined]);
+});
+
+test("closing the list cancels the question", async () => {
+    const { servers, show, accept, references } = await setup();
+    const view = show("a.ts", "word");
+    servers.attach(target, "1");
+    const socket = await accept(finder);
+    view.state.facet(languageServerActions)?.showReferences(view, 0);
+    await settle();
+
+    const request = z
+        .object({ id: z.number() })
+        .parse(JSON.parse(socket.sent.at(-1) ?? ""));
+
+    references.close("entry");
+    await settle();
+    // Searching a large project is work the server should not do for nobody.
+    expect(JSON.parse(socket.sent.at(-1) ?? "")).toMatchObject({
+        method: "$/cancelRequest",
+        params: { id: request.id },
+    });
+    answer(socket, "textDocument/references", places(["file:///app/a.ts", 0]));
+    await settle();
+    expect(references.get("entry")).toBeUndefined();
+});
+
+test("references come from the most preferred server that finds some", async () => {
+    const { view, main, other, references, servers, opened } = await setupTwo(
+        "word",
+        finder,
+    );
+
+    view.state.facet(languageServerActions)?.showReferences(view, 0);
+    await settle();
+    answer(other, "textDocument/references", places(["file:///other.ts", 0]));
+    await settle();
+    // The faster server must not decide what is listed.
+    expect(listed(references)).toBe("searching");
+    answer(main, "textDocument/references", places(["file:///main.ts", 0]));
+    await settle();
+    expect(listed(references)).toEqual(["/main.ts:1"]);
+
+    view.state.facet(languageServerActions)?.showReferences(view, 0);
+    await settle();
+    answer(main, "textDocument/references", null);
+    answer(other, "textDocument/references", places(["file:///other.ts", 2]));
+    await settle();
+    expect(listed(references)).toEqual(["/other.ts:3"]);
+
+    // The opened file must go to the server that found it, not to the preferred one.
+    expect(references.get("entry")?.status).toMatchObject({
+        target: companion,
+    });
+    servers.openLocation(companion, { path: "/other.ts", line: 3 });
+    expect(opened).toEqual([{ path: "/other.ts", line: 3 }]);
+    // A dependency outside the project stays with the server that knows it.
+    expect(servers.originOf("a", "/other.ts")).toEqual(companion);
+});
+
+test("no list opens when no server can find references", async () => {
+    const { servers, show, accept, references } = await setup();
+    const view = show("a.ts", "word");
+    servers.attach(target, "1");
+    const socket = await accept();
+    view.state.facet(languageServerActions)?.showReferences(view, 0);
+    await settle();
+    // Asking anyway would only bring an error the reader can do nothing about.
+    expect(socket.sent.join()).not.toContain("textDocument/references");
+    expect(references.get("entry")).toBeUndefined();
+    expect(servers.getSnapshot().notice?.message).toBe(
+        "The language server cannot find references",
+    );
+});
+
+test("a definition asked for earlier does not jump away from the list", async () => {
+    const { servers, show, accept, opened } = await setup();
+    const view = show("a.ts", "word");
+    servers.attach(target, "1");
+    const socket = await accept({ ...finder, definitionProvider: true });
+    view.state.facet(languageServerActions)?.goToDefinition(view, 0);
+    view.state.facet(languageServerActions)?.showReferences(view, 0);
+    await settle();
+    answer(socket, "textDocument/definition", places(["file:///app/b.ts", 0]));
+    await settle();
+    expect(opened).toEqual([]);
 });

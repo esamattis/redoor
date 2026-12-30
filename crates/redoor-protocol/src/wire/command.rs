@@ -20,6 +20,7 @@ pub enum Command {
     Ls(request::Ls),
     FileSearch(request::FileSearch),
     ContentGrep(request::ContentGrep),
+    ReadLineExcerpts(request::ReadLineExcerpts),
     RawDownload(request::RawDownload),
     TarDownload(request::TarDownload),
     RawUpload(request::RawUpload),
@@ -117,6 +118,12 @@ impl Command {
                 request.case_sensitivity,
                 request.before_context,
                 request.after_context
+            ),
+            Self::ReadLineExcerpts(request) => format!(
+                "ReadLineExcerpts files={} lines={} context={}",
+                request.request.files.len(),
+                request.request.line_count(),
+                request.request.context
             ),
             Self::RawDownload(request) => {
                 let path = &request.path;

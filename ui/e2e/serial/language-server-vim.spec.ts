@@ -214,4 +214,81 @@ export function farThing() {}
         // Going back like the browser does keeps Forward working.
         await expect(editor).toContainText("export function farThing");
     });
+
+    test("gb returns to the list gr opened", async ({ page }) => {
+        if (ctx === undefined) {
+            throw new Error("expected the test directory to be set up");
+        }
+
+        const root = path.join(ctx.testDirPath, "references");
+        const main = path.join(root, "main.ts");
+        const other = path.join(root, "other.ts");
+        const { agentId } = ctx;
+        const agent = (await api.listAgents()).find(
+            (entry) => entry.id === agentId,
+        );
+
+        if (agent === undefined) {
+            throw new Error("The test device is not listed");
+        }
+
+        await createProject(root, {
+            "main.ts": `start
+usedThing();
+// usedThing used in ${main}:2
+// usedThing used in ${other}:2
+`,
+            "other.ts": `// first
+export function usedThing() {}
+`,
+        });
+        await api.updateUserState({
+            state: { ...defaultUserState, vimMode: true },
+        });
+        const ts = premadeLanguageServer("typescript");
+
+        if (ts === null) {
+            throw new Error("Expected premade TypeScript config");
+        }
+
+        await agent.startLanguageServer(startRequest(ts, root));
+
+        await page.goto(deviceBrowserUrl(ctx.agentName, main));
+        const editor = page.getByLabel("File editor", { exact: true });
+        const caretLine = page.getByLabel("Editor caret line");
+        await expect(statusButton(page, "Running")).toBeVisible();
+        const url = page.url();
+        await editor.focus();
+        await page.keyboard.type("ggj");
+        await expect(caretLine).toHaveText("2");
+        await page.keyboard.type("gr");
+        const dialog = page.getByRole("dialog", {
+            name: "References to usedThing",
+        });
+        await expect(dialog.getByRole("status")).toHaveText(
+            "2 references in 2 files.",
+        );
+
+        const result = dialog.getByRole("link", {
+            name: `Open ${other} at line 2`,
+            exact: true,
+        });
+        await result.click();
+        await expect(dialog).toBeHidden();
+        await expect(editor).toContainText("export function usedThing");
+        // The next Vim command must work without a click, although the dialog had the focus.
+        await expect(editor).toBeFocused();
+
+        await page.keyboard.type("gb");
+        await expect(dialog).toBeVisible();
+        await expect(page).toHaveURL(url);
+        // The reader goes on with the next result from the one they opened.
+        await expect(result).toBeFocused();
+
+        await page.keyboard.press("Escape");
+        await expect(dialog).toBeHidden();
+        // Without the list the reader is where they asked for it.
+        await expect(editor).toBeFocused();
+        await expect(caretLine).toHaveText("2");
+    });
 });

@@ -70,6 +70,7 @@ import type { FindRequest } from "#bindings/FindRequest";
 import type { GrepRequest } from "#bindings/GrepRequest";
 import type { ContentGrepResponse } from "#bindings/ContentGrepResponse";
 import type { ContentGrepEvent } from "#bindings/ContentGrepEvent";
+import type { LineExcerptsRequest } from "#bindings/LineExcerptsRequest";
 import type { FileSearchEvent } from "#bindings/FileSearchEvent";
 import type { DiffEndpoint } from "#bindings/DiffEndpoint";
 import type { DiffFilesRequest } from "#bindings/DiffFilesRequest";
@@ -289,7 +290,10 @@ function grepRequest(query: string, options: ContentGrepOptions): GrepRequest {
 }
 
 /** The request of a search: a JSON POST that a superseded search can abort. */
-function searchInit(body: FindRequest | GrepRequest, signal?: AbortSignal) {
+function searchInit(
+    body: FindRequest | GrepRequest | LineExcerptsRequest,
+    signal?: AbortSignal,
+) {
     return {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -933,6 +937,24 @@ export class Agent {
             streamNdjson<ContentGrepEvent>(
                 this.filesystemUrl("grep-stream", path),
                 searchInit(grepRequest(query, options), options.signal),
+                this.requestContext,
+            ),
+        );
+    }
+
+    /**
+     * Reads the code around known lines and yields it as content search events while the
+     * device still reads. Files that cannot be read as text are missing from the answer.
+     * Aborting the signal stops the reading on the device.
+     */
+    streamLineExcerpts(
+        request: LineExcerptsRequest,
+        options: { signal?: AbortSignal },
+    ): AsyncGenerator<ContentGrepEvent[]> {
+        return requireSearchDone(
+            streamNdjson<ContentGrepEvent>(
+                `${this.baseUrl}/api/v1/agents/${encodeURIComponent(this.info.id)}/line-excerpts`,
+                searchInit(request, options.signal),
                 this.requestContext,
             ),
         );

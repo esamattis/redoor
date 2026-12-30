@@ -131,6 +131,7 @@ impl Command {
             Self::Exec { .. }
             | Self::FileSearch { .. }
             | Self::ContentGrep { .. }
+            | Self::ReadLineExcerpts(_)
             | Self::RawDownload { .. }
             | Self::TarDownload { .. }
             | Self::GitDownload { .. }
@@ -217,7 +218,7 @@ mod tests {
     use crate::api::git::refs::{GitBranchScope, GitRefListKind, GitRefSort};
     use crate::api::git::worktree::GitDiffMode;
     use crate::api::language_servers::{DiscoverLanguageServerRequest, StartLanguageServerRequest};
-    use crate::api::search::CaseSensitivity;
+    use crate::api::search::{CaseSensitivity, LineExcerptsFile, LineExcerptsRequest};
     use crate::api::systemd::{SystemdScope, SystemdUnitAction};
     use crate::api::transfers::CopyExistingMode;
     use crate::wire::command::MoveSourceIdentity;
@@ -299,11 +300,12 @@ mod tests {
             Command::RestartLanguageServer(request::RestartLanguageServer { .. }) => 67,
             Command::StopLanguageServer(request::StopLanguageServer { .. }) => 68,
             Command::LanguageServerLogs(request::LanguageServerLogs { .. }) => 69,
+            Command::ReadLineExcerpts(request::ReadLineExcerpts { .. }) => 70,
         }
     }
 
     /// Number of variants covered by `variant_index`.
-    const VARIANT_COUNT: usize = 70;
+    const VARIANT_COUNT: usize = 71;
 
     /// Builds one instance of every command variant for table-wide policy checks.
     fn every_command() -> Vec<Command> {
@@ -397,6 +399,15 @@ mod tests {
                 case_sensitivity: CaseSensitivity::Smart,
                 before_context: 0,
                 after_context: 0,
+            }),
+            Command::ReadLineExcerpts(request::ReadLineExcerpts {
+                request: LineExcerptsRequest {
+                    files: vec![LineExcerptsFile {
+                        path: path(),
+                        lines: vec![1],
+                    }],
+                    context: 0,
+                },
             }),
             Command::RawDownload(request::RawDownload {
                 expected_identity: None,
@@ -628,6 +639,7 @@ mod tests {
                 command,
                 Command::FileSearch(_)
                     | Command::ContentGrep(_)
+                    | Command::ReadLineExcerpts(_)
                     | Command::GitStatus(_)
                     | Command::GitDirectoryEntries(_)
                     | Command::GitFileBases(_)
