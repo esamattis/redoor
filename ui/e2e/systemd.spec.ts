@@ -12,7 +12,7 @@ import {
     WEB_BASE_URL,
 } from "./helpers";
 import type { TestContext } from "./helpers";
-import { ApiClient } from "#ui/api-client";
+import { ApiClient } from "#ui/api/api-client.ts";
 
 /**
  * The account the Playwright agents run as. The user manager reads unit files from the

@@ -2,13 +2,14 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 
-import { ApiClient } from "#ui/api-client";
+import { ApiClient } from "#ui/api/api-client.ts";
 import {
     languageServerTimeouts,
     startRequest,
-} from "#ui/language-server/config";
-import { defaultUserState, premadeLanguageServer } from "#ui/user-state";
-import type { OpenFile } from "#ui/user-state";
+} from "#ui/features/language-server/config.ts";
+import { defaultUserState } from "#ui/state/user-state.ts";
+import { premadeLanguageServer } from "#ui/state/language-server-schema.ts";
+import type { OpenFile } from "#ui/state/user-state.ts";
 import { expect, test } from "../fixtures";
 import {
     API_BASE_URL,

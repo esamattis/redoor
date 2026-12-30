@@ -9,9 +9,9 @@ import {
     waitForKeyboardSensor,
 } from "../reorder";
 
-import { ApiClient } from "#ui/api-client";
-import { parseStoredBuffer } from "#ui/editor/stored-buffer";
-import { defaultUserState, userStateSchema } from "#ui/user-state";
+import { ApiClient } from "#ui/api/api-client.ts";
+import { parseStoredBuffer } from "#ui/features/editor/stored-buffer.ts";
+import { defaultUserState, userStateSchema } from "#ui/state/user-state.ts";
 import { BackgroundTabs } from "../background-tabs";
 import {
     API_BASE_URL,

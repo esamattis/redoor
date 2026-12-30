@@ -10,9 +10,9 @@ import {
 } from "vitest";
 import { z } from "zod";
 import { $ } from "zx";
-import type { ApiClient, Agent } from "#ui/api-client";
-import { encodeFilesystemPath } from "#ui/api-paths";
-import { isLsDirectoryResponse, isLsFileResponse } from "#ui/ls-response";
+import type { ApiClient, Agent } from "#ui/api/api-client.ts";
+import { encodeFilesystemPath } from "#ui/api/api-paths.ts";
+import { isLsDirectoryResponse, isLsFileResponse } from "#ui/api/ls-response.ts";
 import type { FileSearchResponse } from "#bindings/FileSearchResponse";
 import type { ContentGrepResponse } from "#bindings/ContentGrepResponse";
 import type { CaseSensitivity } from "#bindings/CaseSensitivity";

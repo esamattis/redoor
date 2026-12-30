@@ -1,6 +1,6 @@
 import { test, expect } from "./fixtures";
 import { hostname } from "node:os";
-import { ApiClient } from "#ui/api-client";
+import { ApiClient } from "#ui/api/api-client.ts";
 import {
     setupTestDir,
     teardownTestDir,

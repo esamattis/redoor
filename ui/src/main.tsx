@@ -5,31 +5,35 @@ import { RouterProvider, createRouter } from "@tanstack/react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 // Import the generated route tree
-import { routeTree } from "./routeTree.gen";
+import { routeTree } from "./routeTree.gen.ts";
 
 import "./styles.css";
-import { ApiClient } from "#ui/api-client";
-import { RouteError } from "#ui/components/route-error";
-import { ShortcutRegistry, ShortcutRegistryContext } from "#ui/shortcuts";
-import { TerminalSessions } from "#ui/terminal/terminal-sessions";
-import { findCachedAgent, invalidateAllAgentData } from "#ui/queries";
-import { UploadQueue } from "#ui/upload-queue";
-import { formatEditorPosition } from "#ui/editor/editor-position";
-import { saveFilesInBackground } from "#ui/editor/save-in-background";
-import { EditorWorkspace } from "#ui/editor/editor-workspace";
-import { invalidateLanguageServers } from "#ui/language-server/queries";
-import { LanguageServerOrigins } from "#ui/language-server/origins";
-import { LanguageServers } from "#ui/language-server/language-servers";
-import { browserRoute } from "#ui/browser-route";
-import { historyEntryKey } from "#ui/history-entry-state";
-import { ReferenceSearches } from "#ui/language-server/reference-searches";
-import { VaultSession } from "#ui/vault/vault-session";
-import { MermaidRenderer } from "#ui/mermaid-renderer";
+import { ApiClient } from "#ui/api/api-client.ts";
+import { RouteError } from "#ui/components/route-error.tsx";
+import {
+    ShortcutRegistry,
+    ShortcutRegistryContext,
+} from "#ui/utils/shortcuts.ts";
+import { TerminalSessions } from "#ui/features/terminal/terminal-sessions.ts";
+import { findCachedAgent } from "#ui/features/agents/agent-queries.ts";
+import { invalidateAllAgentData } from "#ui/api/query-cache.ts";
+import { UploadQueue } from "#ui/features/transfers/upload-queue.ts";
+import { formatEditorPosition } from "#ui/utils/editor-position.ts";
+import { saveFilesInBackground } from "#ui/features/editor/save-in-background.ts";
+import { EditorWorkspace } from "#ui/features/editor/editor-workspace.ts";
+import { invalidateLanguageServers } from "#ui/features/language-server/queries.ts";
+import { LanguageServerOrigins } from "#ui/features/language-server/origins.ts";
+import { LanguageServers } from "#ui/features/language-server/language-servers.ts";
+import { browserRoute } from "#ui/state/browser-route.ts";
+import { historyEntryKey } from "#ui/state/history-entry-state.ts";
+import { ReferenceSearches } from "#ui/features/language-server/reference-searches.ts";
+import { VaultSession } from "#ui/features/vault/vault-session.ts";
+import { MermaidRenderer } from "#ui/features/preview/mermaid-renderer.ts";
 import {
     getOpenFileKey,
     setOpenFileLine,
-    updateUserState,
-} from "#ui/user-state";
+} from "#ui/features/editor/open-file-list.ts";
+import { updateUserState } from "#ui/state/user-state.ts";
 
 // The API lives on the same origin as the page: the redoor binary
 // embeds the UI alongside the API on a single port, and during local
@@ -145,7 +149,7 @@ const languageServers: LanguageServers = new LanguageServers({
         ),
     createClient: async (options) => {
         const { LanguageServerClient } =
-            await import("#ui/language-server/client");
+            await import("#ui/features/language-server/client.ts");
 
         return new LanguageServerClient(options);
     },

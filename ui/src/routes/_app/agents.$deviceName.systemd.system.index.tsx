@@ -3,13 +3,13 @@ import { createFileRoute } from "@tanstack/react-router";
 import {
     loadSystemdRoute,
     systemdUnitsQueryOptions,
-} from "#ui/systemd-queries";
-import { useRouteAgent } from "#ui/use-active-agent";
-import { SystemdRouteError } from "#ui/components/systemd/systemd-states";
+} from "#ui/features/systemd/systemd-queries.ts";
+import { useRouteAgent } from "#ui/features/agents/use-active-agent.ts";
+import { SystemdRouteError } from "#ui/features/systemd/systemd-states.tsx";
 import {
     SystemdUnitList,
     systemdUnitListSearchSchema,
-} from "#ui/components/systemd/unit-list";
+} from "#ui/features/systemd/unit-list.tsx";
 
 /** The system manager, shared by the loader and the page so both ask the same manager. */
 const SYSTEM_SCOPE = { type: "system" } as const;

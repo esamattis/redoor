@@ -1,6 +1,6 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
 
-import { loadSystemdRoute } from "#ui/systemd-queries";
+import { loadSystemdRoute } from "#ui/features/systemd/systemd-queries.ts";
 
 export const Route = createFileRoute("/_app/agents/$deviceName/systemd/")({
     /**

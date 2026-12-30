@@ -1,8 +1,8 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 
-import { ApiClient } from "#ui/api-client";
-import type { Agent } from "#ui/api-client";
+import { ApiClient } from "#ui/api/api-client.ts";
+import type { Agent } from "#ui/api/api-client.ts";
 import { $ } from "zx";
 import { expect, test } from "./fixtures";
 import {

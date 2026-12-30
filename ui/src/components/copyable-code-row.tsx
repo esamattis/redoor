@@ -1,7 +1,7 @@
 import * as React from "react";
 import { Link } from "@tanstack/react-router";
-import type { browserRoute } from "#ui/browser-route";
-import { Button } from "#ui/components/button";
+import type { browserRoute } from "#ui/state/browser-route.ts";
+import { Button } from "./button.tsx";
 import { Check, Copy } from "lucide-react";
 
 /** Writes text to the clipboard, with a textarea fallback when the async API is unavailable. */

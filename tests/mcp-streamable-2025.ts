@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { decodeJsonResponse } from "#ui/api-transport";
+import { decodeJsonResponse } from "#ui/api/api-transport.ts";
 import type { JsonObject } from "./mcp-client";
 
 /** The live MCP fixture the Streamable HTTP 2025-11-25 tests run against. */

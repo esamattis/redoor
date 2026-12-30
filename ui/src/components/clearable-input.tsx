@@ -1,8 +1,8 @@
 import * as React from "react";
 import { X } from "lucide-react";
 
-import { IconButton } from "#ui/components/icon-button";
-import { InputControl } from "#ui/components/input-control";
+import { IconButton } from "./icon-button.tsx";
+import { InputControl } from "./input-control.tsx";
 
 /**
  * Gives filter-style inputs a one-click reset, because clearing a short query by selecting

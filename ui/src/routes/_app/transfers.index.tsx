@@ -2,10 +2,10 @@ import { createFileRoute } from "@tanstack/react-router";
 import { ArrowLeftRight } from "lucide-react";
 import { useSuspenseQuery } from "@tanstack/react-query";
 
-import { TransferList } from "#ui/components/transfer-list";
-import { ResumableTransfers } from "#ui/components/resumable-transfers";
-import { transfersQueryOptions } from "#ui/queries";
-import { useAgents } from "#ui/use-agents";
+import { TransferList } from "#ui/features/transfers/transfer-list.tsx";
+import { ResumableTransfers } from "#ui/features/transfers/resumable-transfers.tsx";
+import { transfersQueryOptions } from "#ui/features/transfers/transfer-queries.ts";
+import { useAgents } from "#ui/features/agents/use-agents.ts";
 
 export const Route = createFileRoute("/_app/transfers/")({
     component: TransfersPage,

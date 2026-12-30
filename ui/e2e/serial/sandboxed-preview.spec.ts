@@ -3,8 +3,8 @@ import { expect, test } from "../fixtures";
 import type { Page } from "../fixtures";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { ApiClient } from "#ui/api-client";
-import { defaultUserState, userStateSchema } from "#ui/user-state";
+import { ApiClient } from "#ui/api/api-client.ts";
+import { defaultUserState, userStateSchema } from "#ui/state/user-state.ts";
 import {
     API_BASE_URL,
     WEB_BASE_URL,

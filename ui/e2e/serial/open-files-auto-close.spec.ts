@@ -2,9 +2,9 @@
 import path from "node:path";
 import { expect, test } from "../fixtures";
 
-import { ApiClient } from "#ui/api-client";
-import { defaultUserState, userStateSchema } from "#ui/user-state";
-import type { OpenFile } from "#ui/user-state";
+import { ApiClient } from "#ui/api/api-client.ts";
+import { defaultUserState, userStateSchema } from "#ui/state/user-state.ts";
+import type { OpenFile } from "#ui/state/user-state.ts";
 import {
     API_BASE_URL,
     WEB_BASE_URL,

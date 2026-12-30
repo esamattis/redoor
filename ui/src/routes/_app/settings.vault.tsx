@@ -16,32 +16,33 @@ import {
 
 import type { VaultSummary } from "#bindings/VaultSummary";
 import type { VaultSlotSummary } from "#bindings/VaultSlotSummary";
-import { Button } from "#ui/components/button";
-import { DetailCard } from "#ui/components/detail-card";
-import { IconButton } from "#ui/components/icon-button";
-import { Toast } from "#ui/components/toast";
+import { Button } from "#ui/components/button.tsx";
+import { DetailCard } from "#ui/components/detail-card.tsx";
+import { IconButton } from "#ui/components/icon-button.tsx";
+import { Toast } from "#ui/components/toast.tsx";
 import {
     LOCK_AFTER_OPTIONS,
     useVaultSession,
-} from "#ui/components/vault-dialog";
-import { RotateVaultDialog } from "#ui/components/vault/rotate-vault-dialog";
-import type { RotationIntent } from "#ui/components/vault/rotate-vault-dialog";
+} from "#ui/features/vault/vault-dialog.tsx";
+import { RotateVaultDialog } from "#ui/features/vault/rotate-vault-dialog.tsx";
+import type { RotationIntent } from "#ui/features/vault/rotate-vault-dialog.tsx";
 import {
     AddPassphraseDialog,
     AddPasskeyDialog,
     DestroyGenerationDialog,
     RenameVaultDialog,
     RestoreBackupDialog,
-} from "#ui/components/vault/vault-dialogs";
-import { VaultScan } from "#ui/components/vault/vault-scan";
-import type { ScannedVaultFile } from "#ui/components/vault/vault-scan";
-import { VaultSshKeys } from "#ui/components/vault/vault-ssh-keys";
-import { queryKeys, vaultStatusQueryOptions } from "#ui/queries";
-import { rewrapOlderSshKeys } from "#ui/vault/ssh-key-vault";
-import { fingerprint } from "#ui/vault/vault-crypto";
-import { vaultErrorMessage } from "#ui/vault/vault-errors";
-import { isPasskeySupported } from "#ui/vault/vault-passkeys";
-import { VaultUnlockCancelled } from "#ui/vault/vault-session";
+} from "#ui/features/vault/vault-dialogs.tsx";
+import { VaultScan } from "#ui/features/vault/vault-scan.tsx";
+import type { ScannedVaultFile } from "#ui/features/vault/vault-scan.tsx";
+import { VaultSshKeys } from "#ui/features/vault/vault-ssh-keys.tsx";
+import { queryKeys } from "#ui/api/query-cache.ts";
+import { vaultStatusQueryOptions } from "#ui/features/vault/vault-queries.ts";
+import { rewrapOlderSshKeys } from "#ui/features/vault/ssh-key-vault.ts";
+import { fingerprint } from "#ui/features/vault/vault-crypto.ts";
+import { vaultErrorMessage } from "#ui/features/vault/vault-errors.ts";
+import { isPasskeySupported } from "#ui/features/vault/vault-passkeys.ts";
+import { VaultUnlockCancelled } from "#ui/features/vault/vault-session.ts";
 
 export const Route = createFileRoute("/_app/settings/vault")({
     loader: async ({ context }) => {

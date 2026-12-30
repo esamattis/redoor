@@ -56,11 +56,27 @@ The application UI is in the `ui` dir
 
 It is a Tanstack Router application using file based routing.
 
+## File layout
+
+Code in `ui/src` is grouped by feature, in layers that only import downwards. `oxlint` enforces the direction:
+
+1. `routes/`: route definitions, loaders and page composition
+2. `shell/`: the chrome around every page, such as navigation, side menus, top bar and bottom drawer
+3. `features/<name>/`: everything one feature needs: components, hooks, queries, logic and tests. Features may import each other
+4. `api/` (REST client, query keys and cache helpers), `state/` (app-wide state, user state and URL builders) and `components/` (generic components that know no feature)
+5. `utils/`: helpers that know nothing about Redoor
+
+- Put new code in the feature it belongs to. Move it down to a shared layer only when it is generic, not merely because two features use it
+- Query options live in the feature's `*queries.ts`. Every cache key is defined in `queryKeys` in `ui/src/api/query-cache.ts`
+- Import from another directory with `#ui/` and from the same directory with `./`, always with the file extension. Do not add `index.ts` re-export files
+
+## Conventions
+
 Use TanStack Router route loaders for data that must be fetched immediately during navigation. Use TanStack Query for interactive page fetching and all mutations, and let loaders prime the Query cache when route data is shared with components.
 
 Never call the API client from `useEffect`. Effects may coordinate browser APIs and subscriptions, but server reads belong in route loaders or TanStack Query and server writes belong in TanStack Query mutations.
 
-Before reaching for local component state with `useState`, consider whether the state should be stored with `useHistoryEntryState` from `ui/src/history-entry-state.ts` so it is restored when the user navigates "back", or in the URL search params with `useSearch()` so it can be linked to.
+Before reaching for local component state with `useState`, consider whether the state should be stored with `useHistoryEntryState` from `ui/src/state/history-entry-state.ts` so it is restored when the user navigates "back", or in the URL search params with `useSearch()` so it can be linked to.
 
 Use Tailwind for styling.
 
@@ -70,7 +86,7 @@ Prefer container queries over viewport media queries for responsive layouts, inc
 
 Combine and conditionally apply class names with `cn` from `ui/src/utils/cn.ts`. Do not import from the `cn` package or call `createCn` directly; the shared helper registers project-specific class groups such as `text-code`.
 
-Always use the rest apis using `ui/src/api-client.ts`
+Always use the rest apis using `ui/src/api/api-client.ts`
 
 Never destructure props. Always to this with components:
 
@@ -94,4 +110,4 @@ Use `Tooltip` to clarify the purpose of most buttons and other form controls, es
 
 Do not use use plain <button> or <input> elements. Always use reusable component or create one.
 
-Reusable components (update this list when adding new ones): ActionMenu, ActionMenuButton, AgentLifecycle, AgentLifecycleMessages, AgentPowerControls, AgentRestartButton, AgentStatusDot, AgentUpgradeStatus, BrowserViewCard, Button, ChangePasswordButton, ChangePasswordDialog, ChangePasswordFlow, Checkbox, ClearableInput, ConfirmationDialog, ConflictBulkSelect, ContextMenu, ContextMenuItem, ContextMenuSeparator, CopyableCodeRow, CopyableGitRef, CopyablePath, CopyPathMenu, DecryptedDownloadMenuButton, DetailCard, DestinationRow, DeviceBreadcrumb, DeviceHeader, Dialog, DialogActions, FactItem, FileInput, FoldingSection, FreshUnlockFields, FullWindowToggle, HighlightedLines, HighlightedTokens, IconButton, IconLinkButton, InputControl, LanguageServerConfigDialog, LinkButton, LogViewer, NewPassphraseFields, OpenInBackgroundButton, OptionalTooltip, OverlayChromeLayout, Password, PasswordlessWarning, PathBreadcrumbs, ProvisioningStatusList, RadioCardGroup, RadioCardOption, RelativeTime, ResponsiveAnchoredDialog, RestartDialog, RunInTerminalButton, SearchButton, SearchField, SegmentedControl, Select, SidebarModeToggle, SideMenu, SignedInUser, SortableItem, SortableList, SshHostKeyRepinDialog, SshKeySetupDialog, Tab, TabbedBottomDrawer, TabList, TextField, TextareaControl, ThemeToggle, Toast, ToggleButton, TokenExpiryField, Tooltip, VaultDialog, ViewCardHeader, ZoomPanView
+Reusable components, from `ui/src/components`, `ui/src/shell` and `ui/src/features` (update this list when adding new ones): ActionMenu, ActionMenuButton, AgentLifecycle, AgentLifecycleMessages, AgentPowerControls, AgentRestartButton, AgentStatusDot, AgentUpgradeStatus, BrowserViewCard, Button, ChangePasswordButton, ChangePasswordDialog, ChangePasswordFlow, Checkbox, ClearableInput, ConfirmationDialog, ConflictBulkSelect, ContextMenu, ContextMenuItem, ContextMenuSeparator, CopyableCodeRow, CopyableGitRef, CopyablePath, CopyPathMenu, DecryptedDownloadMenuButton, DetailCard, DestinationRow, DeviceBreadcrumb, DeviceHeader, Dialog, DialogActions, FactItem, FileInput, FoldingSection, FreshUnlockFields, FullWindowToggle, HighlightedLines, HighlightedTokens, IconButton, IconLinkButton, InputControl, LanguageServerConfigDialog, LinkButton, LogViewer, NewPassphraseFields, OpenInBackgroundButton, OptionalTooltip, OverlayChromeLayout, Password, PasswordlessWarning, PathBreadcrumbs, ProvisioningStatusList, RadioCardGroup, RadioCardOption, RelativeTime, ResponsiveAnchoredDialog, RestartDialog, RunInTerminalButton, SearchButton, SearchField, SegmentedControl, Select, SidebarModeToggle, SideMenu, SignedInUser, SortableItem, SortableList, SshHostKeyRepinDialog, SshKeySetupDialog, Tab, TabbedBottomDrawer, TabList, TextField, TextareaControl, ThemeToggle, Toast, ToggleButton, TokenExpiryField, Tooltip, VaultDialog, ViewCardHeader, ZoomPanView

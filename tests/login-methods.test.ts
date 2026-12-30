@@ -16,8 +16,8 @@ import {
     onTestFinished,
 } from "vitest";
 
-import { ApiClient } from "#ui/api-client";
-import { ApiError } from "#ui/api-transport";
+import { ApiClient } from "#ui/api/api-client.ts";
+import { ApiError } from "#ui/api/api-transport.ts";
 import {
     ProcessManager,
     TEST_APP_NAME,

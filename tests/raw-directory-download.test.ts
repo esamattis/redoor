@@ -8,7 +8,7 @@ import {
     onTestFinished,
 } from "vitest";
 import type { TransferProgressEntry } from "#bindings/TransferProgressEntry";
-import type { Agent } from "#ui/api-client";
+import type { Agent } from "#ui/api/api-client.ts";
 
 import fs from "node:fs/promises";
 import { createServer } from "node:net";

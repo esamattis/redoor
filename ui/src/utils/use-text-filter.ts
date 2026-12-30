@@ -1,5 +1,5 @@
 import React from "react";
-import { TextFilter } from "#ui/utils/text-filter";
+import { TextFilter } from "./text-filter.ts";
 
 /**
  * Parses the query of a filter field for the list it narrows. The filter follows the query

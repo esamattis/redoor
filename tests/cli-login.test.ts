@@ -13,8 +13,8 @@ import { existsSync } from "node:fs";
 import { hostname } from "node:os";
 import path from "node:path";
 
-import { ApiClient } from "#ui/api-client";
-import { ApiError } from "#ui/api-transport";
+import { ApiClient } from "#ui/api/api-client.ts";
+import { ApiError } from "#ui/api/api-transport.ts";
 import type { AccessTokenResponse } from "#bindings/AccessTokenResponse";
 import type { AccessTokenSecretResponse } from "#bindings/AccessTokenSecretResponse";
 import type { ApproveCliLoginResponse } from "#bindings/ApproveCliLoginResponse";

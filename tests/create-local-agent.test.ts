@@ -12,8 +12,8 @@ import { join } from "node:path";
 import type { CreateLocalAgentRequest } from "#bindings/CreateLocalAgentRequest";
 import type { CreateSshAgentRequest } from "#bindings/CreateSshAgentRequest";
 import type { UpdateLocalAgentRequest } from "#bindings/UpdateLocalAgentRequest";
-import { ApiClient } from "#ui/api-client";
-import type { ApiError } from "#ui/api-transport";
+import { ApiClient } from "#ui/api/api-client.ts";
+import type { ApiError } from "#ui/api/api-transport.ts";
 import {
     ProcessManager,
     TempFileManager,

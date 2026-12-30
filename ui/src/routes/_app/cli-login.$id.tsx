@@ -20,23 +20,24 @@ import { z } from "zod";
 import type { ApproveCliLoginRequest } from "#bindings/ApproveCliLoginRequest";
 import type { CliLoginResponse } from "#bindings/CliLoginResponse";
 import type { DeviceScope } from "#bindings/DeviceScope";
-import { ApiError } from "#ui/api-transport";
-import { cliLoginQueryOptions, queryKeys } from "#ui/queries";
-import { useAgents } from "#ui/use-agents";
-import { useFreshLogin } from "#ui/use-fresh-login";
+import { ApiError } from "#ui/api/api-transport.ts";
+import { cliLoginQueryOptions } from "#ui/features/account/account-queries.ts";
+import { queryKeys } from "#ui/api/query-cache.ts";
+import { useAgents } from "#ui/features/agents/use-agents.ts";
+import { useFreshLogin } from "#ui/features/account/use-fresh-login.ts";
 import {
     AccessTokenPolicyFields,
     buildAccessTokenPolicyDraft,
     expiresAtFor,
     TokenExpiryField,
     tokenFormSearchSchema,
-} from "#ui/components/access-token-policy";
-import type { TokenAgents } from "#ui/components/access-token-policy";
-import { Button } from "#ui/components/button";
-import { FactItem } from "#ui/components/fact-item";
-import { TextField } from "#ui/components/text-field";
-import { cn } from "#ui/utils/cn";
-import { getErrorMessage } from "#ui/utils/error";
+} from "#ui/features/account/access-token-policy.tsx";
+import type { TokenAgents } from "#ui/features/account/access-token-policy.tsx";
+import { Button } from "#ui/components/button.tsx";
+import { FactItem } from "#ui/components/fact-item.tsx";
+import { TextField } from "#ui/components/text-field.tsx";
+import { cn } from "#ui/utils/cn.ts";
+import { getErrorMessage } from "#ui/utils/error.ts";
 
 /**
  * The approval form lives in the URL, including the typed code, because approving needs a

@@ -1,4 +1,4 @@
-import { ApiClient } from "#ui/api-client";
+import { ApiClient } from "#ui/api/api-client.ts";
 
 import { WEB_BASE_URL } from "./helpers";
 

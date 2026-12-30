@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
 
-import { ApiClient } from "#ui/api-client";
+import { ApiClient } from "#ui/api/api-client.ts";
 import type { Permission } from "#bindings/Permission";
 import {
     ALL_PERMISSIONS,

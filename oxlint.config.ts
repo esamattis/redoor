@@ -1,5 +1,47 @@
 import cloudflare from "@cloudflare/oxlint-config";
 import { defineConfig } from "oxlint";
+import type { OxlintOverride } from "oxlint";
+
+/** What each UI layer may not import, because it sits above it. See "File layout" in AGENTS.md. */
+const uiLayers = {
+    utils: ["api", "components", "state", "features", "shell", "routes"],
+    api: ["features", "shell", "routes"],
+    components: ["features", "shell", "routes"],
+    state: ["features", "shell", "routes"],
+    features: ["shell", "routes"],
+    shell: ["routes"],
+    routes: [],
+};
+
+/**
+ * Keeps UI imports pointing down the layers, since nothing else stops shared code from slowly
+ * growing dependencies on the features that use it. Parent-relative imports are refused too,
+ * as they would get past the check. Tests may reach up to exercise layers together.
+ */
+const uiLayerOverrides = Object.entries(uiLayers).map(
+    ([layer, above]): OxlintOverride => ({
+        files: [`ui/src/${layer}/**`],
+        excludeFiles: ["**/*.test.{ts,tsx}"],
+        rules: {
+            "no-restricted-imports": [
+                "error",
+                {
+                    patterns: [
+                        {
+                            group: ["../**"],
+                            message:
+                                "Use #ui/ to import from another directory.",
+                        },
+                        ...above.map((name) => ({
+                            group: [`#ui/${name}/**`],
+                            message: `ui/src/${layer} must not depend on ui/src/${name}.`,
+                        })),
+                    ],
+                },
+            ],
+        },
+    }),
+);
 
 export default defineConfig({
     ...cloudflare,
@@ -87,6 +129,7 @@ export default defineConfig({
     },
     overrides: [
         ...(cloudflare.overrides ?? []),
+        ...uiLayerOverrides,
         {
             files: ["tests/**", "ui/e2e/**"],
             rules: {
@@ -101,7 +144,7 @@ export default defineConfig({
             },
         },
         {
-            files: ["ui/src/api-client.ts"],
+            files: ["ui/src/api/api-client.ts"],
             rules: {
                 "max-lines": "off",
             },

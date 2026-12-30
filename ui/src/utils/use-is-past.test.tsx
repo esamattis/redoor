@@ -2,7 +2,7 @@
 
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
-import { useIsPast } from "./use-is-past";
+import { useIsPast } from "./use-is-past.ts";
 
 const MINUTE = 60_000;
 

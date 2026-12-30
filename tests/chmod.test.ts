@@ -3,8 +3,8 @@ import fs from "node:fs";
 import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import type { Agent } from "#ui/api-client";
-import type { ApiError } from "#ui/api-transport";
+import type { Agent } from "#ui/api/api-client.ts";
+import type { ApiError } from "#ui/api/api-transport.ts";
 import {
     ProcessManager,
     TempFileManager,

@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import type { ContentGrepEvent } from "#bindings/ContentGrepEvent";
 import type { LineExcerptsRequest } from "#bindings/LineExcerptsRequest";
-import type { Agent, ApiClient } from "#ui/api-client";
+import type { Agent, ApiClient } from "#ui/api/api-client.ts";
 import {
     ProcessManager,
     TempFileManager,

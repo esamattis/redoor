@@ -1,5 +1,5 @@
 import * as React from "react";
-import { cn } from "#ui/utils/cn";
+import { cn } from "#ui/utils/cn.ts";
 
 /** Keeps multiline text entry consistent with the other native form controls. */
 export function TextareaControl(

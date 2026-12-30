@@ -19,7 +19,7 @@ import {
     onTestFinished,
 } from "vitest";
 
-import type { Agent, ApiClient } from "#ui/api-client";
+import type { Agent, ApiClient } from "#ui/api/api-client.ts";
 import type { SystemdLingerResponse } from "#bindings/SystemdLingerResponse";
 import type { SystemdScope } from "#bindings/SystemdScope";
 import { FakeAgent } from "./fake-agent";

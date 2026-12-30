@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 
-import { TextFilter } from "#ui/utils/text-filter";
+import { TextFilter } from "./text-filter.ts";
 
 const paths = [
     "src/server.ts",

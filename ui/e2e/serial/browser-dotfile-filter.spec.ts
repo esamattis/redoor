@@ -2,7 +2,7 @@
 import { test, expect } from "../fixtures";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { ApiClient } from "#ui/api-client";
+import { ApiClient } from "#ui/api/api-client.ts";
 import {
     setupTestDir,
     teardownTestDir,

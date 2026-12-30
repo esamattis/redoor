@@ -3,8 +3,11 @@
 import React from "react";
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
-import { ShortcutRegistry, ShortcutRegistryContext } from "#ui/shortcuts";
-import { Dialog } from "./dialog";
+import {
+    ShortcutRegistry,
+    ShortcutRegistryContext,
+} from "#ui/utils/shortcuts.ts";
+import { Dialog } from "./dialog.tsx";
 
 afterEach(() => {
     cleanup();

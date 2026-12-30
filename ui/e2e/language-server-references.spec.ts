@@ -1,12 +1,13 @@
 import path from "node:path";
 
-import { ApiClient } from "#ui/api-client";
-import type { Agent } from "#ui/api-client";
+import { ApiClient } from "#ui/api/api-client.ts";
+import type { Agent } from "#ui/api/api-client.ts";
 import {
     languageServerTimeouts,
     startRequest,
-} from "#ui/language-server/config";
-import { defaultUserState, premadeLanguageServer } from "#ui/user-state";
+} from "#ui/features/language-server/config.ts";
+import { defaultUserState } from "#ui/state/user-state.ts";
+import { premadeLanguageServer } from "#ui/state/language-server-schema.ts";
 import { expect, test } from "./fixtures";
 import type { Page } from "./fixtures";
 import {

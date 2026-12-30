@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 
-import { formatKeyChord } from "./keyboard";
+import { formatKeyChord } from "./keyboard.ts";
 
 describe("formatKeyChord", () => {
     test("uses Ctrl and plus-joined words outside Apple platforms", () => {

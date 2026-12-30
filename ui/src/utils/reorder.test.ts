@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 
-import { moveKeyedItems, moveKeyedSubsequence } from "#ui/utils/reorder";
+import { moveKeyedItems, moveKeyedSubsequence } from "./reorder.ts";
 
 const keyOf = (item: { id: string }) => item.id;
 

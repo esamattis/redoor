@@ -25,9 +25,9 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import type { Transform } from "@dnd-kit/utilities";
-import { shortcutPriority, useShortcut } from "#ui/shortcuts";
-import { shouldIgnoreKeyboardShortcut } from "#ui/utils/keyboard";
-import type { ItemMove } from "#ui/utils/reorder";
+import { shortcutPriority, useShortcut } from "#ui/utils/shortcuts.ts";
+import { shouldIgnoreKeyboardShortcut } from "#ui/utils/keyboard.ts";
+import type { ItemMove } from "#ui/utils/reorder.ts";
 
 type SortableOrientation = "vertical" | "horizontal";
 

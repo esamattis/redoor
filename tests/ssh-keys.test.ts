@@ -9,8 +9,8 @@ import {
 import { dirname, join } from "node:path";
 import { describe, expect, onTestFinished, test } from "vitest";
 import { $ } from "zx";
-import { ApiClient } from "#ui/api-client";
-import { ApiError } from "#ui/api-transport";
+import { ApiClient } from "#ui/api/api-client.ts";
+import { ApiError } from "#ui/api/api-transport.ts";
 import {
     ALL_PERMISSIONS,
     VITEST_SERVER_PORT,

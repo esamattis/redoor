@@ -3,9 +3,9 @@ import { AlertTriangle, RefreshCw } from "lucide-react";
 import { useRouter } from "@tanstack/react-router";
 import type { ErrorComponentProps } from "@tanstack/react-router";
 import { z } from "zod";
-import { ApiError } from "#ui/api-transport";
-import { Button } from "#ui/components/button";
-import { FoldingSection } from "#ui/components/folding-section";
+import { ApiError } from "#ui/api/api-transport.ts";
+import { Button } from "./button.tsx";
+import { FoldingSection } from "./folding-section.tsx";
 
 /** True for browser network failures that never received an HTTP response. */
 function isNetworkError(cause: unknown): boolean {

@@ -13,7 +13,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { createReadStream } from "node:fs";
 import { createHash } from "node:crypto";
-import type { Agent, ApiClient } from "#ui/api-client";
+import type { Agent, ApiClient } from "#ui/api/api-client.ts";
 import type { ResumableTransfer } from "#bindings/ResumableTransfer";
 import {
     ProcessManager,

@@ -1,10 +1,6 @@
 import { describe, expect, test } from "vitest";
 
-import {
-    expandHomePath,
-    getBaseName,
-    validatePathComponent,
-} from "#ui/utils/path";
+import { expandHomePath, getBaseName, validatePathComponent } from "./path.ts";
 
 describe("validatePathComponent", () => {
     test("accepts an ordinary name", () => {

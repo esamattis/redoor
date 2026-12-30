@@ -13,8 +13,8 @@ import type { Socket } from 'node:net';
 
 import type { CreateSshAgentRequest } from "#bindings/CreateSshAgentRequest";
 import type { UpdateSshAgentRequest } from "#bindings/UpdateSshAgentRequest";
-import { ApiClient } from "#ui/api-client";
-import type { ApiError } from "#ui/api-transport";
+import { ApiClient } from "#ui/api/api-client.ts";
+import type { ApiError } from "#ui/api/api-transport.ts";
 import {
     ProcessManager,
     TempFileManager,

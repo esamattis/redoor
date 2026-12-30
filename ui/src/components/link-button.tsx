@@ -1,8 +1,8 @@
 import * as React from "react";
 import { createLink } from "@tanstack/react-router";
 
-import { getButtonClassName } from "#ui/components/button";
-import type { ButtonSize, ButtonVariant } from "#ui/components/button";
+import { getButtonClassName } from "./button.tsx";
+import type { ButtonSize, ButtonVariant } from "./button.tsx";
 
 type ButtonAnchorProps = React.ComponentPropsWithRef<"a"> & {
     variant?: ButtonVariant;

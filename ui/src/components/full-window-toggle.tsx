@@ -1,5 +1,5 @@
 import { Maximize2, Minimize2 } from "lucide-react";
-import { IconButton } from "#ui/components/icon-button";
+import { IconButton } from "./icon-button.tsx";
 
 /** Keeps full-window controls consistent while naming the surface they resize. */
 export function FullWindowToggle(props: {

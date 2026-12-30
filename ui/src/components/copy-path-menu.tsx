@@ -1,8 +1,8 @@
 import { Check, Copy } from "lucide-react";
 
-import { ActionMenu, ActionMenuButton } from "#ui/components/action-menu";
-import { useCopyFeedback } from "#ui/components/copyable-code-row";
-import { cn } from "#ui/utils/cn";
+import { ActionMenu, ActionMenuButton } from "./action-menu.tsx";
+import { useCopyFeedback } from "./copyable-code-row.tsx";
+import { cn } from "#ui/utils/cn.ts";
 
 /**
  * Reads a path relative to its repository, or null outside one and for the repository root

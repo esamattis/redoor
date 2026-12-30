@@ -1,100 +1,103 @@
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
-import { opensInEditor } from "#ui/vault/vault-path";
+import { opensInEditor } from "#ui/features/vault/vault-path.ts";
 import { createFileRoute, retainSearchParams } from "@tanstack/react-router";
 import type { ErrorComponentProps } from "@tanstack/react-router";
 import { useEffect } from "react";
 import type { ReactNode } from "react";
 import { useSetAtom } from "jotai";
-import { agentStartStatesAtom } from "#ui/agent-start-state";
-import type { ApiClient, Agent } from "#ui/api-client";
+import { agentStartStatesAtom } from "#ui/features/agents/agent-start-state.ts";
+import type { ApiClient, Agent } from "#ui/api/api-client.ts";
 import type { LsDirectoryResponse } from "#bindings/LsDirectoryResponse";
 import type { LsFileResponse } from "#bindings/LsFileResponse";
 import type { LsEntry } from "#bindings/LsEntry";
-import { isLsDirectoryResponse, isLsFileResponse } from "#ui/ls-response";
-import type { LsResponse } from "#ui/ls-response";
-import { browserSearchSchema } from "#ui/browser-search";
-import type { FileSortColumn } from "#ui/browser-search";
-import { useUserState } from "#ui/user-state";
-import { AgentLifecycle } from "#ui/components/agent-lifecycle";
-import { RouteError } from "#ui/components/route-error";
+import {
+    isLsDirectoryResponse,
+    isLsFileResponse,
+} from "#ui/api/ls-response.ts";
+import type { LsResponse } from "#ui/api/ls-response.ts";
+import { browserSearchSchema } from "#ui/features/files/browser-search.ts";
+import type { FileSortColumn } from "#ui/features/files/browser-search.ts";
+import { useUserState } from "#ui/state/user-state.ts";
+import { AgentLifecycle } from "#ui/features/agents/agent-lifecycle.tsx";
+import { RouteError } from "#ui/components/route-error.tsx";
 import {
     BrowserHeader,
     UnavailablePathState,
     gitTabHead,
-} from "#ui/components/browser/navigation";
+} from "#ui/features/files/navigation.tsx";
 import type {
     BrowserView,
     GitTabHead,
-} from "#ui/components/browser/navigation";
-import { ViewToolbarSlotProvider } from "#ui/components/browser/view-toolbar-slot";
-import { MissingPathCreationForm } from "#ui/components/browser/missing-path";
-import { DirectoryFilesActions } from "#ui/components/browser/directory-actions";
-import { SelectedFilesCard } from "#ui/components/browser/selected-files-card";
-import { FileList } from "#ui/components/browser/file-list";
-import { WaitingUploads } from "#ui/components/browser/upload-queue";
+} from "#ui/features/files/navigation.tsx";
+import { ViewToolbarSlotProvider } from "#ui/features/files/view-toolbar-slot.tsx";
+import { MissingPathCreationForm } from "#ui/features/files/missing-path.tsx";
+import { DirectoryFilesActions } from "#ui/features/files/directory-actions.tsx";
+import { SelectedFilesCard } from "#ui/features/transfers/selected-files-card.tsx";
+import { FileList } from "#ui/features/files/file-list.tsx";
+import { WaitingUploads } from "#ui/features/transfers/upload-queue-list.tsx";
 import {
     DirectoryDetailView,
     FileDetailView,
-} from "#ui/components/browser/metadata";
-import { RevisionDetailView } from "#ui/components/browser/revision-details";
-import { SyncView } from "#ui/components/browser/sync";
-import { GitDirectoryView, GitFileView } from "#ui/components/browser/git";
-import { GitView, WorktreeGitView } from "#ui/components/browser/git-view";
+} from "#ui/features/files/metadata.tsx";
+import { RevisionDetailView } from "#ui/features/git/revision-details.tsx";
+import { SyncView } from "#ui/features/transfers/sync.tsx";
+import { GitDirectoryView, GitFileView } from "#ui/features/git/git.tsx";
+import { GitView, WorktreeGitView } from "#ui/features/git/git-view.tsx";
 import {
     FileEditView,
     FileImageView,
     worktreeEditorProps,
-} from "#ui/components/browser/file-views";
+} from "#ui/features/editor/file-views.tsx";
 import {
     GitCommitView,
     RevisionBanner,
     RevisionListingNotice,
     revisionListing,
     revisionListingEntries,
-} from "#ui/components/browser/revision";
-import type { RevisionListing } from "#ui/components/browser/revision";
-import {
-    getImmediateParentPath,
-    getPathLoadError,
-    sortFileEntries,
-} from "#ui/components/browser/utils";
-import type { FileSort, PathLoadError } from "#ui/components/browser/utils";
+} from "#ui/features/git/revision.tsx";
+import type { RevisionListing } from "#ui/features/git/revision.tsx";
+import { getImmediateParentPath } from "#ui/utils/path.ts";
+import { getPathLoadError } from "#ui/features/files/path-load-error.ts";
+import { sortFileEntries } from "#ui/features/files/file-order.ts";
+import type { FileSort } from "#ui/features/files/file-order.ts";
+import type { PathLoadError } from "#ui/features/files/path-load-error.ts";
 import {
     agentAccountsQueryOptions,
     agentDetailsQueryOptions,
-    browserListingQueryOptions,
-    fetchQueryUncancelled,
-    fileContentQueryOptions,
-    gitContextQueryOptions,
     loadDeviceRouteAgent,
+} from "#ui/features/agents/agent-queries.ts";
+import {
+    browserListingQueryOptions,
+    fileContentQueryOptions,
     metadataQueryOptions,
-    queryKeys,
-} from "#ui/queries";
-import { useAgents, useRequiredAgent } from "#ui/use-agents";
-import { useBrowserRefreshTriggers } from "#ui/components/browser/refresh";
+} from "#ui/features/files/file-queries.ts";
+import { fetchQueryUncancelled, queryKeys } from "#ui/api/query-cache.ts";
+import { gitContextQueryOptions } from "#ui/features/git/git-queries.ts";
+import { useAgents, useRequiredAgent } from "#ui/features/agents/use-agents.ts";
+import { useBrowserRefreshTriggers } from "#ui/features/files/refresh.tsx";
 import type { MountPoint } from "#bindings/MountPoint";
 import type { GitContextResponse } from "#bindings/GitContextResponse";
 import type { GitDiffMode } from "#bindings/GitDiffMode";
 import {
     isEditableRevisionEntry,
     loadRevision,
-} from "#ui/browser-revision-loader";
-import { prefetchWorktreeGitView } from "#ui/browser-git-loader";
+} from "#ui/features/git/browser-revision-loader.ts";
+import { prefetchWorktreeGitView } from "#ui/features/git/browser-git-loader.ts";
 import {
     SystemdFileView,
     useSystemdFileTab,
-} from "#ui/components/systemd/file-view";
+} from "#ui/features/systemd/file-view.tsx";
 import {
     redirectOutsideWorktree,
     redirectUnusableSystemdView,
     replaceDefaultMarkdownPreview,
     replaceUnsupportedFileView,
     wantsFileContentView,
-} from "#ui/browser-view-redirects";
-import type { EditorLink } from "#ui/editor/editor-position";
-import { historyEntryKey } from "#ui/history-entry-state";
-import { getBaseName } from "#ui/utils/path";
-import { AgentUnavailableError } from "#ui/agent-unavailable";
+} from "#ui/features/files/browser-view-redirects.ts";
+import type { EditorLink } from "#ui/utils/editor-position.ts";
+import { historyEntryKey } from "#ui/state/history-entry-state.ts";
+import { getBaseName } from "#ui/utils/path.ts";
+import { AgentUnavailableError } from "#ui/features/agents/agent-unavailable.ts";
 
 /** What the route renders for a path that resolved to a file or a directory. */
 function resolvedData(agent: Agent, path: string, lsResult: LsResponse) {

@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vites
 import { WebSocketServer } from "ws";
 import { z } from "zod";
 
-import type { ApiClient } from "#ui/api-client";
+import type { ApiClient } from "#ui/api/api-client.ts";
 import {
     AGENT_PROTOCOL,
     FakeAgent,

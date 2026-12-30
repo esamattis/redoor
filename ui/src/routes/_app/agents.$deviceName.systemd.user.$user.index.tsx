@@ -3,14 +3,14 @@ import { createFileRoute } from "@tanstack/react-router";
 import {
     loadSystemdRoute,
     systemdUnitsQueryOptions,
-} from "#ui/systemd-queries";
-import { useRouteAgent } from "#ui/use-active-agent";
-import { SystemdRouteError } from "#ui/components/systemd/systemd-states";
+} from "#ui/features/systemd/systemd-queries.ts";
+import { useRouteAgent } from "#ui/features/agents/use-active-agent.ts";
+import { SystemdRouteError } from "#ui/features/systemd/systemd-states.tsx";
 import {
     SystemdUnitList,
     systemdUnitListSearchSchema,
-} from "#ui/components/systemd/unit-list";
-import { UserManagerHeader } from "#ui/components/systemd/user-manager";
+} from "#ui/features/systemd/unit-list.tsx";
+import { UserManagerHeader } from "#ui/features/systemd/user-manager.tsx";
 
 export const Route = createFileRoute(
     "/_app/agents/$deviceName/systemd/user/$user/",

@@ -3,7 +3,7 @@
 import { expect, test } from "../fixtures";
 import type { WebSocket as PlaywrightWebSocket } from "../fixtures";
 import { z } from "zod";
-import { ApiClient } from "#ui/api-client";
+import { ApiClient } from "#ui/api/api-client.ts";
 import { dragReorderRow } from "../reorder";
 import {
     API_BASE_URL,

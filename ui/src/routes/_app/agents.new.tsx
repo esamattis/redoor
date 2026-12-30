@@ -1,14 +1,15 @@
 import * as React from "react";
 import { useMutation, useSuspenseQuery } from "@tanstack/react-query";
-import { deviceRoute } from "#ui/browser-route";
+import { deviceRoute } from "#ui/state/browser-route.ts";
 import { createFileRoute, useRouter } from "@tanstack/react-router";
 
 import type { AgentInfoResponse } from "#bindings/AgentInfoResponse";
-import { ManagedAgentForm } from "#ui/components/managed-agent-form";
-import type { ManagedAgentSubmitRequest } from "#ui/components/managed-agent-form";
-import { SshKeySetupDialog } from "#ui/components/ssh-key-setup-dialog";
-import { agentsQueryOptions, serverInfoQueryOptions } from "#ui/queries";
-import { getErrorMessage } from "#ui/utils/error";
+import { ManagedAgentForm } from "#ui/features/agents/managed-agent-form.tsx";
+import type { ManagedAgentSubmitRequest } from "#ui/features/agents/managed-agent-form.tsx";
+import { SshKeySetupDialog } from "#ui/features/agents/ssh-key-setup-dialog.tsx";
+import { agentsQueryOptions } from "#ui/features/agents/agent-queries.ts";
+import { serverInfoQueryOptions } from "#ui/features/server/server-queries.ts";
+import { getErrorMessage } from "#ui/utils/error.ts";
 
 export const Route = createFileRoute("/_app/agents/new")({
     component: NewManagedAgentPage,

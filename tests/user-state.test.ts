@@ -9,7 +9,7 @@ import {
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
-import { ApiClient } from "#ui/api-client";
+import { ApiClient } from "#ui/api/api-client.ts";
 import {
     ProcessManager,
     TEST_APP_NAME,

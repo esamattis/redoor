@@ -7,8 +7,8 @@ import {
     startServerAndAgent,
     waitForValue,
 } from "./test-utils";
-import type { Agent, ApiClient } from "#ui/api-client";
-import { browserRoute } from "#ui/browser-route";
+import type { Agent, ApiClient } from "#ui/api/api-client.ts";
+import { browserRoute } from "#ui/state/browser-route.ts";
 
 const processManager = new ProcessManager();
 

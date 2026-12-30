@@ -10,8 +10,8 @@ import {
 } from "vitest";
 import type { AgentDetailsResponse } from "#bindings/AgentDetailsResponse";
 import type { BinaryIdentity } from "#bindings/BinaryIdentity";
-import type { Agent, ApiClient } from '#ui/api-client';
-import { ApiError } from "#ui/api-transport";
+import type { Agent, ApiClient } from "#ui/api/api-client.ts";
+import { ApiError } from "#ui/api/api-transport.ts";
 import { FakeAgent } from "./fake-agent";
 import {
     ProcessManager,

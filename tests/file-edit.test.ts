@@ -1,8 +1,8 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
-import type { ApiClient, Agent } from "#ui/api-client";
-import { encodeFilesystemPath } from "#ui/api-paths";
+import type { ApiClient, Agent } from "#ui/api/api-client.ts";
+import { encodeFilesystemPath } from "#ui/api/api-paths.ts";
 import type { TransferProgressEntry } from "#bindings/TransferProgressEntry";
 import {
     ProcessManager,

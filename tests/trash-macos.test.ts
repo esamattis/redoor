@@ -10,7 +10,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
-import type { Agent } from "#ui/api-client";
+import type { Agent } from "#ui/api/api-client.ts";
 import {
     ProcessManager,
     TempFileManager,

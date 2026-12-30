@@ -23,39 +23,39 @@ import {
     Package,
     Unplug,
 } from "lucide-react";
-import type { Agent } from "#ui/api-client";
-import { browserRoute } from "#ui/browser-route";
+import type { Agent } from "#ui/api/api-client.ts";
+import { browserRoute } from "#ui/state/browser-route.ts";
 import type { AgentDetailsResponse } from "#bindings/AgentDetailsResponse";
-import { agentStartStatesAtom } from "#ui/agent-start-state";
+import { agentStartStatesAtom } from "#ui/features/agents/agent-start-state.ts";
 import {
     agentTabLocationsAtom,
     getAgentTabLocation,
-} from "#ui/agent-tab-locations";
+} from "#ui/features/agents/agent-tab-locations.ts";
 import {
     AgentLifecycleMessages,
     ProvisioningStatusList,
     useAgentLifecyclePhase,
-} from "#ui/components/agent-lifecycle";
-import { BinaryIdentityFields } from "#ui/components/binary-identity";
-import { CopyablePath } from "#ui/components/copyable-code-row";
-import { DetailCard } from "#ui/components/detail-card";
-import { DeviceHeader } from "#ui/components/device-header";
-import { UpgradeButton } from "#ui/components/upgrade-button";
+} from "#ui/features/agents/agent-lifecycle.tsx";
+import { BinaryIdentityFields } from "#ui/features/server/binary-identity.tsx";
+import { CopyablePath } from "#ui/components/copyable-code-row.tsx";
+import { DetailCard } from "#ui/components/detail-card.tsx";
+import { DeviceHeader } from "#ui/features/agents/device-header.tsx";
+import { UpgradeButton } from "#ui/features/agents/upgrade-button.tsx";
 import {
     AgentUpgradeStatus,
     isUpgradeInProgress,
-} from "#ui/components/agent-upgrade-status";
-import { provisioningStatusStoreAtom } from "#ui/provisioning-status";
-import { RouteError } from "#ui/components/route-error";
+} from "#ui/features/agents/agent-upgrade-status.tsx";
+import { provisioningStatusStoreAtom } from "#ui/features/agents/provisioning-status.ts";
+import { RouteError } from "#ui/components/route-error.tsx";
 import {
     agentDetailsQueryOptions,
     agentUpgradeQueryOptions,
-    queryKeys,
-    serverInfoQueryOptions,
-} from "#ui/queries";
-import { useRouteAgent } from "#ui/use-active-agent";
-import { formatAgentRecency, useNow } from "#ui/utils/agent-time";
-import { formatSize } from "#ui/utils/path";
+} from "#ui/features/agents/agent-queries.ts";
+import { queryKeys } from "#ui/api/query-cache.ts";
+import { serverInfoQueryOptions } from "#ui/features/server/server-queries.ts";
+import { useRouteAgent } from "#ui/features/agents/use-active-agent.ts";
+import { formatAgentRecency, useNow } from "#ui/features/agents/agent-time.ts";
+import { formatSize } from "#ui/utils/path.ts";
 
 const HIDDEN_MOUNT_TYPES = new Set([
     "devpts",

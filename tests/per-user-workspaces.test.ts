@@ -4,8 +4,8 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import WebSocket from "ws";
 
-import { ApiClient } from "#ui/api-client";
-import { ApiError } from "#ui/api-transport";
+import { ApiClient } from "#ui/api/api-client.ts";
+import { ApiError } from "#ui/api/api-transport.ts";
 import {
     ProcessManager,
     TempFileManager,

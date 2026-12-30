@@ -2,8 +2,8 @@
 import { test, expect } from "../fixtures";
 import type { Page } from "../fixtures";
 import fs from "node:fs/promises";
-import { ApiClient } from "#ui/api-client";
-import { userStateSchema } from "#ui/user-state";
+import { ApiClient } from "#ui/api/api-client.ts";
+import { userStateSchema } from "#ui/state/user-state.ts";
 import path from "node:path";
 import {
     setupTestDir,

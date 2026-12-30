@@ -14,11 +14,7 @@
         "#bindings/*": "./bindings/*.ts",
         "#error-utils": "./error-utils.ts",
         "#test-ports": "./test-ports.ts",
-        "#ui/*": "./ui/src/*.ts",
-        "#ui/components/*": "./ui/src/components/*.tsx",
-        "#ui/editor/*": "./ui/src/editor/*.ts",
-        "#ui/terminal/*": "./ui/src/terminal/*.ts",
-        "#ui/utils/*": "./ui/src/utils/*.ts"
+        "#ui/*": "./ui/src/*"
     },
     "scripts": {
         "vite": "vite ./ui",

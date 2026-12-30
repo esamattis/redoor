@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { onTestFinished } from "vitest";
 import WebSocket from "ws";
 import { z } from "zod";
-import type { Agent, ApiClient } from "#ui/api-client";
+import type { Agent, ApiClient } from "#ui/api/api-client.ts";
 import type { LanguageServerEvent } from "#bindings/LanguageServerEvent";
 import type { LanguageServerInfo } from "#bindings/LanguageServerInfo";
 import type { StartLanguageServerRequest } from "#bindings/StartLanguageServerRequest";

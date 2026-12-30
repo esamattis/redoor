@@ -1,15 +1,15 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { deviceRoute } from "#ui/browser-route";
+import { deviceRoute } from "#ui/state/browser-route.ts";
 import { AlertCircle, HardDrive } from "lucide-react";
 
-import { LinkButton } from "#ui/components/link-button";
-import { LogViewer } from "#ui/components/log-viewer";
+import { LinkButton } from "#ui/components/link-button.tsx";
+import { LogViewer } from "#ui/features/server/log-viewer.tsx";
 import {
     agentLoggingLevelQueryOptions,
     loadDeviceRouteAgent,
-    queryKeys,
-} from "#ui/queries";
-import { useRouteAgent } from "#ui/use-active-agent";
+} from "#ui/features/agents/agent-queries.ts";
+import { queryKeys } from "#ui/api/query-cache.ts";
+import { useRouteAgent } from "#ui/features/agents/use-active-agent.ts";
 
 export const Route = createFileRoute("/_app/agents/$deviceName/logs")({
     loader: async ({ context, parentMatchPromise }) => {

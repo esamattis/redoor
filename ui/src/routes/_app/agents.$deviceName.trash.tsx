@@ -13,24 +13,26 @@ import {
 import { ArchiveRestore, Trash2 } from "lucide-react";
 
 import type { TrashItem } from "#bindings/TrashItem";
-import type { Agent } from "#ui/api-client";
-import { Button } from "#ui/components/button";
-import { ConfirmationDialog } from "#ui/components/confirmation-dialog";
-import { Dialog } from "#ui/components/dialog";
-import { DialogActions } from "#ui/components/dialog-actions";
-import { RouteError } from "#ui/components/route-error";
-import { TextField } from "#ui/components/text-field";
-import { joinBrowserPath } from "#ui/components/browser/utils";
-import { getErrorMessage } from "#ui/utils/error";
+import type { Agent } from "#ui/api/api-client.ts";
+import { Button } from "#ui/components/button.tsx";
+import { ConfirmationDialog } from "#ui/components/confirmation-dialog.tsx";
+import { Dialog } from "#ui/components/dialog.tsx";
+import { DialogActions } from "#ui/components/dialog-actions.tsx";
+import { RouteError } from "#ui/components/route-error.tsx";
+import { TextField } from "#ui/components/text-field.tsx";
+import { joinBrowserPath } from "#ui/utils/path.ts";
+import { getErrorMessage } from "#ui/utils/error.ts";
 import {
     agentDetailsQueryOptions,
+    loadDeviceRouteAgent,
+} from "#ui/features/agents/agent-queries.ts";
+import {
     fetchQueryUncancelled,
     invalidateAgentData,
-    loadDeviceRouteAgent,
-    trashQueryOptions,
-} from "#ui/queries";
-import { useRouteAgent } from "#ui/use-active-agent";
-import { browserRoute, deviceRoute } from "#ui/browser-route";
+} from "#ui/api/query-cache.ts";
+import { trashQueryOptions } from "#ui/features/files/file-queries.ts";
+import { useRouteAgent } from "#ui/features/agents/use-active-agent.ts";
+import { browserRoute, deviceRoute } from "#ui/state/browser-route.ts";
 
 type TrashRow = TrashItem & { locationId: string; locationPath: string };
 

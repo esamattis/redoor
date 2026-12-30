@@ -6,8 +6,8 @@ import { fileURLToPath } from "node:url";
 import { expect } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 import { z } from "zod";
-import { ApiClient } from "#ui/api-client";
-import { encodeFilesystemPath } from "#ui/api-paths";
+import { ApiClient } from "#ui/api/api-client.ts";
+import { encodeFilesystemPath } from "#ui/api/api-paths.ts";
 import { testPorts } from "#test-ports";
 
 export { encodeFilesystemPath };

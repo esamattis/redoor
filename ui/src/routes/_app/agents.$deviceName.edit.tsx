@@ -1,31 +1,28 @@
 import * as React from "react";
-import { deviceRoute } from "#ui/browser-route";
+import { deviceRoute } from "#ui/state/browser-route.ts";
 import { useMutation, useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, redirect, useRouter } from "@tanstack/react-router";
 import { Trash2 } from "lucide-react";
-import { Button } from "#ui/components/button";
+import { Button } from "#ui/components/button.tsx";
 
-import { ConfirmationDialog } from "#ui/components/confirmation-dialog";
-import { DeviceBreadcrumb } from "#ui/components/device-header";
-import { ManagedAgentForm } from "#ui/components/managed-agent-form";
-import type {
-    ManagedAgentKind,
-    ManagedAgentSubmitRequest,
-} from "#ui/components/managed-agent-form";
-import { SshKeySection } from "#ui/components/ssh-key-section";
-import { TerminalEnvSection } from "#ui/components/terminal-env-section";
-import { Toast } from "#ui/components/toast";
+import { ConfirmationDialog } from "#ui/components/confirmation-dialog.tsx";
+import { DeviceBreadcrumb } from "#ui/features/agents/device-header.tsx";
+import { ManagedAgentForm } from "#ui/features/agents/managed-agent-form.tsx";
+import type { ManagedAgentKind } from "#ui/features/agents/managed-agent-types.ts";
+import type { ManagedAgentSubmitRequest } from "#ui/features/agents/managed-agent-form.tsx";
+import { SshKeySection } from "#ui/features/agents/ssh-key-section.tsx";
+import { TerminalEnvSection } from "#ui/features/terminal/terminal-env-section.tsx";
+import { Toast } from "#ui/components/toast.tsx";
 import {
     agentConfigurationQueryOptions,
     agentsQueryOptions,
-    fetchQueryUncancelled,
     loadDeviceRouteAgent,
-    queryKeys,
-    serverInfoQueryOptions,
-} from "#ui/queries";
-import { useRouteAgent } from "#ui/use-active-agent";
-import { currentSshKeyFileKey } from "#ui/vault/ssh-key-vault";
-import { vaultErrorMessage } from "#ui/vault/vault-errors";
+} from "#ui/features/agents/agent-queries.ts";
+import { fetchQueryUncancelled, queryKeys } from "#ui/api/query-cache.ts";
+import { serverInfoQueryOptions } from "#ui/features/server/server-queries.ts";
+import { useRouteAgent } from "#ui/features/agents/use-active-agent.ts";
+import { currentSshKeyFileKey } from "#ui/features/vault/ssh-key-vault.ts";
+import { vaultErrorMessage } from "#ui/features/vault/vault-errors.ts";
 
 export const Route = createFileRoute("/_app/agents/$deviceName/edit")({
     loader: async ({ context, parentMatchPromise }) => {

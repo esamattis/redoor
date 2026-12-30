@@ -1,7 +1,7 @@
 import * as React from "react";
 
-import { OptionalTooltip } from "#ui/components/tooltip";
-import type { ControlTooltipProps } from "#ui/components/tooltip";
+import { OptionalTooltip } from "./tooltip.tsx";
+import type { ControlTooltipProps } from "./tooltip.tsx";
 
 /**
  * Wraps tabs in a `tablist` that supports the conventional horizontal arrow navigation, so

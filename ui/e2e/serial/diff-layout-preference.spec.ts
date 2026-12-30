@@ -4,8 +4,8 @@ import path from "node:path";
 import { $ } from "zx";
 import { expect, test } from "../fixtures";
 
-import { ApiClient } from "#ui/api-client";
-import { defaultUserState } from "#ui/user-state";
+import { ApiClient } from "#ui/api/api-client.ts";
+import { defaultUserState } from "#ui/state/user-state.ts";
 import {
     API_BASE_URL,
     WEB_BASE_URL,

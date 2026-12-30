@@ -1,8 +1,8 @@
 import * as React from "react";
 import { Eye, EyeOff } from "lucide-react";
 
-import { InputControl } from "#ui/components/input-control";
-import { Tooltip } from "#ui/components/tooltip";
+import { InputControl } from "./input-control.tsx";
+import { Tooltip } from "./tooltip.tsx";
 
 /**
  * Password field with an inline reveal toggle so users can verify what they typed

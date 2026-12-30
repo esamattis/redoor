@@ -6,8 +6,8 @@ import type { ContentGrepEvent } from "#bindings/ContentGrepEvent";
 import type { FileSearchEvent } from "#bindings/FileSearchEvent";
 import type { FindRequest } from "#bindings/FindRequest";
 import type { GrepRequest } from "#bindings/GrepRequest";
-import type { Agent, ApiClient } from "#ui/api-client";
-import { encodeFilesystemPath } from "#ui/api-paths";
+import type { Agent, ApiClient } from "#ui/api/api-client.ts";
+import { encodeFilesystemPath } from "#ui/api/api-paths.ts";
 import {
     escapeRegExp,
     ProcessManager,

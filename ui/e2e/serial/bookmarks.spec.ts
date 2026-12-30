@@ -3,7 +3,7 @@ import { test, expect } from "../fixtures";
 import path from "node:path";
 import { BackgroundTabs } from "../background-tabs";
 import { dragReorderRow } from "../reorder";
-import { ApiClient } from "#ui/api-client";
+import { ApiClient } from "#ui/api/api-client.ts";
 import {
     setupTestDir,
     teardownTestDir,

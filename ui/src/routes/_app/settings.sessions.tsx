@@ -12,15 +12,16 @@ import {
 } from "lucide-react";
 
 import type { BrowserSession } from "#bindings/BrowserSession";
-import { browserSessionsQueryOptions, queryKeys } from "#ui/queries";
-import { Button } from "#ui/components/button";
-import { ConfirmationDialog } from "#ui/components/confirmation-dialog";
-import { FactItem } from "#ui/components/fact-item";
-import { RelativeTime } from "#ui/components/relative-time";
-import { Toast } from "#ui/components/toast";
-import { cn } from "#ui/utils/cn";
-import { getErrorMessage } from "#ui/utils/error";
-import { describeUserAgent } from "#ui/utils/user-agent";
+import { browserSessionsQueryOptions } from "#ui/features/account/account-queries.ts";
+import { queryKeys } from "#ui/api/query-cache.ts";
+import { Button } from "#ui/components/button.tsx";
+import { ConfirmationDialog } from "#ui/components/confirmation-dialog.tsx";
+import { FactItem } from "#ui/components/fact-item.tsx";
+import { RelativeTime } from "#ui/components/relative-time.tsx";
+import { Toast } from "#ui/components/toast.tsx";
+import { cn } from "#ui/utils/cn.ts";
+import { getErrorMessage } from "#ui/utils/error.ts";
+import { describeUserAgent } from "#ui/utils/user-agent.ts";
 
 export const Route = createFileRoute("/_app/settings/sessions")({
     loader: async ({ context }) => {

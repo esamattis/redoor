@@ -18,8 +18,8 @@ import { z } from "zod";
 import { onTestFinished } from "vitest";
 import { $ } from "zx";
 import type { UpdateSshAgentRequest } from "#bindings/UpdateSshAgentRequest";
-import { ApiClient } from "#ui/api-client";
-import { ApiError } from "#ui/api-transport";
+import { ApiClient } from "#ui/api/api-client.ts";
+import { ApiError } from "#ui/api/api-transport.ts";
 import {
     ProcessManager,
     SERVER_PATH,

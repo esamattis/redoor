@@ -6,8 +6,8 @@ import {
     afterAll,
     onTestFinished,
 } from "vitest";
-import type { Agent } from "#ui/api-client";
-import { ApiClient } from "#ui/api-client";
+import type { Agent } from "#ui/api/api-client.ts";
+import { ApiClient } from "#ui/api/api-client.ts";
 import { writeFileSync, rmSync } from "node:fs";
 import {
     ProcessManager,

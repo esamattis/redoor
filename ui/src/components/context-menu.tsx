@@ -1,6 +1,6 @@
 import React from "react";
 
-import { Dialog } from "./dialog";
+import { Dialog } from "./dialog.tsx";
 
 /**
  * Positions a compact action list at the pointer so surfaces without a trigger

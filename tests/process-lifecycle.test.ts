@@ -12,7 +12,7 @@ import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { onTestFinished, describe, expect, test, vi } from "vitest";
 import { z } from "zod";
-import { ApiClient } from "#ui/api-client";
+import { ApiClient } from "#ui/api/api-client.ts";
 import {
     getAvailablePort,
     seedUserWorkspace,

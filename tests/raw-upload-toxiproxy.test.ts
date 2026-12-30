@@ -7,7 +7,7 @@ import {
     afterEach,
     onTestFinished,
 } from "vitest";
-import type { ApiClient, Agent } from "#ui/api-client";
+import type { ApiClient, Agent } from "#ui/api/api-client.ts";
 import type { TransferProgressEntry } from "#bindings/TransferProgressEntry";
 import fs from "node:fs/promises";
 

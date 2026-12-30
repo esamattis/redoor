@@ -13,7 +13,7 @@ import {
     createTerminalSession,
     openTerminal,
 } from "./terminal-test-utils";
-import type { Agent, ApiClient } from "#ui/api-client";
+import type { Agent, ApiClient } from "#ui/api/api-client.ts";
 
 const processManager = new ProcessManager();
 

@@ -1,8 +1,8 @@
 import * as React from "react";
-import { cn } from "#ui/utils/cn";
+import { cn } from "#ui/utils/cn.ts";
 
-import { OptionalTooltip } from "#ui/components/tooltip";
-import type { ControlTooltipProps } from "#ui/components/tooltip";
+import { OptionalTooltip } from "./tooltip.tsx";
+import type { ControlTooltipProps } from "./tooltip.tsx";
 
 type ToggleButtonVariant = "outline" | "subtle";
 

@@ -1,6 +1,6 @@
 import * as React from "react";
 
-import { shortcutPriority, useShortcut } from "#ui/shortcuts";
+import { shortcutPriority, useShortcut } from "./shortcuts.ts";
 
 /** Matches the controls a keyboard user can reach with Tab, which is what a trap must cycle. */
 export const focusableSelector =

@@ -31,7 +31,7 @@ For each patch:
 
 ## wterm internals the app relies on
 
-`ui/src/terminal/wterm.ts` reaches past wterm's public API. Recheck these against the new version:
+`ui/src/features/terminal/wterm.ts` reaches past wterm's public API. Recheck these against the new version:
 
 - `preserveOptionText` finds wterm's input through the host's only `<textarea>` and calls `terminal.focus()` to move it to the prompt before macOS Option text is inserted. Once the textarea patch is upstream this refocus may be unnecessary.
 - `GhosttyCore.load` gets `scrollbackLines`, not `scrollbackLimit`: the latter is a byte budget that trims history a whole page at a time. Make sure the option still means lines.

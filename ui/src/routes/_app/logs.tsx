@@ -1,10 +1,11 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 
-import { deviceRoute } from "#ui/browser-route";
-import { LogViewer } from "#ui/components/log-viewer";
-import { useAgents } from "#ui/use-agents";
-import { sortAgentsByName } from "#ui/utils/agents";
-import { queryKeys, serverLoggingLevelQueryOptions } from "#ui/queries";
+import { deviceRoute } from "#ui/state/browser-route.ts";
+import { LogViewer } from "#ui/features/server/log-viewer.tsx";
+import { useAgents } from "#ui/features/agents/use-agents.ts";
+import { sortAgentsByName } from "#ui/features/agents/agents.ts";
+import { queryKeys } from "#ui/api/query-cache.ts";
+import { serverLoggingLevelQueryOptions } from "#ui/features/server/server-queries.ts";
 
 export const Route = createFileRoute("/_app/logs")({
     loader: async ({ context }) => {

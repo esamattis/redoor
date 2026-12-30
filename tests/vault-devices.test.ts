@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import fs from "node:fs";
 import { join } from "node:path";
-import { ApiClient } from "#ui/api-client";
-import { ApiError } from "#ui/api-transport";
+import { ApiClient } from "#ui/api/api-client.ts";
+import { ApiError } from "#ui/api/api-transport.ts";
 import type { ApiErrorCode } from "#bindings/ApiErrorCode";
 import {
     buildNewVault,
@@ -11,8 +11,8 @@ import {
     openPassphraseSlot,
     openGenerations,
     proofFromRaw,
-} from "#ui/vault/vault-keys";
-import { unwrapForDevice, wrapForDevice } from "#ui/vault/vault-crypto";
+} from "#ui/features/vault/vault-keys.ts";
+import { unwrapForDevice, wrapForDevice } from "#ui/features/vault/vault-crypto.ts";
 import {
     ALL_PERMISSIONS,
     ProcessManager,

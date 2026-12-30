@@ -8,17 +8,18 @@ import {
 import { ArrowLeft, KeyRound } from "lucide-react";
 
 import type { AccessTokenResponse } from "#bindings/AccessTokenResponse";
-import { accessTokensQueryOptions, queryKeys } from "#ui/queries";
-import { useAgents } from "#ui/use-agents";
+import { accessTokensQueryOptions } from "#ui/features/account/account-queries.ts";
+import { queryKeys } from "#ui/api/query-cache.ts";
+import { useAgents } from "#ui/features/agents/use-agents.ts";
 import {
     AccessTokenPolicyFields,
     isExpired,
     useAccessTokenPolicyDraft,
-} from "#ui/components/access-token-policy";
-import { Button } from "#ui/components/button";
-import { LinkButton } from "#ui/components/link-button";
-import { Tooltip } from "#ui/components/tooltip";
-import { getErrorMessage } from "#ui/utils/error";
+} from "#ui/features/account/access-token-policy.tsx";
+import { Button } from "#ui/components/button.tsx";
+import { LinkButton } from "#ui/components/link-button.tsx";
+import { Tooltip } from "#ui/components/tooltip.tsx";
+import { getErrorMessage } from "#ui/utils/error.ts";
 
 export const Route = createFileRoute("/_app/settings/tokens/$tokenId/edit")({
     loader: async ({ context }) => {

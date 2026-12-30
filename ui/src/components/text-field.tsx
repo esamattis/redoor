@@ -1,5 +1,5 @@
 import * as React from "react";
-import { InputControl } from "#ui/components/input-control";
+import { InputControl } from "./input-control.tsx";
 
 /** Keeps form controls visually and accessibly consistent without hiding labels. */
 export function TextField(props: {

@@ -5,7 +5,7 @@ import { expect, test } from "../fixtures";
 import type { Page } from "../fixtures";
 import type { AgentConnectionStatus } from "#bindings/AgentConnectionStatus";
 import type { AgentListResponse } from "#bindings/AgentListResponse";
-import { ApiClient } from "#ui/api-client";
+import { ApiClient } from "#ui/api/api-client.ts";
 import {
     API_BASE_URL,
     deleteAllTerminalSessions,

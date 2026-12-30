@@ -1,10 +1,10 @@
 import React from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
-import { IconButton } from "#ui/components/icon-button";
-import { shortcutPriority, useShortcut } from "#ui/shortcuts";
-import { cn } from "#ui/utils/cn";
-import { useFocusTrap } from "#ui/utils/use-focus-trap";
+import { IconButton } from "./icon-button.tsx";
+import { shortcutPriority, useShortcut } from "#ui/utils/shortcuts.ts";
+import { cn } from "#ui/utils/cn.ts";
+import { useFocusTrap } from "#ui/utils/use-focus-trap.ts";
 
 /**
  * Provides consistent modal structure and dismissal behavior for UI workflows.

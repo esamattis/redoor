@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
 
-import type { ApiClient } from "#ui/api-client";
+import type { ApiClient } from "#ui/api/api-client.ts";
 import { FakeAgent } from "./fake-agent";
 import {
     ProcessManager,

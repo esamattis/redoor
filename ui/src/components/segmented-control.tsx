@@ -1,7 +1,7 @@
 import type { LucideIcon } from "lucide-react";
-import { cn } from "#ui/utils/cn";
+import { cn } from "#ui/utils/cn.ts";
 
-import { ToggleButton } from "#ui/components/toggle-button";
+import { ToggleButton } from "./toggle-button.tsx";
 
 /** Describes one mutually exclusive choice so every segment renders the same way. */
 export type SegmentedControlOption<Value extends string> = {

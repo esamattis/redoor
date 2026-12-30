@@ -8,7 +8,7 @@ import {
 } from "vitest";
 import fs from "node:fs/promises";
 import path from "node:path";
-import type { Agent } from "#ui/api-client";
+import type { Agent } from "#ui/api/api-client.ts";
 import {
     ProcessManager,
     TempFileManager,

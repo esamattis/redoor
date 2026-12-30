@@ -13,7 +13,7 @@ import { createServer } from 'node:http';
 import type { IncomingMessage, Server } from 'node:http';
 import { join } from "node:path";
 
-import { ApiClient } from "#ui/api-client";
+import { ApiClient } from "#ui/api/api-client.ts";
 import type { AccessTokenSecretResponse } from "#bindings/AccessTokenSecretResponse";
 import type { CliLoginResponse } from "#bindings/CliLoginResponse";
 import type { ErrorResponse } from "#bindings/ErrorResponse";

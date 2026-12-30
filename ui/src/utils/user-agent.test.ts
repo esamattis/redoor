@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { describeUserAgent } from "#ui/utils/user-agent";
+import { describeUserAgent } from "./user-agent.ts";
 
 describe("describeUserAgent", () => {
     it("names common browsers and their systems", () => {

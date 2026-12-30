@@ -1,13 +1,10 @@
 import React from "react";
 import { Check, Pencil } from "lucide-react";
 
-import {
-    CopyPathMenu,
-    repositoryRelativePath,
-} from "#ui/components/copy-path-menu";
-import { IconButton } from "#ui/components/icon-button";
-import { InputControl } from "#ui/components/input-control";
-import { expandHomePath } from "#ui/utils/path";
+import { CopyPathMenu, repositoryRelativePath } from "./copy-path-menu.tsx";
+import { IconButton } from "./icon-button.tsx";
+import { InputControl } from "./input-control.tsx";
+import { expandHomePath } from "#ui/utils/path.ts";
 
 /**
  * One ancestor segment the caller renders. The caller decides what opening a segment means,

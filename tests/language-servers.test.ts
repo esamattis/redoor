@@ -10,7 +10,7 @@ import {
     onTestFinished,
 } from "vitest";
 import WebSocket from "ws";
-import type { Agent, ApiClient } from "#ui/api-client";
+import type { Agent, ApiClient } from "#ui/api/api-client.ts";
 import {
     LanguageServerWindow,
     fakeServerRequest,

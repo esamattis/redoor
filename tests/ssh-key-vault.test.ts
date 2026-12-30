@@ -8,11 +8,11 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import type { ApiErrorCode } from "#bindings/ApiErrorCode";
-import { ApiClient } from "#ui/api-client";
-import { ApiError } from "#ui/api-transport";
-import { rewrapSshKey } from "#ui/vault/ssh-key-vault";
-import { buildDestroy, buildNewVault, buildRotation, fileKeyForHeader, newPassphraseKek, newSshKeySeal, openGenerations, openPassphraseSlot } from '#ui/vault/vault-keys';
-import type { UnlockedVault } from '#ui/vault/vault-keys';
+import { ApiClient } from "#ui/api/api-client.ts";
+import { ApiError } from "#ui/api/api-transport.ts";
+import { rewrapSshKey } from "#ui/features/vault/ssh-key-vault.ts";
+import { buildDestroy, buildNewVault, buildRotation, fileKeyForHeader, newPassphraseKek, newSshKeySeal, openGenerations, openPassphraseSlot } from "#ui/features/vault/vault-keys.ts";
+import type { UnlockedVault } from "#ui/features/vault/vault-keys.ts";
 import {
     ALL_PERMISSIONS,
     VITEST_SERVER_PORT,

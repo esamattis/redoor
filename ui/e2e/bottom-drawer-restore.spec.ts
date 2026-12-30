@@ -1,5 +1,5 @@
 import { expect, test } from "./fixtures";
-import { ApiClient } from "#ui/api-client";
+import { ApiClient } from "#ui/api/api-client.ts";
 import {
     API_BASE_URL,
     deleteIsolatedTerminalSessions,

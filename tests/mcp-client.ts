@@ -1,6 +1,6 @@
 import { onTestFinished } from "vitest";
 import { z } from "zod";
-import { decodeJsonResponse } from "#ui/api-transport";
+import { decodeJsonResponse } from "#ui/api/api-transport.ts";
 
 export const MCP_PROTOCOL_VERSION = "2026-07-28";
 

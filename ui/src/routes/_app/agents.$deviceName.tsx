@@ -1,18 +1,18 @@
 import { createFileRoute, Outlet } from "@tanstack/react-router";
 
-import { agentSearchSchema } from "#ui/agent-search";
-import { useReloadUnavailableRoutes } from "#ui/agent-unavailable";
-import { useRememberProvisioningStatus } from "#ui/provisioning-status";
-import { DeviceNotFound } from "#ui/components/device-not-found";
-import { ReferencesDialog } from "#ui/components/language-server/references-dialog";
-import { SearchDialog } from "#ui/components/search-dialog";
-import { RouteError } from "#ui/components/route-error";
+import { agentSearchSchema } from "#ui/features/search/agent-search.ts";
+import { useReloadUnavailableRoutes } from "#ui/features/agents/agent-unavailable.ts";
+import { useRememberProvisioningStatus } from "#ui/features/agents/provisioning-status.ts";
+import { DeviceNotFound } from "#ui/features/agents/device-not-found.tsx";
+import { ReferencesDialog } from "#ui/features/language-server/references-dialog.tsx";
+import { SearchDialog } from "#ui/features/search/search-dialog.tsx";
+import { RouteError } from "#ui/components/route-error.tsx";
 import {
     agentDetailsQueryOptions,
-    fetchQueryUncancelled,
     loadAgentByName,
-} from "#ui/queries";
-import { useAgent } from "#ui/use-agents";
+} from "#ui/features/agents/agent-queries.ts";
+import { fetchQueryUncancelled } from "#ui/api/query-cache.ts";
+import { useAgent } from "#ui/features/agents/use-agents.ts";
 
 export const Route = createFileRoute("/_app/agents/$deviceName")({
     validateSearch: agentSearchSchema,

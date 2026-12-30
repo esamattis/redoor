@@ -1,7 +1,7 @@
 import React from "react";
-import { cn } from "#ui/utils/cn";
-import { Dialog } from "./dialog";
-import { Tooltip } from "./tooltip";
+import { cn } from "#ui/utils/cn.ts";
+import { Dialog } from "./dialog.tsx";
+import { Tooltip } from "./tooltip.tsx";
 
 /**
  * Keeps compact groups of secondary actions behind one consistently anchored trigger.

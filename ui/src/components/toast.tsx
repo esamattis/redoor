@@ -1,6 +1,6 @@
 import React from "react";
 import { X } from "lucide-react";
-import { IconButton } from "#ui/components/icon-button";
+import { IconButton } from "./icon-button.tsx";
 
 type ToastTone = "info" | "success" | "error";
 

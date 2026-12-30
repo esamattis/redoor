@@ -1,5 +1,5 @@
-import { isPlainKey } from "#ui/utils/keyboard";
-import { shortcutPriority, useShortcut } from "#ui/shortcuts";
+import { isPlainKey } from "./keyboard.ts";
+import { shortcutPriority, useShortcut } from "./shortcuts.ts";
 
 /**
  * Moves focus through the current ordered elements returned by a component. A modal list

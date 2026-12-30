@@ -1,7 +1,7 @@
 import React from "react";
-import { Dialog } from "#ui/components/dialog";
-import type { DialogProps } from "#ui/components/dialog";
-import { useIsBelowBreakpoint } from "#ui/utils/use-breakpoint";
+import { Dialog } from "./dialog.tsx";
+import type { DialogProps } from "./dialog.tsx";
+import { useIsBelowBreakpoint } from "#ui/utils/use-breakpoint.ts";
 
 type ResponsiveAnchoredDialogProps = Omit<
     DialogProps,

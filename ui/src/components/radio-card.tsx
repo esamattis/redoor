@@ -1,7 +1,7 @@
 import * as React from "react";
 import { Info } from "lucide-react";
-import { cn } from "#ui/utils/cn";
-import { Tooltip } from "#ui/components/tooltip";
+import { cn } from "#ui/utils/cn.ts";
+import { Tooltip } from "./tooltip.tsx";
 
 /** Groups native radios without replacing their browser keyboard and form semantics. */
 export function RadioCardGroup(props: {

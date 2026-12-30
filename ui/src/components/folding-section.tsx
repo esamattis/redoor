@@ -1,6 +1,6 @@
 import React from "react";
 import { ChevronDown } from "lucide-react";
-import { Tooltip } from "#ui/components/tooltip";
+import { Tooltip } from "./tooltip.tsx";
 
 /**
  * Keeps optional controls collapsed until the user asks for them, so dense views stay readable.

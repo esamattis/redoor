@@ -3,12 +3,9 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { expect, test } from "../fixtures";
 import type { Page } from "../fixtures";
-import { ApiClient } from "#ui/api-client";
-import {
-    PREVIEW_APPROVAL_TTL_MS,
-    defaultUserState,
-    userStateSchema,
-} from "#ui/user-state";
+import { ApiClient } from "#ui/api/api-client.ts";
+import { PREVIEW_APPROVAL_TTL_MS } from "#ui/features/preview/preview-approval.ts";
+import { defaultUserState, userStateSchema } from "#ui/state/user-state.ts";
 import {
     API_BASE_URL,
     deviceBrowserUrl,

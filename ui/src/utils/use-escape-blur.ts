@@ -1,10 +1,10 @@
-import { shortcutPriority, useShortcut } from "#ui/shortcuts";
+import { shortcutPriority, useShortcut } from "./shortcuts.ts";
 import {
     isEditorInputTarget,
     isTerminalInputTarget,
     isTextEntryElement,
     isVimEditorTarget,
-} from "#ui/utils/keyboard";
+} from "./keyboard.ts";
 
 /**
  * Lets Escape leave ordinary text controls so keyboard users can return to the shell's

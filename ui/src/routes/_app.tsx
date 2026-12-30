@@ -1,15 +1,13 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import { AppShell } from "#ui/components/shell/app-shell";
-import {
-    agentsQueryOptions,
-    currentUserQueryOptions,
-    fetchQueryUncancelled,
-    serverInfoQueryOptions,
-    terminalSessionsQueryOptions,
-    transfersQueryOptions,
-} from "#ui/queries";
-import { userStateQueryOptions } from "#ui/user-state";
+import { AppShell } from "#ui/shell/app-shell.tsx";
+import { agentsQueryOptions } from "#ui/features/agents/agent-queries.ts";
+import { currentUserQueryOptions } from "#ui/features/account/account-queries.ts";
+import { fetchQueryUncancelled } from "#ui/api/query-cache.ts";
+import { serverInfoQueryOptions } from "#ui/features/server/server-queries.ts";
+import { terminalSessionsQueryOptions } from "#ui/features/terminal/terminal-queries.ts";
+import { transfersQueryOptions } from "#ui/features/transfers/transfer-queries.ts";
+import { userStateQueryOptions } from "#ui/state/user-state.ts";
 
 /**
  * Layout for every authenticated page. Keeping it a pathless route means `/login`

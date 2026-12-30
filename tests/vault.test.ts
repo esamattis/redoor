@@ -1,13 +1,13 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import fs from "node:fs";
 import { join } from "node:path";
-import type { Agent } from "#ui/api-client";
-import { ApiClient } from "#ui/api-client";
-import { ApiError } from "#ui/api-transport";
+import type { Agent } from "#ui/api/api-client.ts";
+import { ApiClient } from "#ui/api/api-client.ts";
+import { ApiError } from "#ui/api/api-transport.ts";
 import type { ApiErrorCode } from "#bindings/ApiErrorCode";
 import type { VaultUnlockMaterialResponse } from "#bindings/VaultUnlockMaterialResponse";
-import { buildDestroy, buildNewVault, buildRotation, currentProof, fileKeyForHeader, newPassphraseKek, newWriteKeys, openFreshSlots, openGenerations, openPassphraseSlot, passphraseSlot, proofFromRaw, rewrapKeys, wipeOpened } from '#ui/vault/vault-keys';
-import type { OpenedSlot, SlotKek, UnlockedVault } from '#ui/vault/vault-keys';
+import { buildDestroy, buildNewVault, buildRotation, currentProof, fileKeyForHeader, newPassphraseKek, newWriteKeys, openFreshSlots, openGenerations, openPassphraseSlot, passphraseSlot, proofFromRaw, rewrapKeys, wipeOpened } from "#ui/features/vault/vault-keys.ts";
+import type { OpenedSlot, SlotKek, UnlockedVault } from "#ui/features/vault/vault-keys.ts";
 import {
     deriveAuthProof,
     fromBase64Url,
@@ -17,7 +17,7 @@ import {
     randomBytes,
     toBase64Url,
     unwrapSlot,
-} from "#ui/vault/vault-crypto";
+} from "#ui/features/vault/vault-crypto.ts";
 import {
     ALL_PERMISSIONS,
     ProcessManager,

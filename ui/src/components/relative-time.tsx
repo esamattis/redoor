@@ -1,4 +1,4 @@
-import { Tooltip } from "#ui/components/tooltip";
+import { Tooltip } from "./tooltip.tsx";
 
 const relativeTimeFormat = new Intl.RelativeTimeFormat(undefined, {
     numeric: "auto",

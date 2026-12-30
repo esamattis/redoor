@@ -1,13 +1,13 @@
 import { createFileRoute, Outlet } from "@tanstack/react-router";
 
-import { loadSystemdRoute } from "#ui/systemd-queries";
-import { useRouteAgent } from "#ui/use-active-agent";
+import { loadSystemdRoute } from "#ui/features/systemd/systemd-queries.ts";
+import { useRouteAgent } from "#ui/features/agents/use-active-agent.ts";
 import {
     SystemdBlockedState,
     SystemdRouteError,
     systemdBlock,
-} from "#ui/components/systemd/systemd-states";
-import { SystemdLayout } from "#ui/components/systemd/systemd-layout";
+} from "#ui/features/systemd/systemd-states.tsx";
+import { SystemdLayout } from "#ui/features/systemd/systemd-layout.tsx";
 
 export const Route = createFileRoute("/_app/agents/$deviceName/systemd")({
     loader: async ({ context, parentMatchPromise }) => {

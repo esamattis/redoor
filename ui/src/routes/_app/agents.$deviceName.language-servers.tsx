@@ -3,16 +3,17 @@ import type { ErrorComponentProps } from "@tanstack/react-router";
 import { HardDrive } from "lucide-react";
 import { z } from "zod";
 
-import { deviceRoute } from "#ui/browser-route";
-import { LanguageServersView } from "#ui/components/language-server/servers-view";
-import { LinkButton } from "#ui/components/link-button";
-import { RouteError } from "#ui/components/route-error";
+import { deviceRoute } from "#ui/state/browser-route.ts";
+import { LanguageServersView } from "#ui/features/language-server/servers-view.tsx";
+import { LinkButton } from "#ui/components/link-button.tsx";
+import { RouteError } from "#ui/components/route-error.tsx";
 import {
     isLanguageServersUnsupportedError,
     languageServerListQueryOptions,
-} from "#ui/language-server/queries";
-import { fetchQueryUncancelled, loadDeviceRouteAgent } from "#ui/queries";
-import { useRouteAgent } from "#ui/use-active-agent";
+} from "#ui/features/language-server/queries.ts";
+import { fetchQueryUncancelled } from "#ui/api/query-cache.ts";
+import { loadDeviceRouteAgent } from "#ui/features/agents/agent-queries.ts";
+import { useRouteAgent } from "#ui/features/agents/use-active-agent.ts";
 
 export const Route = createFileRoute(
     "/_app/agents/$deviceName/language-servers",

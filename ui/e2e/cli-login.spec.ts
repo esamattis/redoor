@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import type { CliTokenDefaults } from "#bindings/CliTokenDefaults";
-import { ApiClient } from "#ui/api-client";
+import { ApiClient } from "#ui/api/api-client.ts";
 import { expect, test } from "./fixtures";
 import { ageSignIn, signInAgain, WEB_BASE_URL } from "./helpers";
 

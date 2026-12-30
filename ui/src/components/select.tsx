@@ -1,6 +1,6 @@
 import * as React from "react";
 import { ChevronDown } from "lucide-react";
-import { cn } from "#ui/utils/cn";
+import { cn } from "#ui/utils/cn.ts";
 
 type SelectProps = React.ComponentPropsWithRef<"select"> & {
     containerClassName?: string;

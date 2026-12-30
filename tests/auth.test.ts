@@ -4,7 +4,7 @@ import { hostname } from "node:os";
 
 import { join } from "node:path";
 
-import { ApiClient } from "#ui/api-client";
+import { ApiClient } from "#ui/api/api-client.ts";
 import {
     ProcessManager,
     TEST_AGENT_TOKEN,

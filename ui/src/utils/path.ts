@@ -119,3 +119,34 @@ export function formatSpeed(bytesPerSecond: number | null): string {
 
     return `${formatSize(bytesPerSecond)}/s`;
 }
+
+export function getImmediateParentPath(path: string): string | null {
+    const normalizedPath = path.replace(/\/+$/, "");
+
+    if (!normalizedPath.startsWith("/") || normalizedPath === "") return null;
+    const lastSlashIndex = normalizedPath.lastIndexOf("/");
+
+    return lastSlashIndex === 0 ? "/" : normalizedPath.slice(0, lastSlashIndex);
+}
+
+export function joinBrowserPath(directoryPath: string, fileName: string) {
+    if (directoryPath.endsWith("/")) {
+        return `${directoryPath}${fileName}`;
+    }
+
+    return `${directoryPath}/${fileName}`;
+}
+
+/**
+ * Detects self-nested destinations so Copy/Move can refuse a directory
+ * landing inside itself instead of starting a doomed transfer.
+ */
+export function isBrowserPathInside(parentPath: string, candidatePath: string) {
+    if (parentPath === candidatePath) {
+        return true;
+    }
+
+    const prefix = parentPath.endsWith("/") ? parentPath : `${parentPath}/`;
+
+    return candidatePath.startsWith(prefix);
+}

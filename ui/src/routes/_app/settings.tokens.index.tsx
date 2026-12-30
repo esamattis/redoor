@@ -15,8 +15,9 @@ import {
 import { z } from "zod";
 
 import type { AccessTokenResponse } from "#bindings/AccessTokenResponse";
-import { accessTokensQueryOptions, queryKeys } from "#ui/queries";
-import { useAgents } from "#ui/use-agents";
+import { accessTokensQueryOptions } from "#ui/features/account/account-queries.ts";
+import { queryKeys } from "#ui/api/query-cache.ts";
+import { useAgents } from "#ui/features/agents/use-agents.ts";
 import {
     AccessTokenPolicyFields,
     buildAccessTokenPolicyDraft,
@@ -28,23 +29,23 @@ import {
     permissionOrder,
     TokenExpiryField,
     tokenFormSearchSchema,
-} from "#ui/components/access-token-policy";
+} from "#ui/features/account/access-token-policy.tsx";
 import type {
     TokenAgents,
     TokenFormSearch,
-} from "#ui/components/access-token-policy";
-import { Button } from "#ui/components/button";
-import { ConfirmationDialog } from "#ui/components/confirmation-dialog";
-import { CopyableCodeRow } from "#ui/components/copyable-code-row";
-import { Dialog } from "#ui/components/dialog";
-import { DialogActions } from "#ui/components/dialog-actions";
-import { FactItem } from "#ui/components/fact-item";
-import { LinkButton } from "#ui/components/link-button";
-import { RelativeTime } from "#ui/components/relative-time";
-import { Toast } from "#ui/components/toast";
-import { Tooltip } from "#ui/components/tooltip";
-import { useFreshLogin } from "#ui/use-fresh-login";
-import { getErrorMessage } from "#ui/utils/error";
+} from "#ui/features/account/access-token-policy.tsx";
+import { Button } from "#ui/components/button.tsx";
+import { ConfirmationDialog } from "#ui/components/confirmation-dialog.tsx";
+import { CopyableCodeRow } from "#ui/components/copyable-code-row.tsx";
+import { Dialog } from "#ui/components/dialog.tsx";
+import { DialogActions } from "#ui/components/dialog-actions.tsx";
+import { FactItem } from "#ui/components/fact-item.tsx";
+import { LinkButton } from "#ui/components/link-button.tsx";
+import { RelativeTime } from "#ui/components/relative-time.tsx";
+import { Toast } from "#ui/components/toast.tsx";
+import { Tooltip } from "#ui/components/tooltip.tsx";
+import { useFreshLogin } from "#ui/features/account/use-fresh-login.ts";
+import { getErrorMessage } from "#ui/utils/error.ts";
 
 /**
  * The edit page lives on its own route, so it reports a successful save back through the URL

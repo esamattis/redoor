@@ -19,7 +19,7 @@ import {
     it,
     onTestFinished,
 } from "vitest";
-import type { Agent, ApiClient } from "#ui/api-client";
+import type { Agent, ApiClient } from "#ui/api/api-client.ts";
 import type { TransferProgressEntry } from "#bindings/TransferProgressEntry";
 import {
     agentRegisteredPattern,

@@ -2,9 +2,9 @@
 import { test, expect } from "../fixtures";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { ApiClient } from "#ui/api-client";
-import { defaultUserState } from "#ui/user-state";
-import type { OpenFile } from "#ui/user-state";
+import { ApiClient } from "#ui/api/api-client.ts";
+import { defaultUserState } from "#ui/state/user-state.ts";
+import type { OpenFile } from "#ui/state/user-state.ts";
 import {
     deleteAllTerminalSessions,
     expectTerminalBlurred,

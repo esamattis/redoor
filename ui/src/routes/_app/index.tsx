@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { deviceRoute } from "#ui/browser-route";
+import { deviceRoute } from "#ui/state/browser-route.ts";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useAtom } from "jotai";
 import {
@@ -14,26 +14,29 @@ import {
 
 import { useSuspenseQuery } from "@tanstack/react-query";
 
-import type { Agent } from "#ui/api-client";
-import { AgentStatusDot } from "#ui/components/agent-status-dot";
-import { BinaryIdentityFields } from "#ui/components/binary-identity";
-import { Button } from "#ui/components/button";
-import { ChangePasswordButton } from "#ui/components/change-password-dialog";
-import { ServerUpdateButton } from "#ui/components/server-update-button";
-import { SignedInUser, useCurrentUser } from "#ui/components/signed-in-user";
+import type { Agent } from "#ui/api/api-client.ts";
+import { AgentStatusDot } from "#ui/features/agents/agent-status-dot.tsx";
+import { BinaryIdentityFields } from "#ui/features/server/binary-identity.tsx";
+import { Button } from "#ui/components/button.tsx";
+import { ChangePasswordButton } from "#ui/features/account/change-password-dialog.tsx";
+import { ServerUpdateButton } from "#ui/features/server/server-update-button.tsx";
+import {
+    SignedInUser,
+    useCurrentUser,
+} from "#ui/features/account/signed-in-user.tsx";
 import {
     CopyableCodeRow,
     CopyablePath,
-} from "#ui/components/copyable-code-row";
-import { Tooltip } from "#ui/components/tooltip";
-import { serverInfoQueryOptions } from "#ui/queries";
+} from "#ui/components/copyable-code-row.tsx";
+import { Tooltip } from "#ui/components/tooltip.tsx";
+import { serverInfoQueryOptions } from "#ui/features/server/server-queries.ts";
 import {
     openSideMenuAtom,
     sideMenuDrawerIds,
     usePersistentSideMenus,
-} from "#ui/side-menu-state";
-import { useAgents } from "#ui/use-agents";
-import { sortAgentsByName } from "#ui/utils/agents";
+} from "#ui/state/side-menu-state.ts";
+import { useAgents } from "#ui/features/agents/use-agents.ts";
+import { sortAgentsByName } from "#ui/features/agents/agents.ts";
 
 export const Route = createFileRoute("/_app/")({
     component: Index,

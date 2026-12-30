@@ -8,8 +8,8 @@ import {
     screen,
 } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
-import { Button } from "./button";
-import { Toast } from "./toast";
+import { Button } from "./button.tsx";
+import { Toast } from "./toast.tsx";
 
 afterEach(() => {
     cleanup();

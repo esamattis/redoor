@@ -3,9 +3,9 @@ import { useMutation } from "@tanstack/react-query";
 import { RefreshCw } from "lucide-react";
 import type { RestartResponse } from "#bindings/RestartResponse";
 
-import { Button } from "./button";
-import { ConfirmationDialog } from "./confirmation-dialog";
-import { getErrorMessage } from "#ui/utils/error";
+import { Button } from "./button.tsx";
+import { ConfirmationDialog } from "./confirmation-dialog.tsx";
+import { getErrorMessage } from "#ui/utils/error.ts";
 
 /** Normalizes failures from both API requests and readiness polling. */
 function restartErrorMessage(cause: unknown): string {

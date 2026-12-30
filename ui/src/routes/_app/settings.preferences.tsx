@@ -10,19 +10,19 @@ import {
     SlidersHorizontal,
 } from "lucide-react";
 
-import { Checkbox } from "#ui/components/checkbox";
-import { LanguageServerConfigList } from "#ui/components/language-server/config-list";
-import { parseVimConfig } from "#ui/editor/vim-config";
-import { TextareaControl } from "#ui/components/textarea-control";
-import { Select } from "#ui/components/select";
-import { Toast } from "#ui/components/toast";
+import { Checkbox } from "#ui/components/checkbox.tsx";
+import { LanguageServerConfigList } from "#ui/features/language-server/config-list.tsx";
+import { parseVimConfig } from "#ui/features/editor/vim-config.ts";
+import { TextareaControl } from "#ui/components/textarea-control.tsx";
+import { Select } from "#ui/components/select.tsx";
+import { Toast } from "#ui/components/toast.tsx";
 import {
     useUserState,
     userStatePersistErrorAtom,
     waitForUserStatePersist,
-} from "#ui/user-state";
-import type { UserState } from "#ui/user-state";
-import { formatMinutes } from "#ui/utils/agent-time";
+} from "#ui/state/user-state.ts";
+import type { UserState } from "#ui/state/user-state.ts";
+import { formatMinutes } from "#ui/features/agents/agent-time.ts";
 
 export const Route = createFileRoute("/_app/settings/preferences")({
     component: PreferencesPage,

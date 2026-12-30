@@ -3,7 +3,7 @@ import path from "node:path";
 import { expect, test } from "../fixtures";
 
 import type { AgentListResponse } from "#bindings/AgentListResponse";
-import { ApiClient } from "#ui/api-client";
+import { ApiClient } from "#ui/api/api-client.ts";
 import {
     API_BASE_URL,
     setupTestDir,

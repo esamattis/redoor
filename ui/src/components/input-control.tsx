@@ -1,5 +1,5 @@
 import * as React from "react";
-import { cn } from "#ui/utils/cn";
+import { cn } from "#ui/utils/cn.ts";
 
 /**
  * Provides the shared visual baseline without obscuring native input behavior or attributes.

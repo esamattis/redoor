@@ -1,7 +1,7 @@
 import { onTestFinished } from "vitest";
 
-import type { Agent } from "#ui/api-client";
-import { ApiError } from "#ui/api-transport";
+import type { Agent } from "#ui/api/api-client.ts";
+import { ApiError } from "#ui/api/api-transport.ts";
 import type { SystemdJournalEvent } from "#bindings/SystemdJournalEvent";
 import type { SystemdScope } from "#bindings/SystemdScope";
 

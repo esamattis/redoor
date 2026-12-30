@@ -4,10 +4,10 @@ import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
-import { ApiClient } from "#ui/api-client";
-import type { Agent } from "#ui/api-client";
-import { defaultUserState } from "#ui/user-state";
-import type { LanguageServerConfig } from "#ui/user-state";
+import { ApiClient } from "#ui/api/api-client.ts";
+import type { Agent } from "#ui/api/api-client.ts";
+import { defaultUserState } from "#ui/state/user-state.ts";
+import type { LanguageServerConfig } from "#ui/state/language-server-schema.ts";
 import { expect, test } from "../fixtures";
 import {
     API_BASE_URL,

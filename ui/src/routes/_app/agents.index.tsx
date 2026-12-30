@@ -10,30 +10,30 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { z } from "zod";
 import { useSetAtom } from "jotai";
 import { MoreHorizontal, Pencil, Play, Power, FolderOpen } from "lucide-react";
-import { agentStartStatesAtom } from "#ui/agent-start-state";
-import type { Agent } from "#ui/api-client";
-import { browserRoute, deviceRoute } from "#ui/browser-route";
+import { agentStartStatesAtom } from "#ui/features/agents/agent-start-state.ts";
+import type { Agent } from "#ui/api/api-client.ts";
+import { browserRoute, deviceRoute } from "#ui/state/browser-route.ts";
 import type { BinaryIdentity } from "#bindings/BinaryIdentity";
 import type { ProtocolMismatchAttempt } from "#bindings/ProtocolMismatchAttempt";
-import { ActionMenu, ActionMenuButton } from "#ui/components/action-menu";
+import { ActionMenu, ActionMenuButton } from "#ui/components/action-menu.tsx";
 import {
     fieldMatchTone,
     RevValue,
     VersionValue,
-} from "#ui/components/binary-identity";
-import { ConfirmationDialog } from "#ui/components/confirmation-dialog";
-import { DuplicateIdWarning } from "#ui/components/duplicate-id-warning";
-import { AgentRestartButton } from "#ui/components/agent-restart-button";
+} from "#ui/features/server/binary-identity.tsx";
+import { ConfirmationDialog } from "#ui/components/confirmation-dialog.tsx";
+import { DuplicateIdWarning } from "#ui/features/agents/duplicate-id-warning.tsx";
+import { AgentRestartButton } from "#ui/features/agents/agent-restart-button.tsx";
 import {
     agentsQueryOptions,
     protocolMismatchesQueryOptions,
-    serverInfoQueryOptions,
-} from "#ui/queries";
-import { useAgents } from "#ui/use-agents";
-import { sortAgentsByName } from "#ui/utils/agents";
-import { formatAgentRecency, useNow } from "#ui/utils/agent-time";
-import { getErrorMessage } from "#ui/utils/error";
-import { startAgent } from "#ui/vault/ssh-key-vault";
+} from "#ui/features/agents/agent-queries.ts";
+import { serverInfoQueryOptions } from "#ui/features/server/server-queries.ts";
+import { useAgents } from "#ui/features/agents/use-agents.ts";
+import { sortAgentsByName } from "#ui/features/agents/agents.ts";
+import { formatAgentRecency, useNow } from "#ui/features/agents/agent-time.ts";
+import { getErrorMessage } from "#ui/utils/error.ts";
+import { startAgent } from "#ui/features/vault/ssh-key-vault.ts";
 
 export const Route = createFileRoute("/_app/agents/")({
     component: AgentManagement,

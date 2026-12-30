@@ -4,12 +4,12 @@ import { createFileRoute } from "@tanstack/react-router";
 import { KeyRound, LoaderCircle, LogIn } from "lucide-react";
 import { z } from "zod";
 import type { SessionLength } from "#bindings/SessionLength";
-import { Button } from "#ui/components/button";
-import { Password } from "#ui/components/password";
-import { Select } from "#ui/components/select";
-import { TextField } from "#ui/components/text-field";
-import { Tooltip } from "#ui/components/tooltip";
-import { getErrorMessage } from "#ui/utils/error";
+import { Button } from "#ui/components/button.tsx";
+import { Password } from "#ui/components/password.tsx";
+import { Select } from "#ui/components/select.tsx";
+import { TextField } from "#ui/components/text-field.tsx";
+import { Tooltip } from "#ui/components/tooltip.tsx";
+import { getErrorMessage } from "#ui/utils/error.ts";
 
 /** The session lengths the login page offers, shortest first, with their labels. */
 const SESSION_LENGTHS = [

@@ -1,6 +1,6 @@
 import React from "react";
 import { CheckSquare, Square } from "lucide-react";
-import { cn } from "#ui/utils/cn";
+import { cn } from "#ui/utils/cn.ts";
 
 /** Keeps checkbox visuals consistent while supporting button and checkbox semantics. */
 export function Checkbox(props: {

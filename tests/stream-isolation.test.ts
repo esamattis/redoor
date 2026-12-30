@@ -7,7 +7,7 @@ import {
     onTestFinished,
 } from "vitest";
 import type WebSocket from "ws";
-import type { Agent, ApiClient } from "#ui/api-client";
+import type { Agent, ApiClient } from "#ui/api/api-client.ts";
 import type { TransferProgressEntry } from "#bindings/TransferProgressEntry";
 import type { ExecEvent } from "#bindings/ExecEvent";
 import { openTerminal as openTerminalSession } from "./terminal-test-utils";

@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { Home } from "lucide-react";
 
-import { LinkButton } from "#ui/components/link-button";
+import { LinkButton } from "#ui/components/link-button.tsx";
 
 /**
  * Catches addresses no page owns. Handling them below the `_app` layout keeps the menus

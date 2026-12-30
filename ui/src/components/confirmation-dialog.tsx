@@ -1,8 +1,8 @@
 import React from "react";
 import { AlertTriangle, LoaderCircle } from "lucide-react";
-import { Button } from "./button";
-import { Dialog } from "./dialog";
-import { DialogActions } from "./dialog-actions";
+import { Button } from "./button.tsx";
+import { Dialog } from "./dialog.tsx";
+import { DialogActions } from "./dialog-actions.tsx";
 
 /**
  * Builds a consistent confirmation workflow on the shared modal foundation.
