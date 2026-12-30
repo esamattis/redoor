@@ -1,7 +1,7 @@
 //! Upgrading redoor in place: installing a release and restarting what runs the old binary.
 //!
 //! Shared by `redoor upgrade` and the server's update endpoint so both install and restart
-//! exactly the same way; see "Upgrading in place" in `ARCHITECTURE.md`.
+//! exactly the same way.
 
 pub mod install;
 pub mod restart;
