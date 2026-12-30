@@ -6,6 +6,7 @@ import {
 import { isVaultPath } from "#ui/features/vault/vault-path.ts";
 import {
     Download,
+    FolderGit2,
     LoaderCircle,
     MoreHorizontal,
     PanelLeftOpen,
@@ -22,6 +23,7 @@ import type { Agent } from "#ui/api/api-client.ts";
 import { ActionMenu, ActionMenuButton } from "#ui/components/action-menu.tsx";
 import { Button } from "#ui/components/button.tsx";
 import { BookmarkMenuButton } from "#ui/features/files/bookmark-action.tsx";
+import type { SelectionSearch } from "./file-views.tsx";
 import type { FilePreviewKind } from "#ui/features/preview/sandboxed-preview-document.ts";
 import { SelectPathMenuButton } from "#ui/features/files/path-actions.tsx";
 import { RunInTerminalButton } from "#ui/features/terminal/run-in-terminal-button.tsx";
@@ -192,7 +194,8 @@ function EditorActionsMenu(props: {
      * right click or keyboard shortcut to reach them.
      */
     onFindInFile: (() => void) | null;
-    onSearchDirectory: (() => void) | null;
+    isInRepository: boolean;
+    onSearchSelection: SelectionSearch | null;
     onReload: () => void;
     onDelete: () => void;
 }) {
@@ -223,15 +226,27 @@ function EditorActionsMenu(props: {
                             Find in file
                         </ActionMenuButton>
                         <ActionMenuButton
-                            disabled={props.onSearchDirectory === null}
+                            disabled={props.onSearchSelection === null}
                             onClick={() => {
                                 close();
-                                props.onSearchDirectory?.();
+                                props.onSearchSelection?.("directory");
                             }}
                         >
                             <Search className="h-4 w-4 text-slate-400" />
                             Search selection in file&apos;s directory
                         </ActionMenuButton>
+                        {props.isInRepository ? (
+                            <ActionMenuButton
+                                disabled={props.onSearchSelection === null}
+                                onClick={() => {
+                                    close();
+                                    props.onSearchSelection?.("repository");
+                                }}
+                            >
+                                <FolderGit2 className="h-4 w-4 text-slate-400" />
+                                Search selection in repository
+                            </ActionMenuButton>
+                        ) : null}
                         <div className="my-1 border-t border-slate-800" />
                         {props.readOnly ? null : (
                             <>
@@ -361,7 +376,8 @@ function FileEditorSecondaryActions(props: {
     isFullWindow: boolean;
     onToggleFullWindow: () => void;
     onFindInFile: (() => void) | null;
-    onSearchDirectory: (() => void) | null;
+    isInRepository: boolean;
+    onSearchSelection: SelectionSearch | null;
     onReload: () => void;
     onDelete: () => void;
 }) {
@@ -383,7 +399,8 @@ function FileEditorSecondaryActions(props: {
                 isSaving={props.isSaving}
                 downloadUrl={props.downloadUrl}
                 onFindInFile={props.onFindInFile}
-                onSearchDirectory={props.onSearchDirectory}
+                isInRepository={props.isInRepository}
+                onSearchSelection={props.onSearchSelection}
                 onReload={props.onReload}
                 onDelete={props.onDelete}
             />
@@ -443,8 +460,10 @@ export function FileEditHeader(props: {
     onDiscard: () => void;
     /** Opens the editor's find panel; null while there is no editor to search. */
     onFindInFile: (() => void) | null;
-    /** Searches the selection from the file's directory; null without a searchable one. */
-    onSearchDirectory: (() => void) | null;
+    /** Shows the search from the repository root, which a file outside one does not have. */
+    isInRepository: boolean;
+    /** Searches the selection on the agent; null without a searchable one. */
+    onSearchSelection: SelectionSearch | null;
     onPreviewChange: ((preview: boolean) => void) | undefined;
     onToggleFullWindow: () => void;
     onReload: () => void;
@@ -528,7 +547,8 @@ export function FileEditHeader(props: {
                         isFullWindow={props.isFullWindow}
                         onToggleFullWindow={props.onToggleFullWindow}
                         onFindInFile={props.onFindInFile}
-                        onSearchDirectory={props.onSearchDirectory}
+                        isInRepository={props.isInRepository}
+                        onSearchSelection={props.onSearchSelection}
                         onReload={props.onReload}
                         onDelete={props.onDelete}
                     />

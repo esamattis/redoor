@@ -4,6 +4,7 @@ import type { EditorView, ViewUpdate } from "@codemirror/view";
 import { getRouteApi } from "@tanstack/react-router";
 import { useAtomValue } from "jotai";
 import { EditorContextMenu } from "./editor-context-menu.tsx";
+import type { SelectionSearch } from "./file-views.tsx";
 import { EditorSearch } from "./editor-search.tsx";
 import type { EditorSearchHandle } from "./editor-search.tsx";
 import { parseEditorPosition } from "#ui/utils/editor-position.ts";
@@ -140,8 +141,8 @@ type CodeEditorProps = {
     gitGutter: GitGutterSource;
     /** Reports the selected text, which the toolbar's selection search acts on. */
     onSelectionChange: (selectedText: string | null) => void;
-    /** Searches the selection from the file's directory; null when the file must not be. */
-    onSearchDirectory: (() => boolean) | null;
+    /** Searches the selection on the agent; null when the file must not be. */
+    onSearchSelection: SelectionSearch | null;
 };
 
 /**
@@ -360,7 +361,7 @@ export function CodeEditor(props: CodeEditorProps) {
                     editable={props.editable}
                     position={contextMenuPosition}
                     onFindInFile={() => props.searchHandleRef.current?.open()}
-                    onSearchDirectory={props.onSearchDirectory}
+                    onSearchSelection={props.onSearchSelection}
                     onClose={() => setContextMenuPosition(null)}
                 />
             )}

@@ -13,6 +13,7 @@ import {
     ListTree,
     MessageSquareCode,
     Scissors,
+    FolderGit2,
     Search,
     TextSearch,
 } from "lucide-react";
@@ -25,6 +26,7 @@ import { repositoryRelativePath } from "#ui/components/copy-path-menu.tsx";
 import { Toast } from "#ui/components/toast.tsx";
 import { Tooltip } from "#ui/components/tooltip.tsx";
 import { directorySearchChord } from "./file-views.tsx";
+import type { SelectionSearch } from "./file-views.tsx";
 import { toggleCommentChord } from "./editor-extensions.ts";
 import { formatEditorPosition } from "#ui/utils/editor-position.ts";
 import type { EditorPosition } from "#ui/utils/editor-position.ts";
@@ -344,7 +346,7 @@ function CopyLocationItems(props: {
 export function EditorContextMenu(props: {
     view: EditorView;
     filePath: string;
-    /** The file's repository root, or null outside one, where the repo reference is hidden. */
+    /** The file's repository root, or null outside one, where the repository actions are hidden. */
     repositoryRoot: string | null;
     editable: boolean;
     position: { x: number; y: number } | null;
@@ -352,7 +354,7 @@ export function EditorContextMenu(props: {
     /** Opens the editor's own find panel, which picks up a one-line selection as its query. */
     onFindInFile: () => void;
     /** Null when the file must not be searched on the agent, such as an encrypted one. */
-    onSearchDirectory: (() => boolean) | null;
+    onSearchSelection: SelectionSearch | null;
 }) {
     const router = useRouter();
 
@@ -470,16 +472,33 @@ export function EditorContextMenu(props: {
                                 shortcut={formatKeyChord(directorySearchChord)}
                                 disabled={
                                     !hasSelection ||
-                                    props.onSearchDirectory === null
+                                    props.onSearchSelection === null
                                 }
                                 onClick={() => {
                                     props.onClose();
-                                    props.onSearchDirectory?.();
+                                    props.onSearchSelection?.("directory");
                                 }}
                             >
                                 Search in file&apos;s directory
                             </ContextMenuItem>
                         </Tooltip>
+                        {props.repositoryRoot === null ? null : (
+                            <Tooltip content="Search the selected text in file contents from the Git repository root">
+                                <ContextMenuItem
+                                    icon={<FolderGit2 className="h-4 w-4" />}
+                                    disabled={
+                                        !hasSelection ||
+                                        props.onSearchSelection === null
+                                    }
+                                    onClick={() => {
+                                        props.onClose();
+                                        props.onSearchSelection?.("repository");
+                                    }}
+                                >
+                                    Search in repository
+                                </ContextMenuItem>
+                            </Tooltip>
+                        )}
                         <ContextMenuSeparator />
                         <ContextMenuItem
                             icon={<MessageSquareCode className="h-4 w-4" />}

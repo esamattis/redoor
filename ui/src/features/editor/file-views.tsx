@@ -73,6 +73,15 @@ export const directorySearchChord: KeyChord = {
     key: "s",
 };
 
+/**
+ * Where a search for the editor's selection starts. The repository is offered beside the
+ * file's directory because uses of a name are often elsewhere in the checkout.
+ */
+export type SelectionSearchScope = "directory" | "repository";
+
+/** Starts a search for the selection; false without one, so a shortcut can leave its key. */
+export type SelectionSearch = (scope: SelectionSearchScope) => boolean;
+
 /** Puts the editor exit on the rendered page so it stays with the document, not the toolbar. */
 function ClosePreviewButton(props: { onClose: () => void }) {
     return (
@@ -240,7 +249,7 @@ function useFileSaveShortcut(onSave: () => void) {
         match: (event) =>
             (event.ctrlKey || event.metaKey) &&
             !event.altKey &&
-            // Mod+Shift+S is the editor's repository search, and macOS reports it as "s".
+            // Mod+Shift+S is the editor's directory search, and macOS reports it as "s".
             !event.shiftKey &&
             event.key === "s" &&
             !event.defaultPrevented &&
@@ -250,35 +259,35 @@ function useFileSaveShortcut(onSave: () => void) {
 }
 
 /**
- * Searches the editor's selected text in file contents from the file's directory, for the
- * editor's context menu, the toolbar's actions menu (which phones can reach) and Mod+Shift+S.
- * The search dialog has its own control for widening the search to the Git repository root,
- * so starting narrow costs nothing. Returns null for encrypted vault files, which never offer
+ * Searches the editor's selected text in file contents, for the editor's context menu, the
+ * toolbar's actions menu (which phones can reach) and Mod+Shift+S. The shortcut starts from
+ * the file's directory, since the search dialog can widen the search to the Git repository
+ * root; the menus offer both. Returns null for encrypted vault files, which never offer
  * it: the search runs on the agent, which must never see their plaintext.
  */
-function useDirectorySelectionSearch(args: {
+function useSelectionSearch(args: {
     filePath: string;
     selectedText: string | null;
     /** False while a preview hides the editor, so the key reaches the browser instead. */
     enabled: boolean;
-}): (() => boolean) | null {
+}): SelectionSearch | null {
     const { updateSearch } = useAgentSearchNavigation();
     const available = !isVaultPath(args.filePath);
     const selectedText = args.selectedText;
 
     /** Reports false without a selection, so the shortcut leaves the key unclaimed. */
-    const search = () => {
+    const search: SelectionSearch = (scope) => {
         if (selectedText === null) {
             return false;
         }
 
         // The dialog searches the open file's directory unless an earlier search picked a
-        // folder or the Git root, so those choices are cleared.
+        // folder or the Git root, so those choices are replaced.
         void updateSearch({
             q: selectedText,
             mode: "content",
             dir: undefined,
-            gitroot: undefined,
+            gitroot: scope === "repository" ? true : undefined,
         });
 
         return true;
@@ -298,7 +307,7 @@ function useDirectorySelectionSearch(args: {
                 event.key.toLowerCase() === directorySearchChord.key &&
                 !event.defaultPrevented &&
                 isEditorInputTarget(event.target),
-            run: search,
+            run: () => search("directory"),
         },
         args.enabled && available,
     );
@@ -321,7 +330,7 @@ function useEditorSearchActions(args: {
 
     const [selectedText, setSelectedText] = React.useState<string | null>(null);
 
-    const searchDirectory = useDirectorySelectionSearch({
+    const searchSelection = useSelectionSearch({
         filePath: args.filePath,
         selectedText,
         enabled: !args.isPreviewShown,
@@ -332,10 +341,10 @@ function useEditorSearchActions(args: {
     return {
         handleRef,
         setSelectedText,
-        searchDirectory,
+        searchSelection,
         findInFile: isEditorShown ? () => handleRef.current?.open() : null,
-        searchSelection:
-            isEditorShown && selectedText !== null ? searchDirectory : null,
+        searchShownSelection:
+            isEditorShown && selectedText !== null ? searchSelection : null,
     };
 }
 
@@ -414,7 +423,7 @@ function FileEditorSurface(props: {
     onClosePreview: () => void;
     gitGutter: GitGutterSource;
     onSelectionChange: (selectedText: string | null) => void;
-    onSearchDirectory: (() => boolean) | null;
+    onSearchSelection: SelectionSearch | null;
 }) {
     if (props.isPending) {
         return <p className="p-4 text-sm text-slate-400">Loading file...</p>;
@@ -461,7 +470,7 @@ function FileEditorSurface(props: {
                         isBehindPreview={props.preview}
                         gitGutter={props.gitGutter}
                         onSelectionChange={props.onSelectionChange}
-                        onSearchDirectory={props.onSearchDirectory}
+                        onSearchSelection={props.onSearchSelection}
                     />
                 </React.Suspense>
             </div>
@@ -1038,7 +1047,8 @@ export function FileEditView(props: FileEditViewProps) {
                     onSave={handleSave}
                     onDiscard={discardChanges.open}
                     onFindInFile={search.findInFile}
-                    onSearchDirectory={search.searchSelection}
+                    isInRepository={props.repositoryRoot !== null}
+                    onSearchSelection={search.searchShownSelection}
                     onPreviewChange={previewControls.setPreview}
                     onToggleFullWindow={() => {
                         void fullWindow.toggle();
@@ -1109,7 +1119,7 @@ export function FileEditView(props: FileEditViewProps) {
                             onClosePreview={previewControls.close}
                             gitGutter={gitGutter}
                             onSelectionChange={search.setSelectedText}
-                            onSearchDirectory={search.searchDirectory}
+                            onSearchSelection={search.searchSelection}
                         />
                     )}
                 </div>
