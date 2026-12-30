@@ -101,6 +101,25 @@ const editor: EditorWorkspace = new EditorWorkspace(api, queryClient, {
             },
             keys,
         ),
+    leaveDefinition: () => {
+        const { resolvedLocation, location } = router.state;
+        const from = location.state.definitionJumpFrom;
+
+        if (from === undefined) {
+            return false;
+        }
+
+        // A second press while the first one still loads must not skip an entry.
+        if (
+            resolvedLocation !== undefined &&
+            historyEntryKey(resolvedLocation) === historyEntryKey(location)
+        ) {
+            editor.requestFocus(from);
+            router.history.back();
+        }
+
+        return true;
+    },
 });
 
 editor.start(window);
@@ -134,10 +153,14 @@ const languageServers: LanguageServers = new LanguageServers({
 
         const { resolvedLocation, location: current } = router.state;
         // Back from the definition returns to this history entry, and to this place in it.
-        editor.rememberPlace(historyEntryKey(resolvedLocation ?? current));
+        const from = editor.rememberPlace(
+            historyEntryKey(resolvedLocation ?? current),
+        );
         editor.requestFocus(getOpenFileKey({ agentId, path: location.path }));
+        const route = browserRoute(agent, location.path);
         void router.navigate({
-            ...browserRoute(agent, location.path),
+            ...route,
+            state: { ...route.state, definitionJumpFrom: from ?? undefined },
             search: { rev: undefined, line: location.line },
         });
     },
@@ -212,9 +235,12 @@ declare module "@tanstack/react-router" {
 
 // Links built from a device record its id, so the device route can tell a deliberate choice
 // of a device from navigation inside the page that is open (see `deviceRoute`).
+// An entry opened by a jump to a definition records the buffer key of the file the jump left,
+// so Vim's `gb` knows that going back returns from a jump, also after a reload.
 declare module "@tanstack/history" {
     interface HistoryState {
         deviceId?: string;
+        definitionJumpFrom?: string;
     }
 }
 

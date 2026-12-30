@@ -118,6 +118,19 @@ Vim.defineAction("goToDefinition", (cm) => {
     }
 });
 
+/** Carries the `gb` handler like `vimWriteHandler`, since that command is page-wide too. */
+const vimGoBackHandler = Facet.define<() => void, (() => void) | null>({
+    combine: (handlers) => handlers[0] ?? null,
+});
+
+/**
+ * Returns from a `gd` jump. It does not go through the language server, which may have stopped
+ * since the jump or not serve the file the jump led to.
+ */
+Vim.defineAction("goBackFromDefinition", (cm) => {
+    vimFacetHandler(cm, vimGoBackHandler)?.();
+});
+
 /** The Vim configuration the adapter holds, so an unchanged one is not rebuilt. */
 let appliedSource: string | null = null;
 
@@ -132,9 +145,12 @@ export function applyVimConfig(source: string): void {
     }
 
     Vim.mapclear();
-    // The adapter counts redoor's own command among the user mappings it just cleared. It goes
+    // The adapter counts redoor's own commands among the user mappings it just cleared. They go
     // in first, so the user's mappings take precedence.
     Vim.mapCommand("gd", "action", "goToDefinition", {}, { context: "normal" });
+    // Not only in normal mode: a jump to another file selects the line it lands on, which Vim
+    // takes for visual mode. Insert mode only runs commands that name it.
+    Vim.mapCommand("gb", "action", "goBackFromDefinition", {}, {});
 
     for (const mapping of parseVimConfig(source).mappings) {
         for (const context of mapping.contexts) {
@@ -194,6 +210,8 @@ export type EditorCallbacks = {
     onSave: () => void;
     /** `:wall`, which saves every open file with unsaved changes, not just the shown one. */
     onSaveAll: () => void;
+    /** `gb`, which returns to where the last `gd` started. */
+    onGoBack: () => void;
     /** A grammar finished loading, so the shown state can put it in its language compartment. */
     onLanguageLoaded: () => void;
 };
@@ -295,6 +313,7 @@ export class EditorConfiguration {
             vimYankHighlightExtension,
             vimWriteHandler.of(() => callbacks.onSave()),
             vimWriteAllHandler.of(() => callbacks.onSaveAll()),
+            vimGoBackHandler.of(() => callbacks.onGoBack()),
             EditorView.contentAttributes.of({ "data-vim-mode": "true" }),
         ];
 

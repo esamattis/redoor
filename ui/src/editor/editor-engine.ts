@@ -172,7 +172,16 @@ export class EditorEngine {
         const line = view.state.doc.line(
             Math.min(place.line, view.state.doc.lines),
         );
-        const head = Math.min(line.from + place.column, line.to);
+
+        return this.moveCaretTo(
+            view,
+            Math.min(line.from + place.column, line.to),
+        );
+    }
+
+    /** Puts the caret at a position and centers it, clamped as the text may have shrunk. */
+    moveCaretTo(view: EditorView, position: number): StateEffect<unknown> {
+        const head = Math.min(position, view.state.doc.length);
         const effect = EditorView.scrollIntoView(head, { y: "center" });
         view.dispatch({
             selection: EditorSelection.cursor(head),

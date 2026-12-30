@@ -125,6 +125,18 @@ type BufferWrite = {
 /** A caret position that survives small edits elsewhere in the file. */
 type Place = { key: string; line: number; column: number };
 
+/** Where a jump to a definition in the same file started, for `gb`. */
+type FileJump = {
+    /** The history entry it was made in, since a file can be on screen in several of them. */
+    entry: string;
+    key: string;
+    /** Follows edits made after the jump while the file is shown. */
+    position: number;
+};
+
+/** How many jumps within files are remembered, so a long session cannot grow the list. */
+const MAX_FILE_JUMPS = 100;
+
 /** One file's editor state while it is open or previewed. */
 type FileBuffer = {
     key: string;
@@ -190,6 +202,10 @@ export class EditorWorkspace extends ExternalStore<
     private readonly requests = new Map<string, Promise<void>>();
     /** Where a jump to another file left each history entry; see `rememberPlace`. */
     private readonly places = new HistoryEntryStore<Place>();
+    /** Jumps within files that `gb` has not returned from yet, oldest first. */
+    private fileJumps: FileJump[] = [];
+    /** The history entry on screen, which jumps within its file belong to. */
+    private shownEntry = "";
     private readonly documentListeners = new Set<() => void>();
     private openKeys = new Set<string>();
     private view: EditorView | null = null;
@@ -220,6 +236,7 @@ export class EditorWorkspace extends ExternalStore<
     private readonly saveInBackground: (
         keys: string[],
     ) => Promise<string | null>;
+    private readonly leaveDefinition: () => boolean;
 
     /**
      * Wires CodeMirror callbacks to whichever editor component is mounted at call time.
@@ -228,6 +245,8 @@ export class EditorWorkspace extends ExternalStore<
      * `saveInBackground` saves files that are not shown, for `:wall`: the workspace knows
      * which buffers have unsaved edits but not the devices they belong to. It resolves to a
      * message for the user, or null when there is nothing to say.
+     * `leaveDefinition` goes back in the browser history if a jump from another file opened the
+     * entry on screen, and returns whether it did, as only the router knows the history.
      */
     constructor(
         api: EditorBufferApi,
@@ -235,12 +254,14 @@ export class EditorWorkspace extends ExternalStore<
         hooks: {
             onCaretLine?: (caret: CaretReport) => void;
             saveInBackground?: (keys: string[]) => Promise<string | null>;
+            leaveDefinition?: () => boolean;
         } = {},
     ) {
         super(new Map());
         this.onCaretLine = hooks.onCaretLine ?? (() => undefined);
         this.saveInBackground =
             hooks.saveInBackground ?? (() => Promise.resolve(null));
+        this.leaveDefinition = hooks.leaveDefinition ?? (() => false);
 
         this.writes = new MutationObserver(queryClient, {
             mutationFn: (write: BufferWrite) =>
@@ -264,6 +285,7 @@ export class EditorWorkspace extends ExternalStore<
                 this.view?.focus();
                 void this.saveOthers();
             },
+            onGoBack: () => this.goBack(),
             onLanguageLoaded: () => this.reconfigure(),
         };
     }
@@ -410,6 +432,7 @@ export class EditorWorkspace extends ExternalStore<
         this.buffers.set(request.key, buffer);
         this.dropPreviews(request.key);
         this.activeKey = request.key;
+        this.shownEntry = request.lineTargets.entry;
         view.setState(buffer.state);
         this.reconfigure();
         this.receiveStored(request.key, request.stored);
@@ -474,11 +497,11 @@ export class EditorWorkspace extends ExternalStore<
      * Remembers the shown file's caret for the history entry a jump leaves. A file that was only
      * opened for reading loses its buffer once another one is shown, and its `?line=`, if any,
      * is where the reader came in and not where they left, so Back needs this to return to the
-     * line of the jump.
+     * line of the jump. Returns the file's key, or null when no file is shown.
      */
-    rememberPlace(entry: string) {
+    rememberPlace(entry: string): string | null {
         if (this.activeKey === null || this.view === null) {
-            return;
+            return null;
         }
 
         const head = this.view.state.selection.main.head;
@@ -488,6 +511,69 @@ export class EditorWorkspace extends ExternalStore<
             line: line.number,
             column: head - line.from,
         });
+
+        return this.activeKey;
+    }
+
+    /**
+     * Returns from the last jump to a definition: to its start within the file while this
+     * history entry has such jumps, and otherwise back to the file the jump came from.
+     */
+    private goBack() {
+        if (this.view === null) {
+            return;
+        }
+
+        const jump = this.fileJumps
+            .filter(
+                ({ entry, key }) =>
+                    entry === this.shownEntry && key === this.activeKey,
+            )
+            .at(-1);
+
+        if (jump !== undefined) {
+            this.fileJumps = this.fileJumps.filter((other) => other !== jump);
+            this.requireEngine().moveCaretTo(this.view, jump.position);
+        } else if (!this.leaveDefinition()) {
+            this.requireEngine().showVimMessage(
+                this.view,
+                "No definition jump to go back from",
+            );
+        }
+    }
+
+    /**
+     * Keeps the starts of jumps within the shown file: moves them along with edits, and adds
+     * one when the caret went to a definition.
+     */
+    private trackFileJumps(update: ViewUpdate, key: string) {
+        if (update.docChanged) {
+            for (const jump of this.fileJumps) {
+                if (jump.key === key) {
+                    // A hidden file may have shrunk without its jumps hearing of it.
+                    jump.position = update.changes.mapPos(
+                        Math.min(jump.position, update.startState.doc.length),
+                    );
+                }
+            }
+        }
+
+        const from = update.startState.selection.main.head;
+
+        // On the definition itself nothing moves, so there is nothing to return from.
+        if (
+            from !== update.state.selection.main.head &&
+            update.transactions.some((transaction) =>
+                transaction.isUserEvent("select.definition"),
+            )
+        ) {
+            this.fileJumps.push({
+                entry: this.shownEntry,
+                key,
+                position: from,
+            });
+            this.fileJumps = this.fileJumps.slice(-MAX_FILE_JUMPS);
+        }
     }
 
     /**
@@ -497,6 +583,10 @@ export class EditorWorkspace extends ExternalStore<
      */
     goToLine(key: string, lineTargets: LineTargets) {
         const buffer = this.buffers.get(key);
+
+        if (this.isShown(key)) {
+            this.shownEntry = lineTargets.entry;
+        }
 
         if (
             buffer !== undefined &&
@@ -1052,6 +1142,7 @@ export class EditorWorkspace extends ExternalStore<
         }
 
         buffer.state = update.state;
+        this.trackFileJumps(update, buffer.key);
 
         if (update.docChanged) {
             const wasDirty = buffer.isDirty;

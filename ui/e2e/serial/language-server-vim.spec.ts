@@ -15,13 +15,13 @@ import {
 import type { TestContext } from "../helpers";
 import { createProject, statusButton } from "../language-server-helpers";
 
-test.describe.serial("Language server and :wall", () => {
+test.describe.serial("Language server in Vim mode", () => {
     let ctx: TestContext | undefined;
     const api = new ApiClient(API_BASE_URL);
 
     test.beforeAll(async () => {
         await api.login("test-user", "test-password");
-        ctx = await setupTestDir("language-server-save");
+        ctx = await setupTestDir("language-server-vim");
     });
 
     test.afterAll(async () => {
@@ -129,5 +129,86 @@ test.describe.serial("Language server and :wall", () => {
         // The report must not run ahead of the files on the device, which `cargo check` reads.
         expect(await fs.readFile(first.path, "utf8")).toBe("alpha1");
         expect(await fs.readFile(second.path, "utf8")).toBe("beta2");
+    });
+
+    test("gb returns from gd within a file and across files", async ({
+        page,
+    }) => {
+        if (ctx === undefined) {
+            throw new Error("expected the test directory to be set up");
+        }
+
+        const root = path.join(ctx.testDirPath, "jumps");
+        const main = path.join(root, "main.ts");
+        const other = path.join(root, "other.ts");
+        const { agentId } = ctx;
+        const agent = (await api.listAgents()).find(
+            (entry) => entry.id === agentId,
+        );
+
+        if (agent === undefined) {
+            throw new Error("The test device is not listed");
+        }
+
+        await createProject(root, {
+            "main.ts": `start
+nearThing();
+farThing();
+// nearThing -> ${main}:3
+// farThing -> ${other}:2
+`,
+            "other.ts": `// first
+export function farThing() {}
+`,
+        });
+        // No open files, so both files are only read and lose their buffers when left.
+        await api.updateUserState({
+            state: { ...defaultUserState, vimMode: true },
+        });
+        await agent.startLanguageServer({
+            kind: "typescript",
+            project_root: root,
+            command: null,
+            env: {},
+            settings: null,
+        });
+
+        await page.goto(deviceBrowserUrl(ctx.agentName, main));
+        const editor = page.getByLabel("File editor", { exact: true });
+        const caretLine = page.getByLabel("Editor caret line");
+        await expect(statusButton(page, "Running")).toBeVisible();
+        const url = page.url();
+        await editor.focus();
+        await page.keyboard.type("ggj");
+        await expect(caretLine).toHaveText("2");
+        await page.keyboard.type("gd");
+        await expect(caretLine).toHaveText("3");
+        await page.keyboard.type("gd");
+        await expect(editor).toContainText("export function farThing");
+        await expect(statusButton(page, "Running")).toBeVisible();
+        await expect(editor).toBeFocused();
+
+        await page.keyboard.type("gb");
+        // The second jump crossed files, so its entry is left like with the browser's Back.
+        await expect(page).toHaveURL(url);
+        await expect(caretLine).toHaveText("3");
+        // Without focus the next gb would need a click first.
+        await expect(editor).toBeFocused();
+
+        await page.keyboard.type("gb");
+        // The first jump stayed in the file, so only the caret moves.
+        await expect(caretLine).toHaveText("2");
+        await expect(page).toHaveURL(url);
+
+        await page.keyboard.type("gb");
+        // With no jump left it must not leave the page the user came from.
+        await expect(
+            page.getByText("No definition jump to go back from"),
+        ).toBeVisible();
+        await expect(page).toHaveURL(url);
+
+        await page.goForward();
+        // Going back like the browser does keeps Forward working.
+        await expect(editor).toContainText("export function farThing");
     });
 });

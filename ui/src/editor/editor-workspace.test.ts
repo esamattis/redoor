@@ -13,6 +13,7 @@ import { language } from "@codemirror/language";
 import type { EditorState } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { QueryClient } from "@tanstack/react-query";
+import { getCM, Vim } from "@replit/codemirror-vim";
 import type { DeleteEditorBufferResponse } from "#bindings/DeleteEditorBufferResponse";
 import type { EditorBufferResponse } from "#bindings/EditorBufferResponse";
 import type { PutEditorBufferRequest } from "#bindings/PutEditorBufferRequest";
@@ -116,11 +117,15 @@ afterEach(() => {
  * Creates a workspace over a fake server, dropped with its view after the test. CodeMirror is
  * loaded first, as the editor component does before it shows a file.
  */
-async function createWorkspace(api = new FakeBufferApi()) {
+async function createWorkspace(
+    api = new FakeBufferApi(),
+    leaveDefinition = () => false,
+) {
     const caretLines: CaretReport[] = [];
 
     const workspace = new EditorWorkspace(api, new QueryClient(), {
         onCaretLine: (caret) => caretLines.push(caret),
+        leaveDefinition,
     });
 
     onTestFinished(() => workspace.deactivate(container));
@@ -697,4 +702,113 @@ test("Back leaves the selection of an open file alone when it is still at the ju
     show(workspace, { key: "a", deviceContent: "some text", lineTargets });
     // Its buffer kept the exact state, which is better than the remembered place.
     expect(view.state.selection.main).toMatchObject({ anchor: 0, head: 4 });
+});
+
+/** Presses `gb` in Vim's normal mode. */
+function pressGoBack(view: EditorView) {
+    const cm = getCM(view);
+
+    if (cm === null) {
+        throw new Error("Missing Vim adapter");
+    }
+
+    for (const key of ["g", "b"]) {
+        cm.operation(() => Vim.handleKey(cm, key, "user"));
+    }
+}
+
+/** Moves the caret the way following a definition within the file does. */
+function jumpWithin(view: EditorView, target: number) {
+    view.dispatch({
+        selection: { anchor: target },
+        userEvent: "select.definition",
+    });
+}
+
+test("gb returns from jumps within a file before it leaves the file", async () => {
+    const leaveDefinition = vi.fn(() => true);
+    const { workspace } = await createWorkspace(
+        new FakeBufferApi(),
+        leaveDefinition,
+    );
+    workspace.setOpenKeys(["a", "b"]);
+    const vim = { ...settings, vimMode: true };
+    const request = {
+        key: "a",
+        deviceContent: "one two three four",
+        settings: vim,
+        lineTargets: { entry: "1", link: null, reveal: null },
+    };
+    const view = show(workspace, request);
+    view.dispatch({ selection: { anchor: 4 } });
+    jumpWithin(view, 8);
+    jumpWithin(view, 14);
+    view.dispatch({ changes: { from: 0, insert: "zero " } });
+
+    pressGoBack(view);
+    // The start of the last jump, moved along by the text inserted before it.
+    expect(view.state.selection.main.head).toBe(13);
+
+    show(workspace, {
+        key: "b",
+        deviceContent: "other",
+        settings: vim,
+        lineTargets: { entry: "2", link: null, reveal: null },
+    });
+    // A link to a line selects it, which puts Vim in visual mode.
+    view.dispatch({ selection: { anchor: 0, head: 5 } });
+    pressGoBack(view);
+    // The other file was opened by a jump, so only the browser history can return from it.
+    expect(leaveDefinition).toHaveBeenCalledTimes(1);
+
+    show(workspace, {
+        ...request,
+        lineTargets: { entry: "3", link: null, reveal: null },
+    });
+    pressGoBack(view);
+    // The jump left in the first file belongs to an older visit of it, not to this one.
+    expect(leaveDefinition).toHaveBeenCalledTimes(2);
+
+    show(workspace, request);
+    pressGoBack(view);
+    expect(view.state.selection.main.head).toBe(9);
+    // Returning within the file must not touch the browser history.
+    expect(leaveDefinition).toHaveBeenCalledTimes(2);
+});
+
+test("gb is ordinary text in insert mode", async () => {
+    const { workspace } = await createWorkspace();
+    const view = show(workspace, {
+        key: "a",
+        deviceContent: "one",
+        settings: { ...settings, vimMode: true },
+    });
+    const cm = getCM(view);
+
+    if (cm === null) {
+        throw new Error("Missing Vim adapter");
+    }
+
+    cm.operation(() => Vim.handleKey(cm, "i", "user"));
+    // An unhandled key is inserted by CodeMirror instead of running a command.
+    expect(Vim.handleKey(cm, "g", "user")).toBeUndefined();
+    expect(Vim.handleKey(cm, "b", "user")).toBeUndefined();
+});
+
+test("gb without a jump stays where it is and says so", async () => {
+    const { workspace } = await createWorkspace();
+    const view = show(workspace, {
+        key: "a",
+        deviceContent: "one two",
+        settings: { ...settings, vimMode: true },
+    });
+    view.dispatch({ selection: { anchor: 4 } });
+    // Already on the definition, so this is not a jump.
+    jumpWithin(view, 4);
+    pressGoBack(view);
+    expect(view.state.selection.main.head).toBe(4);
+    // Silence would look like a broken key.
+    expect(view.dom.textContent).toContain(
+        "No definition jump to go back from",
+    );
 });
