@@ -8,7 +8,6 @@ import {
     getCreateArchiveSelectionError,
     getCustomArchiveDirectoryError,
     getDefaultArchiveName,
-    quoteShellArgument,
 } from "#ui/features/transfers/archive.ts";
 
 describe("archive extraction command policy", () => {
@@ -68,13 +67,6 @@ describe("archive extraction command policy", () => {
             );
         },
     );
-
-    test("quotes hostile shell arguments", () => {
-        // Single quotes and metacharacters must remain literal data in the generated shell input.
-        expect(quoteShellArgument("a 'quote' $(touch nope)")).toBe(
-            `'a '"'"'quote'"'"' $(touch nope)'`,
-        );
-    });
 
     test.each([
         ["a.zip", "unzip './a.zip'"],

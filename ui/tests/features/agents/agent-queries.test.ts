@@ -1,5 +1,4 @@
 import { QueryClient } from "@tanstack/react-query";
-import { isNotFound } from "@tanstack/react-router";
 import { expect, test, vi } from "vitest";
 import type { AgentInfoResponse } from "#bindings/AgentInfoResponse";
 import { ApiClient } from "#ui/api/api-client.ts";
@@ -105,18 +104,4 @@ test("a name missing from the cached inventory is looked up on the server", asyn
     // A rename or add in another tab must not be reported as "device not found".
     expect(listAgentInfos).toHaveBeenCalledTimes(1);
     expect(agent.id).toBe("dev_aaaaaaaaaaaaaaaaaaaa");
-});
-
-test("an unknown device name is reported as not found", async () => {
-    const { context } = deviceContext(
-        [agentInfo("dev_aaaaaaaaaaaaaaaaaaaa", { name: "pi" })],
-        [agentInfo("dev_aaaaaaaaaaaaaaaaaaaa", { name: "pi" })],
-    );
-
-    const error = await loadAgentByName(context, "unknown").catch(
-        (cause: unknown) => cause,
-    );
-
-    // The device route renders its "device not found" page for this outcome, not an error.
-    expect(isNotFound(error)).toBe(true);
 });

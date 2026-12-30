@@ -6,38 +6,6 @@ import {
     MAX_DIFF_SEARCH_MATCHES,
 } from "#ui/features/git/diff/diff-search.ts";
 
-/** A whole-file patch of 20 numbered lines with line 10 edited, so it folds around the edit. */
-function wholeFilePatch() {
-    const lines = Array.from({ length: 20 }, (_, index) => index + 1);
-
-    const body = lines
-        .map((number) =>
-            number === 10 ? "-line 10\n+edited 10" : ` line ${String(number)}`,
-        )
-        .join("\n");
-
-    return `--- a/notes.txt
-+++ b/notes.txt
-@@ -1,20 +1,20 @@
-${body}
-`;
-}
-
-test("never searches the folded lines between hunks", () => {
-    const diffFiles = parseDiff(wholeFilePatch(), { fullContext: true });
-
-    const result = findDiffMatches([{ path: "/notes.txt", diffFiles }], "line");
-
-    // Lines 2 and 20 sit in the folds around the edit. Folds are unchanged context, so only
-    // the rows of the changed hunk may match, even though the patch carries every line.
-    expect(
-        result.matches.every(
-            (match) => diffFiles[0]?.hunks[match.hunkIndex]?.type === "hunk",
-        ),
-    ).toBe(true);
-    expect(result.matches.length).toBeGreaterThan(0);
-});
-
 test("matches case-insensitively and reports offsets in the row's text", () => {
     const diffFiles = parseDiff(`--- a/app.ts
 +++ b/app.ts

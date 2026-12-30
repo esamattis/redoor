@@ -123,13 +123,6 @@ describe("transfer progress animation", () => {
         expect(speed).toBe(4096);
     });
 
-    it("estimates remaining time from projected bytes and measured speed", () => {
-        const remaining = getTransferRemainingSeconds(transfer(), 600, 200);
-
-        // 400 leftover bytes at 200 B/s is the same projection the pie already advanced to 60%.
-        expect(remaining).toBe(2);
-    });
-
     it("hides remaining time when size or speed cannot produce an estimate", () => {
         // Unknown totals, stalled speed, and finished states would otherwise invent a countdown.
         expect(

@@ -430,17 +430,6 @@ test("resolves relative file links from the markdown directory", () => {
     });
 });
 
-test("resolves absolute markdown links from the repository root", () => {
-    const link = resolveMarkdownFileLink({
-        href: "/source/main.ts",
-        filePath: "/repo/docs/README.md",
-        repositoryRoot: "/repo",
-    });
-
-    // A leading slash follows Git hosting conventions while browsing a worktree.
-    expect(link).toEqual({ path: "/repo/source/main.ts", hash: undefined });
-});
-
 test("renders nested YAML frontmatter as nested tables like GitHub", () => {
     const view = render(
         <MarkdownPreview

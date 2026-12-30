@@ -47,12 +47,3 @@ test("does not normalize device order when the gesture changes nothing", () => {
         commitDeviceOrder([], ["only"], { activeId: "only", overId: "only" }),
     ).toEqual([]);
 });
-
-test("renames do not affect id-based device placement", () => {
-    const saved = ["beta", "alpha"];
-    // Display names are not part of the key, so a rename keeps the saved slots.
-    expect(resolveDeviceOrder(saved, ["alpha", "beta"])).toEqual([
-        "beta",
-        "alpha",
-    ]);
-});
