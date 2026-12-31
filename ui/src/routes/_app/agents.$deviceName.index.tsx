@@ -171,6 +171,21 @@ function LastProvisioningCard(props: {
  */
 function AgentDetails(props: { agent: Agent }) {
     const detailsQuery = useQuery(agentDetailsQueryOptions(props.agent));
+    const setStartStates = useSetAtom(agentStartStatesAtom);
+    const agentId = props.agent.id;
+
+    React.useEffect(() => {
+        // The start is over once the device is connected. The redirect still waits for the
+        // details, but a connection lost before they load must show the device as stopped
+        // with its Connect button, not as starting forever.
+        setStartStates((states) => {
+            const state = states[agentId];
+
+            if (state?.starting !== true) return states;
+
+            return { ...states, [agentId]: { ...state, starting: false } };
+        });
+    }, [agentId, setStartStates]);
 
     if (detailsQuery.data) {
         return (

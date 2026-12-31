@@ -123,4 +123,44 @@ test.describe("Connect redirect", () => {
             new RegExp(`/agents/${RACE_LOCAL_AGENT}/edit$`),
         );
     });
+
+    test("offers Connect again when the connection ends before the details load", async ({
+        page,
+    }) => {
+        // Never answering the details keeps the page in the moment after the connection.
+        await page.route(/\/api\/v1\/agents\/[^/?]+$/, async (route) => {
+            if (route.request().method() !== "GET") return route.fallback();
+        });
+
+        await page.goto(`${WEB_BASE_URL}/agents/new`);
+        await page.getByRole("radio", { name: "Local process" }).check();
+        await page.getByLabel("Device name").fill(RACE_LOCAL_AGENT);
+        await page.getByLabel("Home directory").fill("/tmp");
+        await page.getByRole("button", { name: "Add device" }).click();
+
+        const connect = page.getByRole("button", {
+            name: "Connect",
+            exact: true,
+        });
+
+        await connect.click();
+        await expect(
+            page.getByRole("status").filter({
+                hasText: "Loading device details...",
+            }),
+        ).toBeVisible({ timeout: 30_000 });
+
+        const agent = await findAgent(page.request);
+
+        if (!agent) throw new Error("The connected device is not listed");
+
+        // Stopped behind the page's back, like a server restart would.
+        const shutdown = await page.request.post(
+            `${WEB_BASE_URL}/api/v1/agents/${agent.id}/shutdown`,
+        );
+
+        expect(shutdown.ok()).toBe(true);
+        // The finished start must not keep the page on "Connecting…" without a way to connect.
+        await expect(connect).toBeVisible({ timeout: 20_000 });
+    });
 });
