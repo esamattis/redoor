@@ -20,7 +20,7 @@ use redoor_protocol::{
     api::transfers::TransferProgressState,
     wire::{
         command::CommandErrorKind, exec::ExecEvent, policy::CommandLane,
-        stream::STREAM_CREDIT_WINDOW_FRAMES,
+        stream::OUTPUT_CREDIT_WINDOW_FRAMES,
     },
 };
 use std::sync::atomic::Ordering;
@@ -69,7 +69,7 @@ impl RouterState {
         let lease = StreamLease::new(id, connection.link(), 0);
         let receiver = connection
             .streams
-            .open_inbound(lease.clone(), STREAM_CREDIT_WINDOW_FRAMES);
+            .open_inbound(lease.clone(), OUTPUT_CREDIT_WINDOW_FRAMES);
         if !connection.send_command(id, command) {
             connection.streams.close_inbound(id);
             let _ = reply.send(Err(RouterError::ControlQueueFull {
@@ -742,7 +742,7 @@ mod tests {
         fixture.priority = receivers.priority;
         let (mut output, _terminal) = fixture.exec().await;
         let id = output.request_id();
-        for _ in 0..=redoor_protocol::wire::stream::STREAM_CREDIT_WINDOW_FRAMES + 1 {
+        for _ in 0..=redoor_protocol::wire::stream::OUTPUT_CREDIT_WINDOW_FRAMES + 1 {
             fixture.deliver(id, false, b"x".to_vec());
         }
         // The worker is told to stop because its frames are no longer routed.

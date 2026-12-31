@@ -17,8 +17,9 @@ use tokio_util::sync::CancellationToken;
 /// Largest single pipe read, each of which becomes one stream frame.
 ///
 /// The server turns every frame into one NDJSON record and `redoor remote exec` refuses
-/// records over 64 KiB, so this must stay well below the frame size.
-const MAX_READ: usize = 8192;
+/// records over 64 KiB. This is about 44 KiB there, as base64, and must not grow past that
+/// limit; much smaller reads would waste the stream's credit, which is counted in frames.
+const MAX_READ: usize = 32 * 1024;
 
 /// Owns the process group so disconnect, timeout and dropped tasks also stop descendants.
 struct ProcessGroup(i32);
@@ -49,8 +50,9 @@ impl ExecWorker {
             .stderr
             .take()
             .ok_or_else(|| anyhow::anyhow!("Missing stderr pipe"))?;
-        let mut out = [0u8; MAX_READ];
-        let mut err = [0u8; MAX_READ];
+        // On the heap, because arrays would make this future as large as both buffers.
+        let mut out = vec![0u8; MAX_READ];
+        let mut err = vec![0u8; MAX_READ];
         let (mut out_open, mut err_open) = (true, true);
         while out_open || err_open {
             let event = tokio::select! {

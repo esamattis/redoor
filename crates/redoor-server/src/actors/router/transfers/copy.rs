@@ -27,7 +27,7 @@ use redoor_protocol::wire::partials::CancelReason;
 use redoor_protocol::wire::request::{
     self, AgentRequest, CommandError, CommandOutcome, DecodeError,
 };
-use redoor_protocol::wire::stream::STREAM_CREDIT_WINDOW_FRAMES;
+use redoor_protocol::wire::stream::{OUTPUT_CREDIT_WINDOW_FRAMES, STREAM_CREDIT_WINDOW_FRAMES};
 use redoor_protocol::{
     api::transfers::{TransferDirection, TransferProgressState},
     wire::command::Command,
@@ -578,7 +578,7 @@ impl RouterState {
         let source = StreamLease::new(source_id, source_agent.link(), 0);
         let source_receiver = source_agent
             .streams
-            .open_inbound(source.clone(), STREAM_CREDIT_WINDOW_FRAMES);
+            .open_inbound(source.clone(), OUTPUT_CREDIT_WINDOW_FRAMES);
         let Some(dest_agent) = self.agents.by_id.get_mut(&target.dest_agent_id) else {
             return (target.dest_agent_id.clone(), false);
         };

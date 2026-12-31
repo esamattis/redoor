@@ -20,7 +20,7 @@ use redoor_protocol::wire::log::Level;
 use redoor_protocol::wire::policy::CancelScope;
 use redoor_protocol::wire::policy::CommandLane;
 use redoor_protocol::wire::stream::{
-    INTERACTIVE_CREDIT_WINDOW_FRAMES, STREAM_CREDIT_WINDOW_FRAMES,
+    INTERACTIVE_CREDIT_WINDOW_FRAMES, OUTPUT_CREDIT_WINDOW_FRAMES, STREAM_CREDIT_WINDOW_FRAMES,
 };
 use redoor_protocol::{api::agents::AgentConnectionStatus, wire::request::CommandOutcome};
 use redoor_protocol::{
@@ -90,7 +90,7 @@ impl AgentConnection {
     /// tells the router the agent's worker is ready.
     pub(crate) fn send_command(&mut self, id: RequestId, command: Command) -> bool {
         let credit = if command.policy().lane == CommandLane::Output {
-            STREAM_CREDIT_WINDOW_FRAMES
+            OUTPUT_CREDIT_WINDOW_FRAMES
         } else {
             0
         };

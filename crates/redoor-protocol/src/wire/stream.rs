@@ -42,11 +42,17 @@ const FLAG_FIN: u8 = 0x01;
 /// Flag bit marking process output that came from stderr; without it the frame is stdout.
 const FLAG_STDERR: u8 = 0x02;
 
-/// Non-terminal frames a receiver initially allows in flight per request or log stream.
+/// Non-terminal frames a receiver initially allows in flight per upload or log stream.
 ///
 /// Together with the 64 KiB frame size this bounds the memory one stream can occupy on its
 /// receiver to `(window + 1)` frames, independently of how many streams share a connection.
 pub const STREAM_CREDIT_WINDOW_FRAMES: u32 = 4;
+/// Window of command output streams (downloads, process output and searches).
+///
+/// The window is also the most a stream can send per round trip, so it caps the speed of
+/// distant agents. It can be larger than [`STREAM_CREDIT_WINDOW_FRAMES`] because the frames
+/// wait on the server, not on a possibly small device: a stalled client costs about 1 MiB.
+pub const OUTPUT_CREDIT_WINDOW_FRAMES: u32 = 16;
 /// Window of attach streams (terminals and language servers) in both directions.
 ///
 /// Their frames are mostly small bursts, such as keystrokes and output, so a larger window
