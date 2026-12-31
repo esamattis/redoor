@@ -313,7 +313,8 @@ function ConnectedDevicesToggle() {
             onClick={() =>
                 setUserState((current) => ({
                     ...current,
-                    showOnlyConnectedDevices: !current.showOnlyConnectedDevices,
+                    showOnlyConnectedDevices:
+                        !userState.showOnlyConnectedDevices,
                 }))
             }
             variant="quiet"

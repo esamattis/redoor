@@ -120,6 +120,7 @@ function createOwner() {
     // Settings writes are not under test; they must not reach the network.
     vi.spyOn(api, "updateUserState").mockImplementation(async (request) => ({
         state: request.state,
+        revision: "1",
     }));
 
     const terminals = new TerminalSessions({

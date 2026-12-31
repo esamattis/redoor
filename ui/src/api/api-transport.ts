@@ -30,6 +30,7 @@ const API_ERROR_CODES = [
     "systemd_user_manager_not_running",
     "not_git_repository",
     "fresh_login_required",
+    "user_state_changed",
 ] as const satisfies readonly ApiErrorCode[];
 
 /** Fails to compile when the server gains a code this list does not name. */

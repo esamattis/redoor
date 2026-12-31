@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use axum::{Extension, Json, extract::State, http::StatusCode, response::IntoResponse};
 use redoor_protocol::api::{
-    ErrorResponse,
+    ApiErrorCode, ErrorResponse,
     user_state::{UpdateUserStateRequest, UserStateResponse},
 };
 use sha2::{Digest, Sha256};
@@ -37,7 +37,7 @@ pub(crate) async fn get_user_state_handler(
         read_user_state(&directory.join(USER_STATE_FILE)).await
     };
     match read.await {
-        Ok(value) => Json(UserStateResponse { state: value }).into_response(),
+        Ok(stored) => Json(stored).into_response(),
         Err(error) => state_io_error(error),
     }
 }
@@ -46,6 +46,8 @@ pub(crate) async fn get_user_state_handler(
 ///
 /// Replaces the on-disk document atomically so a crash cannot leave truncated JSON, then
 /// deletes the user's editor buffers of files the new document no longer lists as open.
+/// An update made from an older document is refused with `409`, since every window sends the
+/// whole document and would otherwise undo what the others saved.
 pub(crate) async fn update_user_state_handler(
     State(state): State<ServerState>,
     Extension(principal): Extension<Principal>,
@@ -55,34 +57,72 @@ pub(crate) async fn update_user_state_handler(
         Ok(user) => user,
         Err(error) => return error.into_response(),
     };
-    // Held across both steps, so the cleanup sees the list this update wrote, not a later one.
+    // Held across all steps, so no other update slips in after the revision was compared and
+    // the cleanup sees the list this update wrote, not a later one.
     let _buffers_guard = state.editor_buffer_lock.lock().await;
     let written = async {
         let directory = prepare_user_directory(&state.runtime.paths, &user.name).await?;
-        write_user_state(&directory, &request.state).await?;
-        super::editor_buffers::delete_closed_buffers(&directory, &request.state).await
+        if let Some(expected) = &request.revision
+            && *expected != revision(&read_contents(&directory.join(USER_STATE_FILE)).await?)
+        {
+            return Ok(None);
+        }
+        let revision = write_user_state(&directory, &request.state).await?;
+        super::editor_buffers::delete_closed_buffers(&directory, &request.state).await?;
+        anyhow::Ok(Some(revision))
     };
 
     match written.await {
-        Ok(()) => Json(UserStateResponse {
+        Ok(Some(revision)) => Json(UserStateResponse {
             state: request.state,
+            revision,
         })
         .into_response(),
+        Ok(None) => (
+            StatusCode::CONFLICT,
+            Json(ErrorResponse {
+                code: Some(ApiErrorCode::UserStateChanged),
+                error: "The settings were changed in another window".into(),
+            }),
+        )
+            .into_response(),
         Err(error) => state_io_error(error),
     }
 }
 
+/// Identifies a stored document by its content, so an edit of the file by hand counts as a
+/// change too and nothing has to be added to the document itself.
+fn revision(contents: &[u8]) -> String {
+    Sha256::digest(contents)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
 /// Reads a user's document, treating a missing file as `{}` rather than an error.
-async fn read_user_state(path: &Path) -> anyhow::Result<serde_json::Value> {
-    match tokio::fs::read(path).await {
-        Ok(contents) if contents.is_empty() => Ok(serde_json::json!({})),
-        Ok(contents) => serde_json::from_slice(&contents).map_err(|error| {
+async fn read_user_state(path: &Path) -> anyhow::Result<UserStateResponse> {
+    let contents = read_contents(path).await?;
+    let state = if contents.is_empty() {
+        serde_json::json!({})
+    } else {
+        serde_json::from_slice(&contents).map_err(|error| {
             anyhow::anyhow!(
                 "failed to parse user state file '{}': {error}",
                 path.display()
             )
-        }),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(serde_json::json!({})),
+        })?
+    };
+    Ok(UserStateResponse {
+        state,
+        revision: revision(&contents),
+    })
+}
+
+/// Reads the bytes of a user's document; a missing file is an empty one.
+async fn read_contents(path: &Path) -> anyhow::Result<Vec<u8>> {
+    match tokio::fs::read(path).await {
+        Ok(contents) => Ok(contents),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
         Err(error) => Err(anyhow::Error::new(error).context(format!(
             "failed to read user state file '{}'",
             path.display()
@@ -91,8 +131,9 @@ async fn read_user_state(path: &Path) -> anyhow::Result<serde_json::Value> {
 }
 
 /// Writes through a temporary sibling so readers never observe a partial document.
-/// Pretty-printed so the file is readable when opened from the UI's settings link.
-async fn write_user_state(directory: &Path, state: &serde_json::Value) -> anyhow::Result<()> {
+/// Pretty-printed so the file is readable when opened from the UI's settings link. Returns
+/// the revision of what was written.
+async fn write_user_state(directory: &Path, state: &serde_json::Value) -> anyhow::Result<String> {
     let mut contents = serde_json::to_vec_pretty(state)?;
     contents.push(b'\n');
     write_private_file_atomically(
@@ -100,7 +141,8 @@ async fn write_user_state(directory: &Path, state: &serde_json::Value) -> anyhow
         &directory.join(USER_STATE_FILE),
         &contents,
     )
-    .await
+    .await?;
+    Ok(revision(&contents))
 }
 
 /// `<data_dir>/users/<name>`, the directory of one user's personal files (UI state,
@@ -279,7 +321,7 @@ mod tests {
             "theme": "dark",
             "languageServers": [{"id": "gopls", "command": ["gopls"]}]
         });
-        write_user_state(directory.path(), &value).await.unwrap();
+        let written = write_user_state(directory.path(), &value).await.unwrap();
         let raw = tokio::fs::read_to_string(directory.path().join(USER_STATE_FILE))
             .await
             .unwrap();
@@ -287,11 +329,11 @@ mod tests {
         assert!(raw.contains("\n  \""));
         assert!(raw.ends_with('\n'));
         // Pretty-printing must round-trip the exact JSON document.
-        assert_eq!(
-            read_user_state(&directory.path().join(USER_STATE_FILE))
-                .await
-                .unwrap(),
-            value
-        );
+        let read = read_user_state(&directory.path().join(USER_STATE_FILE))
+            .await
+            .unwrap();
+        assert_eq!(read.state, value);
+        // A window that saved may save again without reading first.
+        assert_eq!(read.revision, written);
     }
 }

@@ -7,4 +7,8 @@ export type UserStateResponse = {
 /**
  * Uninterpreted JSON previously persisted for this account.
  */
-state: unknown, };
+state: unknown, 
+/**
+ * Identifies this content, to send along with the next update.
+ */
+revision: string, };

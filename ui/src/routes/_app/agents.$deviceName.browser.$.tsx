@@ -1068,7 +1068,7 @@ function DirectoryListing(props: {
                     onToggleHiddenFiles={() =>
                         setUserState((current) => ({
                             ...current,
-                            showHiddenFiles: !current.showHiddenFiles,
+                            showHiddenFiles: !showHiddenFiles,
                         }))
                     }
                 />

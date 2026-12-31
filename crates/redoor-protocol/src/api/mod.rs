@@ -46,6 +46,8 @@ pub struct ErrorResponse {
 #[serde(rename_all = "snake_case")]
 #[ts(export)]
 pub enum ApiErrorCode {
+    /// The user settings changed since the revision an update was made from.
+    UserStateChanged,
     /// The user has no vault.
     VaultNotFound,
     /// Creating a vault when one exists.

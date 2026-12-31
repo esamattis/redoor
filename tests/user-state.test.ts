@@ -90,7 +90,7 @@ describe("user state", () => {
         // The replacement contract accepts PUT directly.
         expect(directResponse.status).toBe(200);
         // Direct readback proves the request body was accepted by the new method.
-        await expect(directResponse.json()).resolves.toEqual({
+        await expect(directResponse.json()).resolves.toMatchObject({
             state: document,
         });
 
@@ -153,5 +153,40 @@ describe("user state", () => {
         expect(JSON.parse(readFileSync(statePath, "utf8"))).toEqual(
             replacement,
         );
+    });
+
+    it("refuses an update made from an outdated document", async () => {
+        const api = new ApiClient(baseUrl);
+        await api.login(TEST_USERNAME, TEST_PASSWORD);
+        rmSync(userStatePath(), { force: true });
+        onTestFinished(() => {
+            rmSync(userStatePath(), { force: true });
+        });
+
+        const { revision: initial } = await api.getUserState();
+        const first = await api.updateUserState({
+            state: { from: "first" },
+            revision: initial,
+        });
+
+        // Another window that still has the empty document must not undo the first save.
+        await expect(
+            api.updateUserState({
+                state: { from: "second" },
+                revision: initial,
+            }),
+        ).rejects.toMatchObject({ status: 409, code: "user_state_changed" });
+        expect(await api.getUserState()).toEqual({
+            state: { from: "first" },
+            revision: first.revision,
+        });
+
+        // The answer to a save is enough to save again.
+        const next = await api.updateUserState({
+            state: { from: "first again" },
+            revision: first.revision,
+        });
+
+        expect(next.revision).not.toBe(first.revision);
     });
 });

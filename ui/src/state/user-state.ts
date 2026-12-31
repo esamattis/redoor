@@ -6,6 +6,7 @@ import { atom, useStore } from "jotai";
 import type { createStore } from "jotai";
 import { z } from "zod";
 import type { ApiClient } from "#ui/api/api-client.ts";
+import { ApiError } from "#ui/api/api-transport.ts";
 import { editorPositionSchema } from "#ui/utils/editor-position.ts";
 import { queryKeys } from "#ui/api/query-cache.ts";
 import { getErrorMessage } from "#ui/utils/error.ts";
@@ -177,6 +178,40 @@ type UserStateWriter = {
     store: ReturnType<typeof createStore>;
 };
 
+/** What this page knows about the stored settings besides the cached value itself. */
+type UserStateSync = {
+    /**
+     * Revision of the stored document the cached value was made from. The server refuses an
+     * update made from an older one. Undefined until the settings were read once.
+     */
+    revision: string | undefined;
+    /** Changes that are not saved yet, to make them again on what another window saved. */
+    unsaved: UserStateUpdater[];
+    /** Counts changes and saves, so a slow read can tell that its answer is outdated. */
+    changes: number;
+};
+
+/** Belongs to the cached value, so it lives and goes with the cache. */
+const syncs = new WeakMap<QueryClient, UserStateSync>();
+
+function syncOf(queryClient: QueryClient): UserStateSync {
+    const sync = syncs.get(queryClient) ?? {
+        revision: undefined,
+        unsaved: [],
+        changes: 0,
+    };
+
+    syncs.set(queryClient, sync);
+
+    return sync;
+}
+
+/**
+ * How often one save starts over because other windows saved first. Each time some other
+ * window made progress, so more than a few in a row means that something else is wrong.
+ */
+const MAX_SAVE_ATTEMPTS = 5;
+
 let persistPending = 0;
 
 let persistChain: Promise<void> = Promise.resolve();
@@ -206,17 +241,76 @@ function persistErrorMessage(cause: unknown) {
     return getErrorMessage(cause, "Could not save settings");
 }
 
+/** Reads a stored document; one that cannot be used at all counts as an empty one. */
+function parseUserState(state: unknown): UserState {
+    const parsed = userStateSchema.safeParse(state);
+
+    return parsed.success ? parsed.data : defaultUserState;
+}
+
+/** Makes the changes that are not saved yet on top of the stored settings. */
+function withUnsaved(stored: UserState, sync: UserStateSync): UserState {
+    return sync.unsaved.reduce((state, update) => update(state), stored);
+}
+
+/**
+ * Saves the cached settings. A write replaces the whole document, so when another window saved
+ * something first, this window's changes are made again on that instead of undoing it.
+ */
+async function saveUserState(writer: UserStateWriter) {
+    const { api, queryClient } = writer;
+    const sync = syncOf(queryClient);
+
+    for (let attempt = 1; ; attempt += 1) {
+        const count = sync.unsaved.length;
+
+        // An earlier write already carried these changes.
+        if (count === 0) {
+            return;
+        }
+
+        const state =
+            queryClient.getQueryData<UserState>(queryKeys.userState()) ??
+            defaultUserState;
+
+        try {
+            const saved = await api.updateUserState({
+                state,
+                revision: sync.revision,
+            });
+
+            sync.revision = saved.revision;
+            sync.unsaved.splice(0, count);
+            sync.changes += 1;
+
+            return;
+        } catch (error) {
+            const isOutdated =
+                error instanceof ApiError &&
+                error.code === "user_state_changed";
+
+            if (!isOutdated || attempt === MAX_SAVE_ATTEMPTS) {
+                throw error;
+            }
+        }
+
+        const stored = await api.getUserState();
+        sync.revision = stored.revision;
+        sync.changes += 1;
+        queryClient.setQueryData(
+            queryKeys.userState(),
+            withUnsaved(parseUserState(stored.state), sync),
+        );
+    }
+}
+
 /** Serializes writes so rapid updates converge on the last visible cache value. */
 function persistLatestUserState(writer: UserStateWriter) {
     persistPending += 1;
 
     const run = persistChain.then(async () => {
-        const state =
-            writer.queryClient.getQueryData<UserState>(queryKeys.userState()) ??
-            defaultUserState;
-
         try {
-            await writer.api.updateUserState({ state });
+            await saveUserState(writer);
             writer.store.set(userStatePersistErrorAtom, null);
         } catch (cause) {
             writer.store.set(
@@ -236,15 +330,27 @@ function persistLatestUserState(writer: UserStateWriter) {
 export function userStateQueryOptions(api: ApiClient) {
     return queryOptions({
         queryKey: queryKeys.userState(),
-        queryFn: async () => {
+        queryFn: async ({ client }) => {
+            const sync = syncOf(client);
+            const { changes } = sync;
             const response = await api.getUserState();
-            const parsed = userStateSchema.safeParse(response.state);
 
-            if (!parsed.success) {
-                return defaultUserState;
+            const cached = client.getQueryData<UserState>(
+                queryKeys.userState(),
+            );
+
+            // The answer may be from before a change made or saved meanwhile, and showing it
+            // would take that change back.
+            if (
+                cached !== undefined &&
+                (sync.changes !== changes || isUserStatePersistPending())
+            ) {
+                return cached;
             }
 
-            return parsed.data;
+            sync.revision = response.revision;
+
+            return withUnsaved(parseUserState(response.state), sync);
         },
         staleTime: Number.POSITIVE_INFINITY,
         refetchOnWindowFocus: () =>
@@ -252,36 +358,30 @@ export function userStateQueryOptions(api: ApiClient) {
     });
 }
 
-function nextUserState(
-    current: UserState,
-    update: UserState | UserStateUpdater,
-) {
-    if (update instanceof Function) {
-        return update(current);
-    }
-
-    return update;
-}
-
 /**
  * Paints a change at once and writes it in the background. Code outside React, such as the
  * editor workspace recording caret lines, updates the settings through this too, so its
- * writes are serialized with the ones made from components.
+ * writes are serialized with the ones made from components. `update` may run again on newer
+ * settings when another window saved something meanwhile, so it must set what the user chose
+ * instead of toggling what it finds.
  */
 export function updateUserState(
     writer: UserStateWriter,
-    update: UserState | UserStateUpdater,
+    update: UserStateUpdater,
 ) {
     const current =
         writer.queryClient.getQueryData<UserState>(queryKeys.userState()) ??
         defaultUserState;
 
-    const next = nextUserState(current, update);
+    const next = update(current);
 
     if (next === current) {
         return;
     }
 
+    const sync = syncOf(writer.queryClient);
+    sync.unsaved.push(update);
+    sync.changes += 1;
     writer.queryClient.setQueryData(queryKeys.userState(), next);
     persistLatestUserState(writer);
 }
@@ -291,7 +391,7 @@ export function updateUserState(
  */
 export function useUserState(): [
     UserState,
-    (update: UserState | UserStateUpdater) => void,
+    (update: UserStateUpdater) => void,
 ] {
     const { api } = rootRouteApi.useRouteContext();
     const queryClient = useQueryClient();
@@ -300,7 +400,7 @@ export function useUserState(): [
     const userState = data ?? defaultUserState;
 
     const setUserState = React.useCallback(
-        (update: UserState | UserStateUpdater) =>
+        (update: UserStateUpdater) =>
             updateUserState({ api, queryClient, store }, update),
         [api, queryClient, store],
     );

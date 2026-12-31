@@ -7,4 +7,10 @@ export type UpdateUserStateRequest = {
 /**
  * Uninterpreted JSON that replaces the previous document.
  */
-state: unknown, };
+state: unknown, 
+/**
+ * Revision of the document `state` was made from. The write is refused when another one
+ * is stored meanwhile, because replacing it would undo what another window saved.
+ * Without it the document is replaced whatever it is.
+ */
+revision?: string, };

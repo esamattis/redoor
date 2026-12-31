@@ -170,10 +170,10 @@ describe("login methods", () => {
         await bob.updateUserState({ state: { theme: "bob-theme" } });
 
         // Each user reads back their own document, not the last one written.
-        await expect(alice.getUserState()).resolves.toEqual({
+        await expect(alice.getUserState()).resolves.toMatchObject({
             state: { theme: "alice-theme" },
         });
-        await expect(bob.getUserState()).resolves.toEqual({
+        await expect(bob.getUserState()).resolves.toMatchObject({
             state: { theme: "bob-theme" },
         });
         // The documents live in the users' own directories.
