@@ -9,7 +9,7 @@
 //! follows definitions into dependencies outside the project root.
 
 use super::activity::ActivityTracker;
-use super::diagnostics::DiagnosticsQuery;
+use super::diagnostics::{DiagnosticsQuery, DiagnosticsReport};
 use super::framing::to_line;
 use super::logs::{MAX_LINE_BYTES, truncate};
 use bytes::Bytes;
@@ -18,6 +18,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json, value::RawValue};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
+use std::path::{Path, PathBuf};
 
 /// JSON-RPC error codes the agent answers with or reacts to.
 const METHOD_NOT_FOUND: i32 = -32601;
@@ -105,7 +106,8 @@ struct DocumentParams {
     text_document: DocumentIdentifier,
 }
 
-/// Identifier and, where the method has one, version of a document.
+/// Identifier and, where the method has one, version of a document. The parameters of
+/// `textDocument/publishDiagnostics` have both at their top level too.
 #[derive(Deserialize)]
 struct DocumentIdentifier {
     uri: String,
@@ -139,6 +141,8 @@ pub(crate) struct WindowStep {
 pub(crate) struct ServerStep {
     pub(crate) to_server: Option<Bytes>,
     pub(crate) to_window: Option<Bytes>,
+    /// What `to_window` reports, when it is about diagnostics.
+    pub(crate) report: Option<DiagnosticsReport>,
     pub(crate) signal: Option<ServerSignal>,
 }
 
@@ -306,7 +310,7 @@ impl Proxy {
 
     /// The project root as the server's only workspace folder.
     fn workspace_folder(&self) -> Value {
-        let uri = file_uri(std::path::Path::new(&self.root)).unwrap_or_default();
+        let uri = file_uri(Path::new(&self.root)).unwrap_or_default();
         let name = self.root.rsplit('/').next().unwrap_or_default();
         json!({"uri": uri, "name": name})
     }
@@ -362,6 +366,13 @@ impl Proxy {
         step.changed = self.track_document(&method, params);
         step.to_server = Some(message.clone());
         Some(step)
+    }
+
+    /// Whether the window has the file open. It ignores diagnostics of all others.
+    fn is_open(&self, path: &Path) -> bool {
+        self.documents
+            .keys()
+            .any(|uri| file_path(uri).as_deref() == Some(path))
     }
 
     /// Follows which documents are open; returns the one whose text changed.
@@ -529,6 +540,7 @@ impl Proxy {
         ServerStep {
             to_server: Some(notification("initialized", Some(&json!({})))),
             to_window,
+            report: None,
             signal: Some(ServerSignal::Initialized { version }),
         }
     }
@@ -584,6 +596,20 @@ impl Proxy {
             });
             step.signal = Some(ServerSignal::ActivityChanged { problem });
             return step;
+        }
+        if method == "textDocument/publishDiagnostics"
+            && let Some(DocumentIdentifier { uri, version }) =
+                params.and_then(|params| serde_json::from_str(params.get()).ok())
+        {
+            // Servers report whole projects, which would only cost bandwidth.
+            let Some(path) = file_path(&uri).filter(|path| self.is_open(path)) else {
+                return step;
+            };
+            step.report = Some(DiagnosticsReport {
+                path,
+                version,
+                pulled: false,
+            });
         }
         let log = method == "window/logMessage";
         if log || method == "window/showMessage" {
@@ -678,8 +704,17 @@ impl Proxy {
 }
 
 /// `file:` URI of an absolute path.
-pub(crate) fn file_uri(path: &std::path::Path) -> Option<String> {
+pub(crate) fn file_uri(path: &Path) -> Option<String> {
     url::Url::from_file_path(path).ok().map(String::from)
+}
+
+/// Decoded path of a `file:` URI, `None` for any other. Servers escape characters differently,
+/// so the window compares documents by path and never by URI.
+pub(crate) fn file_path(uri: &str) -> Option<PathBuf> {
+    let uri = url::Url::parse(uri).ok()?;
+    (uri.scheme() == "file")
+        .then(|| uri.to_file_path().ok())
+        .flatten()
 }
 
 /// Encodes one outgoing message.
@@ -1081,6 +1116,59 @@ mod tests {
             .unwrap();
             assert_eq!(p.pulls_diagnostics(), expected);
         }
+    }
+
+    /// Only diagnostics the window can show are sent, however the server escapes their URI.
+    #[test]
+    fn diagnostics_of_unopened_files_are_dropped() {
+        let mut proxy = running();
+        let publish = |proxy: &mut Proxy, params: Value| {
+            proxy
+                .server_message(&message(
+                    json!({"method": "textDocument/publishDiagnostics", "params": params}),
+                ))
+                .unwrap()
+        };
+        let uri = "file:///project/%40scope/a%20b.ts";
+        open(&mut proxy, uri);
+        for same in [
+            uri,
+            "file:///project/@scope/a%20b.ts",
+            "file://localhost/project/%40scope/%61%20b.ts",
+        ] {
+            let params = json!({"uri": same, "version": 1, "diagnostics": [{"message": "bad"}]});
+            let step = publish(&mut proxy, params.clone());
+            // The window decodes the path too, so it would show these problems.
+            assert_eq!(parse(&step.to_window.unwrap())["params"], params);
+            // The session replaces waiting reports by this.
+            assert_eq!(
+                step.report,
+                Some(DiagnosticsReport {
+                    path: "/project/@scope/a b.ts".into(),
+                    version: Some(1),
+                    pulled: false,
+                })
+            );
+        }
+        for other in [
+            "file:///project/other.ts",
+            // The path matches, but the window has only files.
+            "untitled:///project/%40scope/a%20b.ts",
+        ] {
+            let step = publish(&mut proxy, json!({"uri": other, "diagnostics": []}));
+            // The window has nowhere to show them.
+            assert!(step.to_window.is_none(), "{other}");
+        }
+        // What the agent cannot judge is left to the window.
+        assert!(publish(&mut proxy, json!({"uri": 1})).to_window.is_some());
+
+        proxy
+            .window_message(&message(json!({"method": "textDocument/didClose",
+                "params": {"textDocument": {"uri": uri}}})))
+            .unwrap();
+        let step = publish(&mut proxy, json!({"uri": uri, "diagnostics": []}));
+        // A closed file is like one that was never opened.
+        assert!(step.to_window.is_none());
     }
 
     /// The agent's own questions are kept apart from the window's.

@@ -8,7 +8,7 @@
 
 use super::AttachRequest;
 use super::activity::ActivityPublisher;
-use super::diagnostics::DiagnosticsBridge;
+use super::diagnostics::{DiagnosticsBridge, DiagnosticsReport};
 use super::file_watch::{FileChange, change_params, watch_files};
 use super::framing::{ServerDecoder, ServerFrame, header};
 use super::logs::ServerLogs;
@@ -52,6 +52,11 @@ const STDERR_DRAIN_TIMEOUT: Duration = Duration::from_millis(500);
 /// Frames queued for a window. Frames of one message share its memory, so this bounds a
 /// slow window to a few messages.
 const WINDOW_QUEUE: usize = 8;
+/// Bytes and messages waiting for a slow window at which the server's output is no longer read.
+/// Reading on until then is what lets newer diagnostics replace waiting ones. One message may
+/// exceed the bytes.
+const MAX_WINDOW_BACKLOG_BYTES: usize = 1024 * 1024;
+const MAX_WINDOW_BACKLOG_MESSAGES: usize = 64;
 /// Messages queued for a server that reads slowly. Answers to the server's own requests go
 /// there even then, so a server that asks without ever reading has to be given up.
 const MAX_SERVER_BACKLOG: usize = 1024;
@@ -233,7 +238,7 @@ pub(crate) fn spawn_session(
         stderr: Some(stderr),
         tree: io.tree,
         window: None,
-        window_backlog: VecDeque::new(),
+        window_backlog: WindowBacklog::default(),
         file_changes: None,
         attached: watch::channel(false).0,
         initialize_deadline: Some(now + INITIALIZE_TIMEOUT),
@@ -262,6 +267,70 @@ struct Window {
     output: mpsc::Sender<Bytes>,
     released: oneshot::Sender<LanguageServerEvent>,
     input: mpsc::Receiver<Bytes>,
+}
+
+/// One message that waits for the window.
+struct WaitingMessage {
+    /// What was not sent yet.
+    rest: Bytes,
+    /// Set for diagnostics that may still be replaced; `None` once a piece was sent, because
+    /// removing the rest would corrupt the stream.
+    report: Option<DiagnosticsReport>,
+}
+
+/// Messages that wait for room in the window's queue. They are kept whole until they are
+/// sent, so outdated diagnostics can be taken out without cutting a message.
+#[derive(Default)]
+struct WindowBacklog {
+    messages: VecDeque<WaitingMessage>,
+}
+
+impl WindowBacklog {
+    /// Whether nothing waits.
+    fn is_empty(&self) -> bool {
+        self.messages.is_empty()
+    }
+
+    /// Whether more of the server's output may be read, which bounds the memory a slow window
+    /// takes.
+    fn has_room(&self) -> bool {
+        let bytes: usize = self.messages.iter().map(|waiting| waiting.rest.len()).sum();
+        self.messages.len() < MAX_WINDOW_BACKLOG_MESSAGES && bytes < MAX_WINDOW_BACKLOG_BYTES
+    }
+
+    /// Adds a message. Diagnostics take the place of waiting ones they make outdated, and are
+    /// dropped when they are outdated themselves.
+    fn push(&mut self, message: Bytes, report: Option<DiagnosticsReport>) {
+        if let Some(report) = &report {
+            let mut waiting = self.messages.iter().filter_map(|old| old.report.as_ref());
+            if waiting.any(|old| report.is_refused_after(old)) {
+                return;
+            }
+            self.messages
+                .retain(|old| !old.report.as_ref().is_some_and(|old| report.replaces(old)));
+        }
+        self.messages.push_back(WaitingMessage {
+            rest: message,
+            report,
+        });
+    }
+
+    /// Takes the next piece of at most one stream frame, which shares the message's memory.
+    fn next_piece(&mut self) -> Option<Bytes> {
+        let message = self.messages.front_mut()?;
+        message.report = None;
+        let length = message.rest.len().min(MAX_TRANSFER_FRAME_PAYLOAD_BYTES);
+        let piece = message.rest.split_to(length);
+        if message.rest.is_empty() {
+            self.messages.pop_front();
+        }
+        Some(piece)
+    }
+
+    /// Forgets everything, because the window it was for is gone.
+    fn clear(&mut self) {
+        self.messages.clear();
+    }
 }
 
 /// One item of the server's stdout.
@@ -312,8 +381,7 @@ struct Session {
     stderr: Option<oneshot::Receiver<()>>,
     tree: Option<ProcessTree>,
     window: Option<Window>,
-    /// Pieces that wait for room in the window's queue.
-    window_backlog: VecDeque<Bytes>,
+    window_backlog: WindowBacklog,
     /// Changes made outside the editor; `None` for a server that notices them itself.
     file_changes: Option<mpsc::Receiver<Vec<FileChange>>>,
     /// Pauses the file watcher while nobody looks at the results.
@@ -379,7 +447,7 @@ impl Session {
                 self.files_changed(changes);
                 None
             }
-            output = recv(self.from_server.as_mut()), if self.window_backlog.is_empty() => {
+            output = recv(self.from_server.as_mut()), if self.window_backlog.has_room() => {
                 self.handle_server_output(output)
             }
         }
@@ -550,7 +618,7 @@ impl Session {
 
     /// Hands the oldest waiting piece to the window's queue.
     fn send_to_window(&mut self, permit: Option<mpsc::OwnedPermit<Bytes>>) {
-        match (permit, self.window_backlog.pop_front()) {
+        match (permit, self.window_backlog.next_piece()) {
             (Some(permit), Some(piece)) => {
                 permit.send(piece);
             }
@@ -570,7 +638,7 @@ impl Session {
         };
         self.server_backlog.extend(step.to_server);
         if let Some(answer) = step.to_window {
-            self.queue_for_window(answer);
+            self.queue_for_window(answer, None);
         }
         if step.used {
             self.last_used = Instant::now();
@@ -616,7 +684,7 @@ impl Session {
             return Some(Stop::failed("Stopped reading its input"));
         }
         if let Some(message) = step.to_window {
-            self.queue_for_window(message);
+            self.queue_for_window(message, step.report);
         }
         step.signal.and_then(|signal| self.handle_signal(signal))
     }
@@ -648,7 +716,12 @@ impl Session {
                 if self.diagnostics.answered(&query, json, documents)
                     && let Some(items) = items
                 {
-                    self.queue_for_window(proxy::publish_diagnostics(&query, &items));
+                    let report = proxy::file_path(&query.uri).map(|path| DiagnosticsReport {
+                        path,
+                        version: Some(query.version),
+                        pulled: true,
+                    });
+                    self.queue_for_window(proxy::publish_diagnostics(&query, &items), report);
                 }
             }
             // Only asked for while the process is being ended.
@@ -702,14 +775,11 @@ impl Session {
         ));
     }
 
-    /// Queues one message for the window in frame-sized pieces, or drops it without one.
-    fn queue_for_window(&mut self, mut message: Bytes) {
-        if self.window.is_none() {
-            return;
-        }
-        while !message.is_empty() {
-            let piece = message.split_to(message.len().min(MAX_TRANSFER_FRAME_PAYLOAD_BYTES));
-            self.window_backlog.push_back(piece);
+    /// Queues one message for the window, or drops it without one. `report` tells what it is
+    /// about when it is diagnostics.
+    fn queue_for_window(&mut self, message: Bytes, report: Option<DiagnosticsReport>) {
+        if self.window.is_some() {
+            self.window_backlog.push(message, report);
         }
     }
 
@@ -1402,6 +1472,84 @@ mod tests {
         drop(next);
         // Without a window output is dropped, so the server never waits for nobody.
         flood.await.unwrap();
+    }
+
+    /// Diagnostics of a slow window's file are replaced while they wait, and nothing else
+    /// changes: the stream stays readable and other messages keep their order.
+    #[tokio::test(start_paused = true)]
+    async fn waiting_diagnostics_are_replaced_by_newer_ones() {
+        let (server, mut peer) = start();
+        peer.initialize().await;
+        let mut window = attach(&server, false).await;
+        let uri = "file:///project/a.rs";
+        send(&window, did_open(uri)).await;
+        peer.expect("textDocument/didOpen").await;
+        let publish = |version: i64, text: String| {
+            json!({"method": "textDocument/publishDiagnostics",
+                "params": {"uri": uri, "version": version, "diagnostics": [text]}})
+        };
+        // More pieces than the window's queue holds, so this one is sent only partly.
+        let large = "x".repeat((WINDOW_QUEUE + 2) * MAX_TRANSFER_FRAME_PAYLOAD_BYTES);
+        let note = |index: i64| json!({"method": "note", "params": index});
+        let messages = [
+            publish(1, large.clone()),
+            note(1),
+            publish(2, "outdated".into()),
+            note(2),
+            publish(4, "newest".into()),
+            publish(3, "late".into()),
+            note(3),
+        ];
+        for message in messages {
+            peer.send(message).await;
+        }
+        peer.send(json!({"id": 9, "method": "workspace/workspaceFolders"}))
+            .await;
+        // The answer proves that the agent has handled everything sent before.
+        assert_eq!(peer.receive().await["id"], 9);
+
+        let mut decoder = LineDecoder::new();
+        let mut received = Vec::new();
+        while received.len() < 5 {
+            decoder.push(&window.output.recv().await.expect("the window is attached"));
+            while let Some(line) = decoder.next().unwrap() {
+                received.push(serde_json::from_slice::<Value>(&line).unwrap()["params"].clone());
+            }
+        }
+        // The partly sent report arrives whole, only the waiting one gave way, and the late
+        // one, which the window would refuse, is not sent.
+        assert_eq!(
+            received,
+            [
+                publish(1, large)["params"].clone(),
+                json!(1),
+                json!(2),
+                publish(4, "newest".into())["params"].clone(),
+                json!(3),
+            ]
+        );
+    }
+
+    /// What the server pushed and what the agent asked for wait beside each other.
+    #[test]
+    fn waiting_pushed_and_pulled_diagnostics_are_kept_apart() {
+        let mut backlog = WindowBacklog::default();
+        for (text, version, pulled) in [
+            ("pushed 1", 1, false),
+            ("pulled 1", 1, true),
+            ("pushed 2", 2, false),
+            ("pulled 2", 2, true),
+        ] {
+            let report = DiagnosticsReport {
+                path: "/a".into(),
+                version: Some(version),
+                pulled,
+            };
+            backlog.push(Bytes::from(text), Some(report));
+        }
+        let pieces: Vec<_> = std::iter::from_fn(|| backlog.next_piece()).collect();
+        // The window shows both kinds together, so the latest of each has to arrive.
+        assert_eq!(pieces, ["pushed 2", "pulled 2"]);
     }
 
     /// Diagnostics that tsc only answers on request reach the window as pushed ones.

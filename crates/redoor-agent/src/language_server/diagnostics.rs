@@ -7,6 +7,7 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::hash::{DefaultHasher, Hash, Hasher};
+use std::path::PathBuf;
 use std::time::Duration;
 use tokio::time::Instant;
 
@@ -20,6 +21,45 @@ pub(crate) struct DiagnosticsQuery {
     pub(crate) uri: String,
     /// The document version the answer is about.
     pub(crate) version: i64,
+}
+
+/// What a diagnostics message for the window is about, so that a newer one can take its place
+/// while it waits. The window keeps only the latest report of each file and kind.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct DiagnosticsReport {
+    /// The decoded path, because servers escape URIs in their own ways.
+    pub(crate) path: PathBuf,
+    /// Without one the window takes the report to be about the current text.
+    pub(crate) version: Option<i64>,
+    /// Whether the agent asked for it. The window shows both kinds together, because neither
+    /// contains the other.
+    pub(crate) pulled: bool,
+}
+
+impl DiagnosticsReport {
+    /// Whether the window keeps only one of the two reports.
+    fn is_same_kind(&self, other: &Self) -> bool {
+        self.path == other.path && self.pulled == other.pulled
+    }
+
+    /// Whether the window would forget `earlier` once it gets this report.
+    pub(crate) fn replaces(&self, earlier: &Self) -> bool {
+        self.is_same_kind(earlier)
+            && match (self.version, earlier.version) {
+                (None, _) => true,
+                (Some(version), Some(earlier)) => version >= earlier,
+                // Only the window knows which version was current for it.
+                (Some(_), None) => false,
+            }
+    }
+
+    /// Whether the window would refuse this report after `earlier`, since checks of
+    /// different versions can overtake each other.
+    pub(crate) fn is_refused_after(&self, earlier: &Self) -> bool {
+        self.is_same_kind(earlier)
+            && matches!((self.version, earlier.version),
+                (Some(version), Some(earlier)) if version < earlier)
+    }
 }
 
 /// Open documents whose diagnostics have to be asked again, one at a time, so many open
@@ -139,6 +179,39 @@ mod tests {
             .iter()
             .map(|(uri, version)| (uri.to_string(), *version))
             .collect()
+    }
+
+    /// Reports replace each other exactly when the window would keep only the newer one.
+    #[test]
+    fn reports_replace_only_what_the_window_would_forget() {
+        let report = |path: &str, version, pulled| DiagnosticsReport {
+            path: path.into(),
+            version,
+            pulled,
+        };
+        let earlier = report("/a", Some(2), false);
+        for (new, replaces, refused) in [
+            (report("/a", Some(3), false), true, false),
+            // A repeated check of the same text is the more complete one.
+            (report("/a", Some(2), false), true, false),
+            // No version stands for the current text.
+            (report("/a", None, false), true, false),
+            // Checks of older texts may finish late.
+            (report("/a", Some(1), false), false, true),
+            // Pushed and pulled problems are shown together.
+            (report("/a", Some(3), true), false, false),
+            (report("/a", Some(1), true), false, false),
+            (report("/b", Some(3), false), false, false),
+        ] {
+            // Losing a report the window would show hides real problems.
+            assert_eq!(new.replaces(&earlier), replaces, "{new:?}");
+            // Sending a report the window refuses only costs bandwidth.
+            assert_eq!(new.is_refused_after(&earlier), refused, "{new:?}");
+        }
+        let unversioned = report("/a", None, false);
+        let versioned = report("/a", Some(3), false);
+        // Which of the two is newer is known only to the window, so it gets both.
+        assert!(!versioned.replaces(&unversioned) && !versioned.is_refused_after(&unversioned));
     }
 
     /// Changes are debounced, the edited document goes first and questions never overlap.
