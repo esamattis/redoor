@@ -966,7 +966,7 @@ impl Supervisor {
                 },
                 _ => {
                     self.connected = None;
-                    publish_stopped(&self.watchdog);
+                    settle_stopped(&self.watchdog);
                 }
             }
         }
@@ -988,14 +988,15 @@ impl Supervisor {
                     return IdleWait::Exit;
                 }
                 SupervisorCommand::Shutdown { reply, stop } => {
+                    let stop = self.watchdog.stop_if_needed(stop);
+                    // Published before the acknowledgement, after which a start may follow.
+                    publish_stop_requested(&self.watchdog, stop.is_some());
                     let _ = reply.send(());
-                    let Some(stop) = self.watchdog.stop_if_needed(stop) else {
-                        publish_stopped(&self.watchdog);
-                        continue;
-                    };
                     // A stop of a stopped device still reaches a daemon its last stop missed,
                     // for example one that outlived a server restart.
-                    publish_stopping(&self.watchdog);
+                    let Some(stop) = stop else {
+                        continue;
+                    };
                     match self.run_stop(stop).await {
                         StopEnd::Exit => return IdleWait::Exit,
                         StopEnd::Start => return IdleWait::Start,
@@ -1385,7 +1386,7 @@ impl Supervisor {
             match result {
                 Ok(()) => {
                     self.watchdog.set_daemon_may_run(false);
-                    publish_stopped(&self.watchdog);
+                    settle_stopped(&self.watchdog);
                     return StopEnd::Idle;
                 }
                 Err(error) => {
@@ -1529,13 +1530,28 @@ fn publish_stop_requested(watchdog: &WatchdogHandle, stopping: bool) {
 
 /// The device is stopped and nothing is pending.
 fn publish_stopped(watchdog: &WatchdogHandle) {
+    watchdog.publish_update(mark_stopped);
+}
+
+/// Publishes the end of an acknowledged stop, unless the device was started again meanwhile.
+///
+/// A start changes the snapshot at once but its command waits in the queue, so overwriting the
+/// snapshot here would make the supervisor drop that start as already revoked.
+fn settle_stopped(watchdog: &WatchdogHandle) {
     watchdog.publish_update(|snapshot| {
-        clear_connected_steps(snapshot);
-        snapshot.desired_running = false;
-        snapshot.status = AgentConnectionStatus::Stopped;
-        snapshot.connection_issue = None;
-        snapshot.socket_id = None;
+        if !snapshot.desired_running {
+            mark_stopped(snapshot);
+        }
     });
+}
+
+/// Puts the snapshot into the stopped state.
+fn mark_stopped(snapshot: &mut WatchdogSnapshot) {
+    clear_connected_steps(snapshot);
+    snapshot.desired_running = false;
+    snapshot.status = AgentConnectionStatus::Stopped;
+    snapshot.connection_issue = None;
+    snapshot.socket_id = None;
 }
 
 /// The session is gone and the daemon is being stopped on the device.
@@ -2769,6 +2785,35 @@ mod tests {
         // The retry succeeded and nothing started again.
         assert_eq!(attempts.load(Ordering::SeqCst), 2);
         assert_eq!(recorder.count(), 1);
+    }
+
+    /// A start that arrives just as the stop job succeeds must not be lost to the stop's end.
+    #[tokio::test(start_paused = true)]
+    async fn start_during_the_end_of_a_stop_wins() {
+        let recorder = Recorder::default();
+        let registry = WatchdogRegistry::new();
+        let _guard = supervise("restarted", recorder.spawn(), &registry);
+        let handle = registry.lookup("restarted").expect("managed handle");
+        handle.start().await.expect("start accepted");
+        wait_until(|| recorder.count() == 1).await;
+        let starter = handle.clone();
+        // Starting from within the job queues the start right before the job's success.
+        let stop: RemoteJob = Arc::new(move || {
+            let starter = starter.clone();
+            Box::pin(async move {
+                starter.start().await.expect("start accepted");
+                Ok(())
+            })
+        });
+
+        handle
+            .shutdown(Some(stop))
+            .await
+            .expect("shutdown acknowledged");
+
+        // The new start runs its own cycle instead of leaving the device stopped.
+        assert!(advance_until(Duration::from_secs(5), || recorder.count() == 2).await);
+        assert!(handle.snapshot().desired_running);
     }
 
     /// A device that never got a daemon (its start failed) stops at once, without reaching
