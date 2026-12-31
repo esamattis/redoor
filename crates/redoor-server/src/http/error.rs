@@ -192,6 +192,7 @@ impl IntoResponse for ApiError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use redoor_protocol::{ids::RequestId, wire::AgentToServer};
 
     /// Statuses that tests and the UI depend on must not drift when handlers change.
     #[test]
@@ -283,10 +284,15 @@ mod tests {
             ),
         ];
         for (kind, status) in expected {
-            let wire = serde_json::to_string(&CommandOutcome::error(kind.clone(), "m")).unwrap();
-            let Err(DecodeError::Failed(error)) =
-                Metadata::decode(serde_json::from_str(&wire).unwrap())
-            else {
+            let wire = serde_json::to_string(&AgentToServer::Result {
+                id: RequestId::new(1),
+                outcome: CommandOutcome::error(kind.clone(), "m"),
+            })
+            .unwrap();
+            let AgentToServer::Result { outcome, .. } = AgentToServer::parse(&wire).unwrap() else {
+                panic!("a result frame parses as a result");
+            };
+            let Err(DecodeError::Failed(error)) = Metadata::decode(outcome) else {
                 panic!("an error outcome decodes as a failure");
             };
             let api = ApiError::Command {

@@ -611,7 +611,7 @@ impl SessionRuntime {
         watchdog_registry: &WatchdogRegistry,
     ) -> SessionStep {
         match message {
-            WsMessage::Text(text) => match serde_json::from_str::<AgentToServer>(&text) {
+            WsMessage::Text(text) => match AgentToServer::parse(&text) {
                 Ok(message) => {
                     self.handle_control_message(message, watchdog_registry)
                         .await
@@ -1090,7 +1090,7 @@ mod tests {
         for frame in [
             AgentToServer::Result {
                 id: request_id,
-                outcome: CommandOutcome::Ok(serde_json::Value::Null),
+                outcome: CommandOutcome::ok(&()),
             },
             AgentToServer::TransferProgress {
                 id: request_id,
@@ -1129,7 +1129,7 @@ mod tests {
             .handle_control_message(
                 AgentToServer::Result {
                     id: RequestId::new(3),
-                    outcome: CommandOutcome::Ok(serde_json::Value::Null),
+                    outcome: CommandOutcome::ok(&()),
                 },
                 &WatchdogRegistry::new(),
             )
@@ -1203,7 +1203,7 @@ mod tests {
     async fn second_hello_closes_the_socket() {
         let (mut runtime, mut receiver) =
             capture_session(Some(redoor_core::test_support::test_agent_id("own")));
-        let hello: AgentToServer = serde_json::from_str(
+        let hello = AgentToServer::parse(
             r#"{"type":"hello","agent_id":"other","agent_name":"other","token_proof":"p","agent_key":"0101010101010101010101010101010101010101010101010101010101010101","agent_signature":"s","os":"linux","arch":"x86_64","hostname":"h","username":"u","cwd":"/","binary":{"version":"0.0.0","git_rev":"r","git_dirty":false,"version_dirty":false,"build_mode":"debug","build_date":"d"},"uid":1000,"is_root":false,"supports_native_open":false,"supports_trash":false,"supports_move_to_trash":false}"#,
         )
         .unwrap();
@@ -1237,7 +1237,7 @@ mod tests {
         let response = runtime.handle_control_message(
             AgentToServer::Result {
                 id: request_id,
-                outcome: CommandOutcome::Ok(serde_json::Value::Null),
+                outcome: CommandOutcome::ok(&()),
             },
             &watchdog_registry,
         );
@@ -1258,8 +1258,8 @@ mod tests {
                 agent_id: received_agent_id,
                 request_id: received_request_id,
                 socket_id: _,
-                result: CommandOutcome::Ok(serde_json::Value::Null),
-            })) if received_agent_id == AgentKey::new("test", agent_id) && received_request_id == request_id
+                result,
+            })) if result == CommandOutcome::ok(&()) && received_agent_id == AgentKey::new("test", agent_id) && received_request_id == request_id
         ));
     }
 

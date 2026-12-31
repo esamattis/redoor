@@ -561,7 +561,7 @@ mod tests {
             after_send: Some(PostSend::Reexec { path: None }),
             ..OutboundFrame::message(AgentToServer::Result {
                 id: redoor_protocol::ids::RequestId::new(1),
-                outcome: CommandOutcome::Ok(serde_json::Value::Null),
+                outcome: CommandOutcome::ok(&()),
             })
         };
         control_tx.send(frame).await.unwrap();

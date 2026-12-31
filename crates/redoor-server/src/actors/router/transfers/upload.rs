@@ -718,13 +718,13 @@ mod tests {
                 agent_id: test_key("agent-1"),
                 socket_id: redoor_protocol::ids::SocketId::new(),
                 request_id,
-                result: CommandOutcome::Ok(serde_json::Value::Null),
+                result: CommandOutcome::ok(&()),
             },
         );
         // The REST request receives the agent's outcome unchanged.
         assert!(matches!(
             completion_receiver.await.unwrap(),
-            Ok(CommandOutcome::Ok(serde_json::Value::Null))
+            Ok(outcome) if outcome == CommandOutcome::ok(&())
         ));
         // A result can only be this upload's own, so success completes its history row.
         assert!(matches!(

@@ -46,6 +46,7 @@ use crate::wire::log::Level;
 use crate::wire::terminal::{TerminalSessionRecord, TerminalSize};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use serde_json::value::RawValue;
 use std::collections::BTreeMap;
 
 /// A command together with the type of its successful response.
@@ -53,17 +54,10 @@ pub trait AgentRequest: Into<Command> {
     /// What the agent returns in `result.ok` when the request succeeds.
     type Response: Serialize + DeserializeOwned + Send + 'static;
 
-    /// Encodes the agent's outcome for the wire. A response that cannot be serialized is
-    /// reported as an internal error rather than as a malformed success.
+    /// Encodes the agent's outcome for the wire.
     fn encode(result: Result<Self::Response, CommandError>) -> CommandOutcome {
         match result {
-            Ok(response) => match serde_json::to_value(response) {
-                Ok(value) => CommandOutcome::Ok(value),
-                Err(error) => CommandOutcome::Error(CommandError::new(
-                    CommandErrorKind::Internal,
-                    format!("Failed to encode the response: {error}"),
-                )),
-            },
+            Ok(response) => CommandOutcome::ok(&response),
             Err(error) => CommandOutcome::Error(error),
         }
     }
@@ -72,7 +66,7 @@ pub trait AgentRequest: Into<Command> {
     /// response type is a protocol violation.
     fn decode(outcome: CommandOutcome) -> Result<Self::Response, DecodeError> {
         match outcome {
-            CommandOutcome::Ok(value) => serde_json::from_value(value)
+            CommandOutcome::Ok(json) => serde_json::from_str(json.get())
                 .map_err(|error| DecodeError::Malformed(error.to_string())),
             CommandOutcome::Error(error) => Err(DecodeError::Failed(error)),
         }
@@ -119,16 +113,43 @@ impl CommandError {
 ///
 /// Flattened into the frame, so it reads `{"type":"result","id":7,"ok":{...}}` or
 /// `{"type":"result","id":7,"error":{"kind":"...","message":"..."}}`. The success payload stays
-/// untyped until the receiver, which knows the request, decodes it with
-/// [`AgentRequest::decode`].
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+/// JSON text until the receiver, which knows the request, decodes it with
+/// [`AgentRequest::decode`]: responses can be many megabytes, and a generic JSON tree in
+/// between would cost several times their size in memory and time.
+///
+/// Not `Deserialize`, because serde would buffer the flattened payload in such a tree;
+/// [`AgentToServer::parse`](crate::wire::AgentToServer::parse) reads it instead.
+#[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CommandOutcome {
-    Ok(serde_json::Value),
+    Ok(Box<RawValue>),
     Error(CommandError),
 }
 
+impl PartialEq for CommandOutcome {
+    /// Compares payloads by their JSON text, because `RawValue` has no equality of its own.
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Ok(left), Self::Ok(right)) => left.get() == right.get(),
+            (Self::Error(left), Self::Error(right)) => left == right,
+            _ => false,
+        }
+    }
+}
+
 impl CommandOutcome {
+    /// Builds a successful outcome. A response that cannot be serialized is reported as an
+    /// internal error rather than as a malformed success.
+    pub fn ok(response: &impl Serialize) -> Self {
+        match serde_json::value::to_raw_value(response) {
+            Ok(json) => Self::Ok(json),
+            Err(error) => Self::error(
+                CommandErrorKind::Internal,
+                format!("Failed to encode the response: {error}"),
+            ),
+        }
+    }
+
     /// Builds a failed outcome.
     pub fn error(kind: CommandErrorKind, message: impl Into<String>) -> Self {
         Self::Error(CommandError::new(kind, message))
@@ -894,7 +915,7 @@ mod tests {
             outcome: R::encode(Ok(response)),
         };
         let text = serde_json::to_string(&frame).unwrap();
-        let AgentToServer::Result { outcome, .. } = serde_json::from_str(&text).unwrap() else {
+        let AgentToServer::Result { outcome, .. } = AgentToServer::parse(&text).unwrap() else {
             panic!("a result frame decodes as a result frame");
         };
         serde_json::to_value(R::decode(outcome).expect("the response decodes")).unwrap()
@@ -1103,7 +1124,7 @@ mod tests {
     /// A success payload of the wrong type is reported as malformed, not misread.
     #[test]
     fn wrong_response_type_is_malformed() {
-        let outcome = CommandOutcome::Ok(json!({"message": "an echo, not metadata"}));
+        let outcome = CommandOutcome::ok(&json!({"message": "an echo, not metadata"}));
         // The receiver knows which request it sent, so any other shape is a protocol fault.
         assert!(matches!(
             Metadata::decode(outcome),

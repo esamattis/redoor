@@ -593,7 +593,7 @@ mod tests {
         let entry = &fixture.state.progress.entries[&id.as_transfer_id()];
         // FIN alone is not completion; the result that follows it is.
         assert!(matches!(entry.state, TransferProgressState::Active));
-        fixture.respond(id, CommandOutcome::Ok(serde_json::Value::Null));
+        fixture.respond(id, CommandOutcome::ok(&()));
         let entry = &fixture.state.progress.entries[&id.as_transfer_id()];
         // Unknown-size archives complete with every queued byte even before they are drained.
         assert!(matches!(entry.state, TransferProgressState::Completed));

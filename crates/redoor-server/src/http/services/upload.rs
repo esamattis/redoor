@@ -434,9 +434,7 @@ mod tests {
         // on a full payload.
         assert_eq!(sent(&mut frames), vec![(frame, false), (frame, false)]);
 
-        completion
-            .send(Ok(CommandOutcome::Ok(serde_json::Value::Null)))
-            .unwrap();
+        completion.send(Ok(CommandOutcome::ok(&()))).unwrap();
         let written = upload.finish().await.unwrap();
         // The declared length was forwarded in full.
         assert_eq!(written, total as u64);

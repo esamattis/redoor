@@ -22,8 +22,10 @@ use crate::ids::{AgentId, RequestId, SocketId};
 use command::Command;
 use handshake::RejectReason;
 use registration::{AgentCapabilities, AgentIdentity};
-use request::CommandOutcome;
-use serde::{Deserialize, Serialize};
+use request::{CommandError, CommandOutcome};
+use serde::{Deserialize, Deserializer, Serialize, de::Error as _};
+use serde_json::value::RawValue;
+use std::borrow::Cow;
 
 /// Control frames sent by the server to an agent.
 ///
@@ -144,7 +146,28 @@ fn probe_request_id(text: &str, frame_type: &str) -> Option<RequestId> {
     }
 }
 
-/// Control frames sent by an agent to the server.
+/// The fields of a `result` frame, read without looking into its payload.
+///
+/// Every agent frame parses as this, so one pass over the text both tells the frame's type and,
+/// for a result, finds its parts.
+#[derive(Deserialize)]
+struct ResultParts<'a> {
+    #[serde(rename = "type", borrow)]
+    frame_type: Cow<'a, str>,
+    id: Option<RequestId>,
+    #[serde(default, borrow, deserialize_with = "present")]
+    ok: Option<&'a RawValue>,
+    #[serde(default, borrow, deserialize_with = "present")]
+    error: Option<&'a RawValue>,
+}
+
+/// Reads a field that is there, even as `null`, as `Some`: `"ok":null` is a success without
+/// content, not a missing result.
+fn present<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<&'de RawValue>, D::Error> {
+    <&RawValue>::deserialize(deserializer).map(Some)
+}
+
+/// Control frames sent by an agent to the server. Read them with [`AgentToServer::parse`].
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum AgentToServer {
@@ -180,6 +203,7 @@ pub enum AgentToServer {
     /// The one final result of a request: `ok` with the request's response, or `error`. For
     /// streaming commands it follows the stream's data on the same lane, so the receiver has
     /// seen all data when it arrives.
+    #[serde(skip_deserializing)]
     Result {
         id: RequestId,
         #[serde(flatten)]
@@ -248,6 +272,33 @@ pub enum AgentToServer {
 }
 
 impl AgentToServer {
+    /// Parses one frame.
+    ///
+    /// Results are read apart from the derived parser, which would copy their payload into
+    /// serde's buffer for tagged enums. A response can be many megabytes and this runs on the
+    /// connection's reader, where parsing it would hold up every other stream of the agent.
+    pub fn parse(text: &str) -> serde_json::Result<Self> {
+        let parts: ResultParts<'_> = serde_json::from_str(text)?;
+        if parts.frame_type != "result" {
+            return serde_json::from_str(text);
+        }
+        let id = parts
+            .id
+            .ok_or_else(|| serde_json::Error::missing_field("id"))?;
+        let outcome = match (parts.ok, parts.error) {
+            (Some(ok), None) => CommandOutcome::Ok(ok.to_owned()),
+            (None, Some(error)) => {
+                CommandOutcome::Error(serde_json::from_str::<CommandError>(error.get())?)
+            }
+            _ => {
+                return Err(serde_json::Error::custom(
+                    "a result needs either `ok` or `error`",
+                ));
+            }
+        };
+        Ok(Self::Result { id, outcome })
+    }
+
     /// Recovers the request id of a `result` frame whose body did not parse, so the server
     /// can fail that request instead of leaving its caller waiting.
     pub fn unparsed_result_request_id(text: &str) -> Option<RequestId> {
@@ -336,7 +387,7 @@ mod tests {
             (
                 AgentToServer::Result {
                     id: RequestId::new(2),
-                    outcome: CommandOutcome::Ok(serde_json::Value::Null),
+                    outcome: CommandOutcome::ok(&()),
                 },
                 r#"{"type":"result","id":2,"ok":null}"#,
             ),
@@ -382,11 +433,50 @@ mod tests {
         }
     }
 
+    /// Verifies results keep their payload as sent and are refused unless they have exactly one
+    /// outcome.
+    #[test]
+    fn results_parse_without_touching_their_payload() {
+        let parse = |text: &str| match AgentToServer::parse(text) {
+            Ok(AgentToServer::Result { id, outcome }) => Some((id, outcome)),
+            _ => None,
+        };
+        // Field order is free in JSON, and the payload's text reaches the caller unchanged.
+        let (id, outcome) = parse(r#"{"ok":{"b": 1, "a":[]},"id":7,"type":"result"}"#).unwrap();
+        assert_eq!(id, RequestId::new(7));
+        assert!(matches!(outcome, CommandOutcome::Ok(json) if json.get() == r#"{"b": 1, "a":[]}"#));
+        // `null` is the success of a command without a response, not a missing outcome.
+        assert_eq!(
+            parse(r#"{"type":"result","id":7,"ok":null}"#).unwrap().1,
+            CommandOutcome::ok(&())
+        );
+        assert_eq!(
+            parse(r#"{"type":"result","id":7,"error":{"kind":"not_found","message":"m"}}"#)
+                .unwrap()
+                .1,
+            CommandOutcome::error(command::CommandErrorKind::NotFound, "m")
+        );
+        for malformed in [
+            r#"{"type":"result","id":7}"#,
+            r#"{"type":"result","id":7,"ok":1,"error":{"kind":"not_found","message":"m"}}"#,
+            r#"{"type":"result","ok":1}"#,
+            r#"{"type":"result","id":7,"error":"m"}"#,
+        ] {
+            // An ambiguous or incomplete result must fail its request instead of being guessed.
+            assert!(AgentToServer::parse(malformed).is_err(), "{malformed}");
+        }
+        // Other frames still go through the derived parser.
+        assert!(matches!(
+            AgentToServer::parse(r#"{"type":"credit","stream":6,"frames":2}"#),
+            Ok(AgentToServer::Credit { frames: 2, .. })
+        ));
+    }
+
     /// Verifies flattening keeps the flat hello JSON that agents and fixtures send.
     #[test]
     fn hello_round_trips_its_flat_json() {
         let json = r#"{"type":"hello","agent_id":"a","agent_name":"n","token_proof":"p","agent_key":"0101010101010101010101010101010101010101010101010101010101010101","agent_signature":"s","os":"linux","arch":"x86_64","hostname":"h","username":"u","cwd":"/home/u","binary":{"version":"0.0.0","git_rev":"r","git_dirty":false,"version_dirty":false,"build_mode":"debug","build_date":"d"},"uid":1000,"is_root":false,"supports_native_open":false,"supports_trash":true,"supports_move_to_trash":false,"supports_upload_preconditions":true,"systemd":{"status":"available"}}"#;
-        let hello: AgentToServer = serde_json::from_str(json).unwrap();
+        let hello: AgentToServer = AgentToServer::parse(json).unwrap();
         let AgentToServer::Hello {
             identity,
             capabilities,
@@ -405,14 +495,14 @@ mod tests {
             crate::api::systemd::SystemdSupport::Available
         );
         let older = json.replace(r#","supports_upload_preconditions":true"#, "");
-        let AgentToServer::Hello { capabilities, .. } = serde_json::from_str(&older).unwrap()
+        let AgentToServer::Hello { capabilities, .. } = AgentToServer::parse(&older).unwrap()
         else {
             panic!("expected a hello");
         };
         // An older agent omits the capability, so vault writes to it are refused.
         assert!(!capabilities.supports_upload_preconditions);
         let scripted = json.replace(r#","systemd":{"status":"available"}"#, "");
-        let AgentToServer::Hello { capabilities, .. } = serde_json::from_str(&scripted).unwrap()
+        let AgentToServer::Hello { capabilities, .. } = AgentToServer::parse(&scripted).unwrap()
         else {
             panic!("expected a hello");
         };

@@ -867,14 +867,14 @@ mod tests {
                 agent_id: agent_id.clone(),
                 socket_id: socket_id.clone(),
                 request_id,
-                result: CommandOutcome::Ok(serde_json::Value::Null),
+                result: CommandOutcome::ok(&()),
             }))
             .await
             .expect("edit completion queued");
         // Final response must still reach the upload owner and release router transfer state.
         assert!(matches!(
             completion_rx.await.expect("edit completion delivered"),
-            Ok(CommandOutcome::Ok(serde_json::Value::Null))
+            Ok(outcome) if outcome == CommandOutcome::ok(&())
         ));
         let progress = router_ref
             .request(|reply| RouterMsg::GetTransferProgress {

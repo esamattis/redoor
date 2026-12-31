@@ -368,9 +368,7 @@ mod tests {
                 )
                 .await
         });
-        agent
-            .answer(CommandOutcome::Ok(serde_json::json!(null)))
-            .await;
+        agent.answer(CommandOutcome::ok(&())).await;
         let error = call.await.unwrap().unwrap_err();
         // A response of another type is a protocol mismatch, reported once, as a 500.
         assert!(
@@ -457,7 +455,7 @@ mod tests {
         agent
             .respond(
                 request_id,
-                CommandOutcome::Ok(serde_json::json!({"path": "/tmp/restored"})),
+                CommandOutcome::ok(&serde_json::json!({"path": "/tmp/restored"})),
             )
             .await;
     }

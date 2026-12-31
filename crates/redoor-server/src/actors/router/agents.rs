@@ -1033,7 +1033,7 @@ mod tests {
             agent_id: test_key(agent_id),
             socket_id,
             request_id: redoor_protocol::ids::RequestId::new(id),
-            result: CommandOutcome::Ok(serde_json::Value::Null),
+            result: CommandOutcome::ok(&()),
         })
     }
 
@@ -1062,10 +1062,7 @@ mod tests {
         );
         // The flow survives both attempts, so the real answer still reaches the caller.
         state.handle(response_message("owner", owner_socket, 7));
-        assert!(matches!(
-            reply.try_recv(),
-            Ok(CommandOutcome::Ok(serde_json::Value::Null))
-        ));
+        assert_eq!(reply.try_recv().unwrap(), CommandOutcome::ok(&()));
         state.ui.refresh_check_task.abort();
     }
 

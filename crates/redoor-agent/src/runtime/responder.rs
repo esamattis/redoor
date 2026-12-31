@@ -340,7 +340,7 @@ mod tests {
         responder
             .respond_on(
                 &responder.control,
-                CommandOutcome::Ok(serde_json::Value::Null),
+                CommandOutcome::ok(&()),
                 Some(PostSend::Reexec { path: None }),
             )
             .await
@@ -357,9 +357,9 @@ mod tests {
         assert!(matches!(
             response.as_message(),
             Some(AgentToServer::Result {
-                outcome: CommandOutcome::Ok(serde_json::Value::Null),
+                outcome,
                 ..
-            })
+            }) if *outcome == CommandOutcome::ok(&())
         ));
         // The re-exec travels with the frame that must reach the socket first.
         assert_eq!(response.after_send, Some(PostSend::Reexec { path: None }));
@@ -384,7 +384,7 @@ mod tests {
     #[should_panic(expected = "second result for request 9")]
     async fn second_result_is_a_bug() {
         let (responder, _frames) = Responder::recording(RequestId::new(9), 4);
-        let ok = || CommandOutcome::Ok(serde_json::Value::Null);
+        let ok = || CommandOutcome::ok(&());
         responder.respond(ok()).await.unwrap();
         let _ = responder.respond(ok()).await;
     }
