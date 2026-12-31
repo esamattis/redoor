@@ -26,6 +26,7 @@ use redoor_protocol::{
     ids::UnixTimestampMillis,
     wire::{log::Level, stream::MAX_TRANSFER_FRAME_PAYLOAD_BYTES},
 };
+use serde_json::value::RawValue;
 use std::collections::{HashSet, VecDeque};
 use std::num::NonZeroU32;
 use std::sync::{
@@ -643,11 +644,10 @@ impl Session {
             } => self.diagnostics.retry(query.uri),
             ServerSignal::Diagnostics { query, items, .. } => {
                 let documents = self.proxy.documents();
-                if self
-                    .diagnostics
-                    .answered(&query, items.as_deref(), documents)
+                let json = items.as_deref().map(RawValue::get);
+                if self.diagnostics.answered(&query, json, documents)
+                    && let Some(items) = items
                 {
-                    let items = items.unwrap_or_default();
                     self.queue_for_window(proxy::publish_diagnostics(&query, &items));
                 }
             }
@@ -698,7 +698,7 @@ impl Session {
         };
         self.server_backlog.push_back(proxy::notification(
             "workspace/didChangeWatchedFiles",
-            &change_params(&changes),
+            Some(&change_params(&changes)),
         ));
     }
 
@@ -732,7 +732,7 @@ impl Session {
             self.server_backlog.push_back(shutdown);
             if self.wait_for_end(SHUTDOWN_GRACE, true).await {
                 self.server_backlog
-                    .push_back(proxy::notification("exit", &serde_json::Value::Null));
+                    .push_back(proxy::notification("exit", None));
                 self.wait_for_end(EXIT_GRACE, false).await;
             }
         }
@@ -773,8 +773,10 @@ impl Session {
                     Some(ServerOutput::Frame(ServerFrame::Message(message))) => {
                         let step = self.proxy.server_message(&message);
                         if for_shutdown
-                            && step.and_then(|step| step.signal)
-                                == Some(ServerSignal::ShutdownAnswered)
+                            && matches!(
+                                step.and_then(|step| step.signal),
+                                Some(ServerSignal::ShutdownAnswered)
+                            )
                         {
                             return true;
                         }

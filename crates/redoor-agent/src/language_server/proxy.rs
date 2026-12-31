@@ -14,7 +14,7 @@ use super::framing::to_line;
 use super::logs::{MAX_LINE_BYTES, truncate};
 use bytes::Bytes;
 use redoor_protocol::api::language_servers::LanguageServerActivity;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json, value::RawValue};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
@@ -45,6 +45,59 @@ struct Envelope<'a> {
     error: Option<&'a RawValue>,
 }
 
+/// Version every message has to name.
+const JSONRPC_VERSION: &str = "2.0";
+
+/// A request or notification to encode. Built from types so that escaping and the members
+/// every message needs are not repeated in handwritten JSON.
+#[derive(Serialize)]
+struct Call<'a, P> {
+    jsonrpc: &'static str,
+    /// Only requests have one; the agent chooses it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    id: Option<u64>,
+    method: &'a str,
+    /// Some servers refuse a null `params`, which means the same as leaving it out.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    params: Option<P>,
+}
+
+/// A successful response to encode. The id is raw because the asking side chose its form.
+#[derive(Serialize)]
+struct SuccessResponse<'a, R> {
+    jsonrpc: &'static str,
+    id: &'a RawValue,
+    /// Null when there is nothing to say: a success must have this member.
+    result: R,
+}
+
+/// A failed response to encode, separate because it must not have a `result`.
+#[derive(Serialize)]
+struct ErrorResponse<'a, E> {
+    jsonrpc: &'static str,
+    id: &'a RawValue,
+    error: E,
+}
+
+/// The error of a response the agent refuses itself.
+#[derive(Serialize)]
+struct Refusal<'a> {
+    code: i32,
+    message: &'a str,
+}
+
+/// Parameters of the `textDocument/publishDiagnostics` the agent sends to the window.
+#[derive(Serialize)]
+struct PublishDiagnosticsParams<'a> {
+    uri: &'a str,
+    version: i64,
+    /// Redoor's own addition: it lets the window keep what the server pushed beside the
+    /// answer, since rust-analyzer leaves the problems `cargo check` found out of its answers.
+    pulled: bool,
+    /// Passed through unparsed, because there can be thousands of them.
+    diagnostics: &'a RawValue,
+}
+
 /// The document a `textDocument/did*` notification is about.
 #[derive(Deserialize)]
 struct DocumentParams {
@@ -63,7 +116,7 @@ struct DocumentIdentifier {
 enum Pending {
     /// The window, under the id it chose.
     Window {
-        id: String,
+        id: Box<RawValue>,
     },
     Initialize,
     Shutdown,
@@ -90,7 +143,7 @@ pub(crate) struct ServerStep {
 }
 
 /// Something in a server message the session acts on itself.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug)]
 pub(crate) enum ServerSignal {
     /// The handshake is complete.
     Initialized {
@@ -112,7 +165,7 @@ pub(crate) enum ServerSignal {
     Diagnostics {
         query: DiagnosticsQuery,
         /// JSON array of diagnostics, `None` when the server could not answer.
-        items: Option<String>,
+        items: Option<Box<RawValue>>,
         /// The server asks for the same question again.
         retry: bool,
     },
@@ -130,9 +183,9 @@ pub(crate) struct Proxy {
     next_id: u64,
     pending: HashMap<u64, Pending>,
     /// The server's `initialize` result, kept to answer every window's own handshake.
-    initialize_result: Option<String>,
+    initialize_result: Option<Box<RawValue>>,
     /// Id of the window's `initialize` request that came before the server was ready.
-    waiting_initialize: Option<String>,
+    waiting_initialize: Option<Box<RawValue>>,
     documents: Documents,
     activity: ActivityTracker,
 }
@@ -233,20 +286,20 @@ impl Proxy {
         if options.is_object() {
             params["initializationOptions"] = options.clone();
         }
-        self.request("initialize", &params.to_string(), Pending::Initialize)
+        self.request("initialize", Some(params), Pending::Initialize)
     }
 
     /// Asks the server to prepare for its exit.
     pub(crate) fn shutdown(&mut self) -> Bytes {
-        self.request("shutdown", "null", Pending::Shutdown)
+        self.request("shutdown", None::<Value>, Pending::Shutdown)
     }
 
     /// Asks for the diagnostics of one open document.
     pub(crate) fn diagnostics(&mut self, query: DiagnosticsQuery) -> Bytes {
-        let params = json!({"textDocument": {"uri": query.uri}}).to_string();
+        let params = json!({"textDocument": {"uri": query.uri}});
         self.request(
             "textDocument/diagnostic",
-            &params,
+            Some(params),
             Pending::Diagnostics(query),
         )
     }
@@ -259,12 +312,11 @@ impl Proxy {
     }
 
     /// Encodes a request under a fresh id and remembers who waits for its answer.
-    fn request(&mut self, method: &str, params: &str, pending: Pending) -> Bytes {
+    fn request(&mut self, method: &str, params: Option<impl Serialize>, pending: Pending) -> Bytes {
         self.next_id += 1;
         let id = self.next_id;
         self.pending.insert(id, pending);
-        let id = format!(r#""id":{id},"#);
-        call(&id, method, params)
+        call(Some(id), method, params).into()
     }
 
     /// Handles one message from the attached window; `None` when it is not JSON-RPC.
@@ -272,27 +324,25 @@ impl Proxy {
         let envelope: Envelope<'_> = serde_json::from_slice(message).ok()?;
         // A window never gets requests, so it has nothing to answer.
         let method = envelope.method?;
-        let params = envelope.params.map_or("null", RawValue::get);
+        let params = envelope.params;
         let mut step = WindowStep::default();
         if let Some(id) = envelope.id {
-            let id = id.get();
             match (&*method, &self.initialize_result) {
                 ("initialize", Some(result)) => {
-                    step.to_window = Some(to_line(response(id, result).as_bytes()));
+                    step.to_window = Some(to_line(&response(id, result)));
                 }
-                ("initialize", None) => self.waiting_initialize = Some(id.to_string()),
+                ("initialize", None) => self.waiting_initialize = Some(id.to_owned()),
                 // The window only ends its own attachment, not the server.
                 ("shutdown", _) => {
-                    step.to_window = Some(to_line(response(id, "null").as_bytes()));
+                    step.to_window = Some(to_line(&response(id, ())));
                 }
                 (_, None) => {
-                    let error =
-                        error_response(id, SERVER_NOT_INITIALIZED, "The server is starting");
-                    step.to_window = Some(to_line(error.as_bytes()));
+                    let error = refusal(id, SERVER_NOT_INITIALIZED, "The server is starting");
+                    step.to_window = Some(to_line(&error));
                 }
                 (method, Some(_)) => {
                     step.used = true;
-                    let pending = Pending::Window { id: id.to_string() };
+                    let pending = Pending::Window { id: id.to_owned() };
                     step.to_server = Some(self.request(method, params, pending));
                 }
             }
@@ -315,16 +365,17 @@ impl Proxy {
     }
 
     /// Follows which documents are open; returns the one whose text changed.
-    fn track_document(&mut self, method: &str, params: &str) -> Option<String> {
+    fn track_document(&mut self, method: &str, params: Option<&RawValue>) -> Option<String> {
         if !matches!(
             method,
             "textDocument/didOpen" | "textDocument/didChange" | "textDocument/didClose"
         ) {
             return None;
         }
-        let DocumentIdentifier { uri, version } = serde_json::from_str::<DocumentParams>(params)
-            .ok()?
-            .text_document;
+        let DocumentIdentifier { uri, version } =
+            serde_json::from_str::<DocumentParams>(params?.get())
+                .ok()?
+                .text_document;
         if method == "textDocument/didClose" {
             self.documents.remove(&uri);
         } else {
@@ -336,16 +387,16 @@ impl Proxy {
 
     /// Rewrites a cancel to the id the server knows; a request that was already answered
     /// needs none.
-    fn cancel(&self, params: &str) -> Option<Bytes> {
+    fn cancel(&self, params: Option<&RawValue>) -> Option<Bytes> {
         /// The request a `$/cancelRequest` names.
         #[derive(Deserialize)]
         struct CancelParams<'a> {
             #[serde(borrow)]
             id: &'a RawValue,
         }
-        let canceled = serde_json::from_str::<CancelParams<'_>>(params).ok()?;
+        let canceled = serde_json::from_str::<CancelParams<'_>>(params?.get()).ok()?;
         self.pending.iter().find_map(|(server_id, pending)| {
-            matches!(pending, Pending::Window { id } if id == canceled.id.get())
+            matches!(pending, Pending::Window { id } if id.get() == canceled.id.get())
                 .then(|| cancel_notification(*server_id))
         })
     }
@@ -366,7 +417,7 @@ impl Proxy {
         messages.extend(std::mem::take(&mut self.documents).into_keys().map(|uri| {
             notification(
                 "textDocument/didClose",
-                &json!({"textDocument": {"uri": uri}}),
+                Some(&json!({"textDocument": {"uri": uri}})),
             )
         }));
         messages
@@ -376,9 +427,7 @@ impl Proxy {
     pub(crate) fn server_message(&mut self, message: &Bytes) -> Option<ServerStep> {
         let envelope: Envelope<'_> = serde_json::from_slice(message).ok()?;
         let step = match (envelope.method, envelope.id) {
-            (Some(method), Some(id)) => {
-                self.answer(&method, id.get(), envelope.params.map(RawValue::get))
-            }
+            (Some(method), Some(id)) => self.answer(&method, id, envelope.params),
             (Some(method), None) => self.notified(&method, envelope.params, message),
             (None, Some(id)) => {
                 let id = id.get().parse().ok()?;
@@ -404,12 +453,10 @@ impl Proxy {
         match pending {
             Pending::Window { id } => {
                 let answer = match error {
-                    Some(error) => {
-                        format!(r#"{{"jsonrpc":"2.0","id":{id},"error":{}}}"#, error.get())
-                    }
-                    None => response(&id, result.map_or("null", RawValue::get)),
+                    Some(error) => error_response(&id, error),
+                    None => response(&id, result),
                 };
-                step.to_window = Some(to_line(answer.as_bytes()));
+                step.to_window = Some(to_line(&answer));
             }
             Pending::Initialize => return self.initialized(result, error),
             Pending::Shutdown => step.signal = Some(ServerSignal::ShutdownAnswered),
@@ -422,7 +469,7 @@ impl Proxy {
                 }
                 let items = result
                     .and_then(|result| serde_json::from_str::<Report<'_>>(result.get()).ok())
-                    .map(|report| report.items.get().to_string());
+                    .map(|report| report.items.to_owned());
                 let retry = error.is_some_and(|error| {
                     matches!(error_parts(error).0, SERVER_CANCELLED | CONTENT_MODIFIED)
                 });
@@ -477,10 +524,10 @@ impl Proxy {
         let to_window = self
             .waiting_initialize
             .take()
-            .map(|id| to_line(response(&id, result.get()).as_bytes()));
-        self.initialize_result = Some(result.get().to_string());
+            .map(|id| to_line(&response(&id, result)));
+        self.initialize_result = Some(result.to_owned());
         ServerStep {
-            to_server: Some(notification("initialized", &json!({}))),
+            to_server: Some(notification("initialized", Some(&json!({})))),
             to_window,
             signal: Some(ServerSignal::Initialized { version }),
         }
@@ -488,7 +535,7 @@ impl Proxy {
 
     /// Answers a request of the server. Windows come and go, so none of them could be relied
     /// on to answer, and everything asked here is known to the agent.
-    fn answer(&self, method: &str, id: &str, params: Option<&str>) -> ServerStep {
+    fn answer(&self, method: &str, id: &RawValue, params: Option<&RawValue>) -> ServerStep {
         let mut step = ServerStep::default();
         let result = match method {
             "workspace/configuration" => self.configuration(params),
@@ -506,12 +553,12 @@ impl Proxy {
                 Value::Null
             }
             _ => {
-                let error = error_response(id, METHOD_NOT_FOUND, "Not supported by redoor");
+                let error = refusal(id, METHOD_NOT_FOUND, "Not supported by redoor");
                 step.to_server = Some(error.into());
                 return step;
             }
         };
-        step.to_server = Some(response(id, &result.to_string()).into());
+        step.to_server = Some(response(id, result).into());
         step
     }
 
@@ -567,7 +614,7 @@ impl Proxy {
     }
 
     /// Answers `workspace/configuration`, one value per requested item.
-    fn configuration(&self, params: Option<&str>) -> Value {
+    fn configuration(&self, params: Option<&RawValue>) -> Value {
         /// The requested settings sections.
         #[derive(Deserialize)]
         struct ConfigurationParams {
@@ -579,7 +626,7 @@ impl Proxy {
             section: Option<String>,
         }
         let items = params
-            .and_then(|params| serde_json::from_str::<ConfigurationParams>(params).ok())
+            .and_then(|params| serde_json::from_str::<ConfigurationParams>(params.get()).ok())
             .map(|params| params.items)
             .unwrap_or_default();
         items
@@ -635,50 +682,64 @@ pub(crate) fn file_uri(path: &std::path::Path) -> Option<String> {
     url::Url::from_file_path(path).ok().map(String::from)
 }
 
+/// Encodes one outgoing message.
+fn encode(message: &impl Serialize) -> Vec<u8> {
+    // Encoding into memory fails only for types JSON cannot hold, and none is sent here.
+    serde_json::to_vec(message).expect("JSON-RPC messages are always encodable")
+}
+
 /// Encodes a notification.
-pub(crate) fn notification(method: &str, params: &Value) -> Bytes {
-    call("", method, &params.to_string())
+pub(crate) fn notification(method: &str, params: Option<&Value>) -> Bytes {
+    call(None, method, params).into()
 }
 
-/// Encodes a request or notification; `id` is its member with a comma, or empty.
-fn call(id: &str, method: &str, params: &str) -> Bytes {
-    let method = Value::from(method);
-    // Some servers refuse a null `params`, which means the same as leaving it out.
-    let params = match params {
-        "null" => String::new(),
-        params => format!(r#","params":{params}"#),
+/// Encodes a request, or a notification when it has no `id`.
+fn call(id: Option<u64>, method: &str, params: Option<impl Serialize>) -> Vec<u8> {
+    encode(&Call {
+        jsonrpc: JSONRPC_VERSION,
+        id,
+        method,
+        params,
+    })
+}
+
+/// `textDocument/publishDiagnostics` for the window, from an answered question.
+pub(crate) fn publish_diagnostics(query: &DiagnosticsQuery, items: &RawValue) -> Bytes {
+    let params = PublishDiagnosticsParams {
+        uri: &query.uri,
+        version: query.version,
+        pulled: true,
+        diagnostics: items,
     };
-    format!(r#"{{"jsonrpc":"2.0",{id}"method":{method}{params}}}"#).into()
-}
-
-/// `textDocument/publishDiagnostics` for the window, from an answered question. `pulled` is
-/// redoor's own addition: it lets the window keep what the server pushed beside the answer,
-/// since rust-analyzer leaves the problems `cargo check` found out of its answers.
-pub(crate) fn publish_diagnostics(query: &DiagnosticsQuery, items: &str) -> Bytes {
-    let uri = Value::from(query.uri.as_str());
-    let version = query.version;
-    to_line(
-        format!(
-            r#"{{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{{"uri":{uri},"version":{version},"pulled":true,"diagnostics":{items}}}}}"#
-        )
-        .as_bytes(),
-    )
+    to_line(&call(None, "textDocument/publishDiagnostics", Some(params)))
 }
 
 /// Cancels the request the server knows as `id`.
 fn cancel_notification(id: u64) -> Bytes {
-    notification("$/cancelRequest", &json!({"id": id}))
+    notification("$/cancelRequest", Some(&json!({"id": id})))
 }
 
-/// Encodes a successful response; `id` and `result` are JSON.
-fn response(id: &str, result: &str) -> String {
-    format!(r#"{{"jsonrpc":"2.0","id":{id},"result":{result}}}"#)
+/// Encodes a successful response.
+fn response(id: &RawValue, result: impl Serialize) -> Vec<u8> {
+    encode(&SuccessResponse {
+        jsonrpc: JSONRPC_VERSION,
+        id,
+        result,
+    })
 }
 
-/// Encodes a failed response; `id` is JSON.
-fn error_response(id: &str, code: i32, message: &str) -> String {
-    let message = Value::from(message);
-    format!(r#"{{"jsonrpc":"2.0","id":{id},"error":{{"code":{code},"message":{message}}}}}"#)
+/// Encodes a failed response; a server's own error is passed on as it is.
+fn error_response(id: &RawValue, error: impl Serialize) -> Vec<u8> {
+    encode(&ErrorResponse {
+        jsonrpc: JSONRPC_VERSION,
+        id,
+        error,
+    })
+}
+
+/// Encodes the agent's own refusal of a request.
+fn refusal(id: &RawValue, code: i32, message: &str) -> Vec<u8> {
+    error_response(id, Refusal { code, message })
 }
 
 /// Bounds text of the server that is kept and listed.
@@ -990,9 +1051,8 @@ mod tests {
         };
         let info = log(3);
         // tsc prints the user's settings below such a heading.
-        assert_eq!(
-            info.signal,
-            Some(ServerSignal::Log("received options:".into()))
+        assert!(
+            matches!(info.signal, Some(ServerSignal::Log(text)) if text == "received options:")
         );
         // The window reads the log elsewhere.
         assert!(info.to_window.is_none());
