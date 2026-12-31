@@ -264,7 +264,7 @@ pub struct ExecuteCommandRequest {
 
 /// Starts agent-to-REST output transport with explicit resource-specific tracking.
 pub struct ExecuteStreamRequest {
-    /// Target agent producing file bytes or execution events.
+    /// Target agent producing file bytes or raw process output.
     pub agent_id: AgentKey,
     /// Streaming command to run on the agent.
     pub command: Command,

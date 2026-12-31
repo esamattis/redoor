@@ -67,7 +67,7 @@ pub(crate) enum OutputKind {
         /// Transferred bytes the history row already had when this stream started.
         base_bytes: u64,
     },
-    /// Process events; the terminal event is also published independently of the output
+    /// Raw process output; the terminal event is published independently of the output
     /// queue so completion stays observable when the consumer is saturated.
     Execution {
         terminal: tokio::sync::watch::Sender<Option<ExecEvent>>,

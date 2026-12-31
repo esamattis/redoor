@@ -182,7 +182,7 @@ pub struct RestoreTrashResponse {
     pub path: String,
 }
 
-/// Runs a process without a PTY and streams its output events.
+/// Runs a process without a PTY and streams its raw output.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Exec {
     pub request: ExecRequest,
