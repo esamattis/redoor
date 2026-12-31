@@ -16,11 +16,12 @@ import { HistoryEntryStore } from "#ui/state/history-entry-state.ts";
 import { ExternalStore } from "#ui/utils/external-store.ts";
 import {
     baseFromText,
+    lineBreakOf,
     isDirtyAgainst,
     minimalChange,
     reconcileDeviceContent,
 } from "./buffer-sync.ts";
-import type { BufferBase } from "./buffer-sync.ts";
+import type { BufferBase, LineBreak } from "./buffer-sync.ts";
 import type { EditorEngine } from "#ui/features/editor/codemirror/editor-engine.ts";
 import type {
     EditorCallbacks,
@@ -138,6 +139,11 @@ type FileJump = {
     position: number;
 };
 
+/** Writes a document out with the line ends of the buffer's file. */
+function fileText(doc: Text, buffer: Pick<FileBuffer, "lineBreak">): string {
+    return doc.sliceString(0, doc.length, buffer.lineBreak);
+}
+
 /** How many jumps within files are remembered, so a long session cannot grow the list. */
 const MAX_FILE_JUMPS = 100;
 
@@ -150,6 +156,8 @@ type FileBuffer = {
     base: BufferBase;
     /** The device text last seen, which a discard or close restores. */
     device: Text;
+    /** What ends the lines of that text, so a save keeps them as they are. */
+    lineBreak: LineBreak;
     conflict: string | null;
     isDirty: boolean;
     /** The exact in-memory scroll position, restored when switching back. */
@@ -369,6 +377,15 @@ export class EditorWorkspace extends ExternalStore<
         return buffer === undefined
             ? ""
             : this.currentState(buffer).doc.toString();
+    }
+
+    /** The current text of a buffer as its file should hold it, or an empty string. */
+    textToSave(key: string): string {
+        const buffer = this.buffers.get(key);
+
+        return buffer === undefined
+            ? ""
+            : fileText(this.currentState(buffer).doc, buffer);
     }
 
     /** The current document of a buffer, or null if it is not loaded. */
@@ -666,6 +683,7 @@ export class EditorWorkspace extends ExternalStore<
 
         const device = this.requireEngine().text(content);
         buffer.device = device;
+        buffer.lineBreak = lineBreakOf(content);
 
         const action = reconcileDeviceContent(
             this.currentState(buffer).doc,
@@ -747,7 +765,7 @@ export class EditorWorkspace extends ExternalStore<
         }
 
         // The copy may be based on other device text than this tab last saw.
-        this.applyDeviceContent(key, buffer.device.toString());
+        this.applyDeviceContent(key, fileText(buffer.device, buffer));
         this.notifyDocument();
     }
 
@@ -764,6 +782,7 @@ export class EditorWorkspace extends ExternalStore<
         }
 
         buffer.device = this.requireEngine().text(content);
+        buffer.lineBreak = lineBreakOf(content);
         buffer.base = baseFromText(buffer.device);
         this.setConflict(buffer, null);
         this.refreshDirty(buffer);
@@ -785,6 +804,7 @@ export class EditorWorkspace extends ExternalStore<
         const state = this.createState(buffer.fileName, content, previous);
         buffer.state = state;
         buffer.device = state.doc;
+        buffer.lineBreak = lineBreakOf(content);
         buffer.base = baseFromText(state.doc);
         this.setConflict(buffer, null);
 
@@ -855,7 +875,7 @@ export class EditorWorkspace extends ExternalStore<
             buffer.lastSeenVersion = null;
 
             if (this.isShown(key)) {
-                this.discard(key, buffer.device.toString());
+                this.discard(key, fileText(buffer.device, buffer));
             } else {
                 this.buffers.delete(key);
             }
@@ -951,6 +971,7 @@ export class EditorWorkspace extends ExternalStore<
                 this.createState(request.fileName, request.deviceContent, 0),
             base: baseFromText(device),
             device,
+            lineBreak: lineBreakOf(request.deviceContent),
             conflict: null,
             isDirty: false,
             scroll: null,

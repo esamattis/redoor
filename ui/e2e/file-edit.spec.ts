@@ -3,6 +3,7 @@ import type { Locator, Page } from "./fixtures";
 import fs from "node:fs/promises";
 import path from "node:path";
 import {
+    deviceBrowserUrl,
     deleteIsolatedTerminalSessions,
     isolateTerminalSessions,
     setupTestDir,
@@ -91,6 +92,32 @@ test.describe.serial("File Edit View", () => {
         await expect(
             editorActions.getByRole("link", { name: "Download", exact: true }),
         ).toHaveAttribute("href", /[?&]download=1$/);
+    });
+
+    test("keeps Windows line ends when a line is edited", async ({ page }) => {
+        const filePath = path.join(ctx.testDirPath, "windows.txt");
+        await fs.writeFile(filePath, "first\r\nsecond\r\nthird\r\n");
+        await page.goto(deviceBrowserUrl(ctx.agentName, filePath));
+        const editor = page.getByLabel("File editor", { exact: true });
+        await expect(editor).toContainText("second");
+        await editor.click();
+        await page.keyboard.press("ControlOrMeta+Home");
+        const save = page.getByRole("button", { name: "Save file" });
+
+        for (const [typed, start] of [
+            ["1", "1first"],
+            // The second save starts from the text the first one wrote.
+            ["2", "12first"],
+        ] as const) {
+            await page.keyboard.type(typed);
+            await save.click();
+            // Any other line that changes would show up in the user's next commit.
+            await expect
+                .poll(() => fs.readFile(filePath, "utf8"))
+                .toBe(`${start}\r\nsecond\r\nthird\r\n`);
+            await expect(save).toBeDisabled();
+            await editor.focus();
+        }
     });
 
     test("should open details from the second file tab", async ({ page }) => {

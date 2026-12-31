@@ -48,6 +48,30 @@ export function hashText(text: Text): string {
     return `${content.length.toString(36)}-${(h2 >>> 0).toString(36)}-${(h1 >>> 0).toString(36)}`;
 }
 
+/** What ends the lines of a file. */
+export type LineBreak = "\n" | "\r\n" | "\r";
+
+/**
+ * Finds what ends most lines of a device text. CodeMirror documents only know lines, so this
+ * has to be kept beside them: writing every file with `\n` would change each line of a file
+ * from Windows when the user edits a single one. Text without lines gets `\n`.
+ */
+export function lineBreakOf(content: string): LineBreak {
+    const counts = { "\n": 0, "\r\n": 0, "\r": 0 };
+
+    for (const [found] of content.matchAll(/\r\n|\r|\n/g)) {
+        if (found === "\n" || found === "\r\n" || found === "\r") {
+            counts[found] += 1;
+        }
+    }
+
+    if (counts["\r\n"] > counts["\n"] && counts["\r\n"] >= counts["\r"]) {
+        return "\r\n";
+    }
+
+    return counts["\r"] > counts["\n"] ? "\r" : "\n";
+}
+
 /** Creates the base of a buffer whose device text is known. */
 export function baseFromText(text: Text): BufferBase {
     return { text, hash: hashText(text) };

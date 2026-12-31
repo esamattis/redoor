@@ -860,7 +860,7 @@ function useSaveAndReload(props: {
         }
 
         isSavingRef.current = true;
-        saveMutation.mutate(buffer.editor.text(buffer.bufferKey), {
+        saveMutation.mutate(buffer.editor.textToSave(buffer.bufferKey), {
             onSettled: () => {
                 isSavingRef.current = false;
             },

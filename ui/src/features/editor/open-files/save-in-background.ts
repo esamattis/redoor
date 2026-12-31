@@ -69,7 +69,7 @@ export async function saveFilesInBackground(
                 return;
             }
 
-            const text = context.editor.text(key);
+            const text = context.editor.textToSave(key);
 
             try {
                 await agent.editFile(

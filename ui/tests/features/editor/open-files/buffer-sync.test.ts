@@ -4,6 +4,7 @@ import { EditorState, Text } from "@codemirror/state";
 import {
     baseFromText,
     hashText,
+    lineBreakOf,
     isDirtyAgainst,
     minimalChange,
     reconcileDeviceContent,
@@ -100,6 +101,18 @@ test("the minimal change only replaces the differing middle", () => {
 
     // Applying the change yields exactly the device text.
     expect(applied.doc.toString()).toBe(after.toString());
+});
+
+test.each([
+    ["Windows", "a\r\nb\r\n", "\r\n"],
+    ["Unix", "a\nb\n", "\n"],
+    ["old Mac", "a\rb\r", "\r"],
+    // One odd line must not change all the others.
+    ["mostly Windows", "a\r\nb\r\nc\n", "\r\n"],
+    ["mostly Unix", "a\r\nb\nc\n", "\n"],
+    ["no", "a", "\n"],
+])("a file with %s line ends keeps them", (_name, content, expected) => {
+    expect(lineBreakOf(content)).toBe(expected);
 });
 
 test("hashes differ for different text and match for equal text", () => {
