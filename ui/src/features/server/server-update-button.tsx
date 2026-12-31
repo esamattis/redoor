@@ -4,9 +4,11 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowUpCircle } from "lucide-react";
 import { z } from "zod";
 
-import type { UpgradeProcessReport } from "#bindings/UpgradeProcessReport";
-import type { AgentInfoResponse } from "#bindings/AgentInfoResponse";
-import type { TerminalSessionInfo } from "#bindings/TerminalSessionInfo";
+import type {
+    AgentInfoResponse,
+    TerminalSessionInfo,
+    UpgradeProcessReport,
+} from "#bindings";
 import { agentsQueryOptions } from "#ui/features/agents/agent-queries.ts";
 import { serverInfoQueryOptions } from "./server-queries.ts";
 import { terminalSessionsQueryOptions } from "#ui/features/terminal/terminal-queries.ts";

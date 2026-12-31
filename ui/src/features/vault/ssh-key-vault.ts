@@ -7,10 +7,12 @@
  * server then holds the key until the device stops) and for rotation, removal and device
  * deletion (used for that request only).
  */
-import type { SshKeyVaultSeal } from "#bindings/SshKeyVaultSeal";
-import type { VaultSshKey } from "#bindings/VaultSshKey";
-import type { RetryAgentStartResponse } from "#bindings/RetryAgentStartResponse";
-import type { StartAgentResponse } from "#bindings/StartAgentResponse";
+import type {
+    RetryAgentStartResponse,
+    SshKeyVaultSeal,
+    StartAgentResponse,
+    VaultSshKey,
+} from "#bindings";
 import type { Agent, ApiClient } from "#ui/api/api-client.ts";
 import { ApiError } from "#ui/api/api-transport.ts";
 import { fileKeyForHeader, newSshKeySeal, rewrapKeys } from "./vault-keys.ts";

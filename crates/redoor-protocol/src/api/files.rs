@@ -3,11 +3,10 @@
 use crate::ids::UnixTimestampSeconds;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use ts_rs::TS;
+use specta::Type;
 
 /// Selects explicit or parent-derived ownership for a newly created filesystem entry.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, Type)]
 pub struct CreationOwnershipOptions {
     /// Accepts either a user name or a numeric UID resolved by the agent host.
     pub owner: Option<String>,
@@ -47,12 +46,11 @@ impl CreationOwnershipOptions {
 }
 
 /// File facts the UI needs before choosing how to open a path (download, edit or preview).
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct MetadataResponse {
     pub path: String,
     pub mime_type: String,
-    #[ts(type = "number")]
+    #[specta(type = specta_typescript::Number)]
     pub file_size: u64,
     pub is_file: bool,
     pub is_dir: bool,
@@ -65,34 +63,30 @@ pub struct MetadataResponse {
 }
 
 /// Returns the recursive regular-file bytes stored below one directory.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct DirectorySizeResponse {
     pub path: String,
-    #[ts(type = "number")]
+    #[specta(type = specta_typescript::Number)]
     pub size: u64,
     pub errors: Vec<DirectorySizeError>,
 }
 
 /// Describes one filesystem entry omitted from a partial directory-size result.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct DirectorySizeError {
     pub path: String,
     pub error: String,
 }
 
 /// Returns the opaque single-use credential without exposing registry internals.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct CreateOneTimeTokenResponse {
     /// UUID accepted once by the matching agent raw-download path.
     pub one_time_token: String,
 }
 
 /// Describes one directory entry completely enough to render and sort a file list.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type, JsonSchema)]
 pub struct LsEntry {
     pub name: String,
     #[serde(rename = "type")]
@@ -100,7 +94,7 @@ pub struct LsEntry {
     // new kind from a newer agent does not make the whole response unreadable.
     #[schemars(extend("enum" = ["directory", "file"]))]
     pub file_type: String,
-    #[ts(type = "number")]
+    #[specta(type = specta_typescript::Number)]
     pub size: u64,
     pub owner: Option<String>,
     pub group: Option<String>,
@@ -110,9 +104,17 @@ pub struct LsEntry {
     pub modified_at: UnixTimestampSeconds,
 }
 
+/// What the `ls` endpoint found at a path. Tagged so clients can tell the two apart without
+/// guessing from the fields that happen to be present.
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum LsResponse {
+    Directory(LsDirectoryResponse),
+    File(LsFileResponse),
+}
+
 /// Exposes directory entries and metadata so clients can provide alternate directory views.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct LsDirectoryResponse {
     pub files: Vec<LsEntry>,
     pub path: String,
@@ -124,10 +126,9 @@ pub struct LsDirectoryResponse {
 }
 
 /// Exposes remote file metadata needed by clients to present a useful detail view.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct LsFileResponse {
-    #[ts(type = "number")]
+    #[specta(type = specta_typescript::Number)]
     pub size: u64,
     pub path: String,
     pub owner: Option<String>,
@@ -142,40 +143,35 @@ pub struct LsFileResponse {
 }
 
 /// Reports the written path and byte count so clients can confirm the upload landed intact.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct RawUploadResponse {
     pub path: String,
-    #[ts(type = "number")]
+    #[specta(type = specta_typescript::Number)]
     pub bytes_written: u64,
 }
 
 /// Confirms that an editor body was committed to the selected existing inode.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct FileEditResponse {
     pub path: String,
-    #[ts(type = "number")]
+    #[specta(type = specta_typescript::Number)]
     pub bytes_written: u64,
 }
 
 /// Echoes the deleted path so clients can update listings without re-deriving it.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct RawDeleteResponse {
     pub path: String,
 }
 
 /// Echoes the created directory path so clients can navigate to it directly.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct CreateDirectoryResponse {
     pub path: String,
 }
 
 /// Keeps rename inside one directory so the operation remains an atomic metadata change.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct RenamePathRequest {
     pub dir: String,
     pub old: String,
@@ -183,16 +179,14 @@ pub struct RenamePathRequest {
 }
 
 /// Confirms the source path was atomically moved to the requested destination.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct RenamePathResponse {
     pub source_path: String,
     pub dest_path: String,
 }
 
 /// Accepts name or numeric owner/group strings for an existing-entry chown.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct ChownPathRequest {
     /// User name or decimal UID; omitted when only the group should change.
     #[serde(default)]
@@ -203,8 +197,7 @@ pub struct ChownPathRequest {
 }
 
 /// Returns the followed inode's ownership so UID/GID stay in sync after a name mapping.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct ChownPathResponse {
     pub path: String,
     pub owner: Option<String>,
@@ -214,15 +207,13 @@ pub struct ChownPathResponse {
 }
 
 /// Carries the ordinary 9-bit mode the details grid can display and mutate.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct ChmodPathRequest {
     pub permissions: u32,
 }
 
 /// Returns the applied rwx bits so symbolic, octal, and grid views update together.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct ChmodPathResponse {
     pub path: String,
     pub permissions: u32,

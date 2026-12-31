@@ -1,8 +1,10 @@
 import { expect, test } from "vitest";
 
-import type { DiscoverLanguageServerResponse } from "#bindings/DiscoverLanguageServerResponse";
-import type { LanguageServerCandidate } from "#bindings/LanguageServerCandidate";
-import type { LanguageServerInfo } from "#bindings/LanguageServerInfo";
+import type {
+    DiscoverLanguageServerResponse,
+    LanguageServerCandidate,
+    LanguageServerInfo,
+} from "#bindings";
 import {
     LanguageServerOrigins,
     MAX_ORIGINS,

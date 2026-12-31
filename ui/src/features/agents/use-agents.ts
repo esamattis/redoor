@@ -2,7 +2,7 @@ import { useSuspenseQuery } from "@tanstack/react-query";
 import { getRouteApi, notFound } from "@tanstack/react-router";
 import * as React from "react";
 
-import type { AgentInfoResponse } from "#bindings/AgentInfoResponse";
+import type { AgentInfoResponse } from "#bindings";
 import type { Agent } from "#ui/api/api-client.ts";
 import { agentsQueryOptions } from "./agent-queries.ts";
 

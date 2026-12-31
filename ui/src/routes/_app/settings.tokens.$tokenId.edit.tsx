@@ -7,7 +7,7 @@ import {
 } from "@tanstack/react-query";
 import { ArrowLeft, KeyRound } from "lucide-react";
 
-import type { AccessTokenResponse } from "#bindings/AccessTokenResponse";
+import type { AccessTokenResponse } from "#bindings";
 import { accessTokensQueryOptions } from "#ui/features/account/account-queries.ts";
 import { queryKeys } from "#ui/api/query-cache.ts";
 import { useAgents } from "#ui/features/agents/use-agents.ts";

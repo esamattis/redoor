@@ -8,7 +8,6 @@ import { DialogActions } from "#ui/components/dialog-actions.tsx";
 import { RadioCardGroup, RadioCardOption } from "#ui/components/radio-card.tsx";
 import { TextField } from "#ui/components/text-field.tsx";
 import { browserListingQueryOptions } from "#ui/features/files/file-queries.ts";
-import { isLsDirectoryResponse } from "#ui/api/ls-response.ts";
 import {
     archiveCreateFormats,
     buildCreateArchiveCommand,
@@ -66,7 +65,7 @@ export function CreateArchiveDialog(props: {
         // tar would silently overwrite and zip would append, so an existing entry is refused.
         if (
             listing.data &&
-            isLsDirectoryResponse(listing.data) &&
+            listing.data.type === "directory" &&
             listing.data.files.some((entry) => entry.name === archiveName)
         ) {
             setErrorMessage(`${archiveName} already exists in this directory`);

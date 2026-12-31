@@ -1,4 +1,4 @@
-import type { LanguageServerEvent } from "#bindings/LanguageServerEvent";
+import type { LanguageServerEvent } from "#bindings";
 import type { LanguageServerSocket } from "#ui/features/language-server/client/transport.ts";
 import { NdjsonDecoder } from "#ui/features/language-server/client/transport.ts";
 

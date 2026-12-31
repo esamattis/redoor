@@ -31,7 +31,9 @@ function rowsFrom(env: { [name in string]?: string }): EnvRow[] {
  */
 function envFrom(
     rows: EnvRow[],
-): { env: { [name in string]: string } } | { error: string } {
+):
+    | { type: "valid"; env: { [name in string]: string } }
+    | { type: "invalid"; error: string } {
     const env: { [name in string]: string } = {};
 
     for (const row of rows) {
@@ -42,17 +44,23 @@ function envFrom(
         }
 
         if (name === "") {
-            return { error: "Every variable with a value needs a name." };
+            return {
+                type: "invalid",
+                error: "Every variable with a value needs a name.",
+            };
         }
 
         if (Object.hasOwn(env, name)) {
-            return { error: `${name} is listed more than once.` };
+            return {
+                type: "invalid",
+                error: `${name} is listed more than once.`,
+            };
         }
 
         env[name] = row.value;
     }
 
-    return { env };
+    return { type: "valid", env };
 }
 
 /**
@@ -103,7 +111,7 @@ export function TerminalEnvSection(props: {
     const save = () => {
         const result = envFrom(rows);
 
-        if ("error" in result) {
+        if (result.type === "invalid") {
             setValidationError(result.error);
 
             return;

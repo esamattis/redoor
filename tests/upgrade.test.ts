@@ -23,9 +23,7 @@ import {
 import { z } from "zod";
 import { $ } from "zx";
 import { ApiClient } from "#ui/api/api-client.ts";
-import type { ErrorResponse } from "#bindings/ErrorResponse";
-import type { ExecRequest } from "#bindings/ExecRequest";
-import type { ServerUpgradeResponse } from "#bindings/ServerUpgradeResponse";
+import type { ErrorResponse, ExecRequest, ServerUpgradeResponse } from "#bindings";
 import {
     getAvailablePort,
     seedUserWorkspace,

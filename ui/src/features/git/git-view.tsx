@@ -28,8 +28,7 @@ import { Tooltip } from "#ui/components/tooltip.tsx";
 import { gitContextQueryOptions } from "./git-queries.ts";
 import { cn } from "#ui/utils/cn.ts";
 import { getBaseName } from "#ui/utils/path.ts";
-import type { GitCommitSummary } from "#bindings/GitCommitSummary";
-import type { GitContextResponse } from "#bindings/GitContextResponse";
+import type { GitCommitSummary, GitContextResponse } from "#bindings";
 
 /** Where the browsed path sits in its repository. */
 export type GitViewRepository = {

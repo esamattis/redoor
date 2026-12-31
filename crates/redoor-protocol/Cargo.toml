@@ -4,6 +4,11 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
+[features]
+# Registers every type for the bindings generator. Off by default because the registration
+# runs at startup of whatever binary links this crate.
+bindings = ["specta/collect"]
+
 [dependencies]
 anyhow.workspace = true
 base64.workspace = true
@@ -13,7 +18,8 @@ schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
-ts-rs.workspace = true
+specta.workspace = true
+specta-typescript.workspace = true
 getrandom.workspace = true
 hmac.workspace = true
 sha2.workspace = true

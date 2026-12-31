@@ -3,21 +3,18 @@
 use crate::ids::{AgentId, TransferId, UnixTimestampSeconds};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use ts_rs::TS;
+use specta::Type;
 
 /// One side of a copy or move; carries the agent so transfers can cross agent boundaries.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct CopyEndpoint {
     pub agent: AgentId,
     pub path: String,
 }
 
 /// Controls what copy does when the destination path already exists.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "snake_case")]
-#[ts(rename_all = "snake_case")]
 pub enum CopyExistingMode {
     /// Fail the copy and leave the destination untouched.
     #[default]
@@ -29,8 +26,7 @@ pub enum CopyExistingMode {
 }
 
 /// Starts one asynchronous copy between agent filesystem endpoints.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct CopyFileRequest {
     pub source: CopyEndpoint,
     pub dest: CopyEndpoint,
@@ -49,24 +45,21 @@ pub struct CopyFileRequest {
 }
 
 /// Returns the public id used to follow asynchronous copy progress.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct CopyFileResponse {
     pub copy_request_id: TransferId,
 }
 
 /// Confirms the extracted directory was published, rather than merely accepting its HTTP body.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct ArchiveUploadResponse {
     pub path: String,
-    #[ts(type = "number")]
+    #[specta(type = specta_typescript::Number)]
     pub bytes_written: u64,
 }
 
 /// Correlates cancellation with a caller-owned upload without scanning another client's transfer paths.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct CancelUploadRequestResponse {
     pub request_token: String,
     /// None means cancellation was accepted while destination setup was still pending.
@@ -74,8 +67,7 @@ pub struct CancelUploadRequestResponse {
 }
 
 /// Starts one logical move between agent filesystem endpoints.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct MoveFileRequest {
     pub source: CopyEndpoint,
     pub dest: CopyEndpoint,
@@ -88,35 +80,31 @@ pub struct MoveFileRequest {
 }
 
 /// Returns the public id used to follow asynchronous move progress.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct MoveFileResponse {
     pub move_request_id: TransferId,
 }
 
 /// Snapshot of all tracked transfers so the UI can render one combined progress list.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct TransferProgressListResponse {
     pub transfers: Vec<TransferProgressEntry>,
 }
 
 /// Byte progress for one transfer, exported so TypeScript consumers share the shape.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct TransferProgressUpdate {
     pub agent_id: AgentId,
     pub request_id: TransferId,
-    #[ts(type = "number")]
+    #[specta(type = specta_typescript::Number)]
     pub transferred_bytes: u64,
-    #[ts(type = "number")]
+    #[specta(type = specta_typescript::Number)]
     pub total_bytes: u64,
 }
 
 /// Public view of one upload, download, edit, copy or move, including its terminal state,
 /// so finished transfers stay visible after the HTTP request that started them ends.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct TransferProgressEntry {
     pub request_id: TransferId,
     pub agent_id: AgentId,
@@ -124,9 +112,9 @@ pub struct TransferProgressEntry {
     pub source: Option<CopyEndpoint>,
     pub dest: Option<CopyEndpoint>,
     pub direction: TransferDirection,
-    #[ts(type = "number")]
+    #[specta(type = specta_typescript::Number)]
     pub total_bytes: u64,
-    #[ts(type = "number")]
+    #[specta(type = specta_typescript::Number)]
     pub transferred_bytes: u64,
     pub started_at: UnixTimestampSeconds,
     pub ended_at: Option<UnixTimestampSeconds>,
@@ -144,14 +132,12 @@ pub struct TransferProgressEntry {
     pub verifying: bool,
     /// Speeds count only bytes transferred in this attempt.
     #[serde(default)]
-    #[ts(type = "number")]
+    #[specta(type = specta_typescript::Number)]
     pub resumed_bytes: u64,
 }
 
 /// Kind of transfer, so clients can label entries and pick the right progress semantics.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
-#[ts(rename_all = "snake_case")]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(rename_all = "snake_case")]
 pub enum TransferDirection {
     Upload,
@@ -163,9 +149,7 @@ pub enum TransferDirection {
 
 /// Lifecycle of a transfer; `Canceling` is separate so clients know cancellation was
 /// accepted but the agent has not yet confirmed cleanup.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
-#[ts(rename_all = "snake_case")]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(rename_all = "snake_case")]
 pub enum TransferProgressState {
     Active,
@@ -176,9 +160,7 @@ pub enum TransferProgressState {
 }
 
 /// Describes the idempotent result of asking the router to cancel one public transfer.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
-#[ts(rename_all = "snake_case")]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(rename_all = "snake_case")]
 pub enum CancelTransferStatus {
     Accepted,
@@ -187,18 +169,15 @@ pub enum CancelTransferStatus {
 }
 
 /// Returns the public transfer and its cancellation lifecycle result.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct CancelTransferResponse {
     pub transfer_id: TransferId,
     pub status: CancelTransferStatus,
 }
 
 /// Explicit restart preserves the user's ability to reject an existing partial.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
-#[ts(export)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]
-#[ts(rename_all = "snake_case")]
 pub enum ResumeMode {
     #[default]
     Auto,
@@ -206,81 +185,72 @@ pub enum ResumeMode {
 }
 
 /// Preflight inspects candidates without reading the potentially large prefix.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct CopyPreflightRequest {
     pub source: CopyEndpoint,
     pub dest: CopyEndpoint,
 }
 
 /// Cheap candidate information shown before the user starts expensive verification.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct ResumeCandidate {
-    #[ts(type = "number")]
+    #[specta(type = specta_typescript::Number)]
     pub partial_bytes: u64,
-    #[ts(type = "number")]
+    #[specta(type = specta_typescript::Number)]
     pub total_bytes: u64,
-    #[ts(type = "number")]
+    #[specta(type = specta_typescript::Number)]
     pub updated_at: u64,
 }
 
 /// A null candidate also covers stale and unverifiable manifests.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct CopyPreflightResponse {
     pub resume_candidate: Option<ResumeCandidate>,
 }
 
 /// The client selects only an opaque agent-local key, never trusted source endpoints.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct PartialActionRequest {
     pub dest_agent_id: AgentId,
     pub key: String,
 }
 
 /// Public inventory omits signatures and private filesystem identities.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct ResumableTransfer {
     pub dest_agent_id: AgentId,
     pub key: String,
     pub source: CopyEndpoint,
     pub dest: CopyEndpoint,
     pub operation: TransferDirection,
-    #[ts(type = "number")]
+    #[specta(type = specta_typescript::Number)]
     pub partial_bytes: u64,
-    #[ts(type = "number")]
+    #[specta(type = specta_typescript::Number)]
     pub total_bytes: u64,
-    #[ts(type = "number")]
+    #[specta(type = specta_typescript::Number)]
     pub updated_at: u64,
 }
 
 /// Inventory is rebuilt from connected agents after every restart.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct PartialsResponse {
     pub partials: Vec<ResumableTransfer>,
 }
 
 /// Resume always creates a new public transfer id.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct ResumePartialResponse {
     pub transfer_id: TransferId,
 }
 
 /// Discard confirms agent-side cleanup completed.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct DiscardPartialResponse {
     pub discarded: bool,
 }
 
 /// Pause is acknowledged only after durable destination storage.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct PauseTransferResponse {
     pub transfer_id: TransferId,
 }

@@ -5,13 +5,12 @@
 
 use crate::ids::{LanguageServerId, UnixTimestampMillis};
 use serde::{Deserialize, Serialize};
+use specta::Type;
 use std::collections::BTreeMap;
 use std::num::NonZeroU32;
-use ts_rs::TS;
 
 /// One language server definition the browser asks the agent to check against a file.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct LanguageServerDiscoverySpec {
     /// Stable identifier of the server definition (e.g. `"typescript"`, `"rust_analyzer"`, `"gopls"`).
     pub id: String,
@@ -38,8 +37,7 @@ pub struct LanguageServerDiscoverySpec {
 
 /// Asks which language servers fit one file. Answering never executes project code or the
 /// language server, because opening a file must not run anything from its repository.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct DiscoverLanguageServerRequest {
     /// Absolute path of the file shown in the editor.
     pub path: String,
@@ -52,8 +50,7 @@ pub struct DiscoverLanguageServerRequest {
 
 /// The language servers that fit a file; both lists are empty when none matches its language
 /// and project.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct DiscoverLanguageServerResponse {
     /// The servers to use together: the preferred one of every group and each one without a
     /// group.
@@ -63,8 +60,7 @@ pub struct DiscoverLanguageServerResponse {
 }
 
 /// One supported project a file belongs to and what was found to serve it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct LanguageServerCandidate {
     /// Stable identifier of the matched server definition.
     pub config_id: String,
@@ -87,9 +83,8 @@ pub struct LanguageServerCandidate {
 ///
 /// A missing value means its default, which is also what an agent does that does not know
 /// these limits. Zero is not a value, because such a server would stop before it is used.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(default)]
-#[ts(export)]
 pub struct LanguageServerTimeouts {
     /// Minutes since the last use, whether or not an editor window is attached.
     pub idle_minutes: Option<NonZeroU32>,
@@ -111,8 +106,7 @@ impl Default for LanguageServerTimeouts {
 ///
 /// The configuration travels with the request instead of living on the agent, because
 /// it is the user's setting, not the device's.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 pub struct StartLanguageServerRequest {
     /// Stable identifier of the server definition; one server runs per config id and root.
     pub config_id: String,
@@ -132,7 +126,7 @@ pub struct StartLanguageServerRequest {
     pub env: BTreeMap<String, String>,
     /// Server settings: sent as `initializationOptions` and answered to
     /// `workspace/configuration`. An object, or null for none.
-    #[ts(type = "unknown")]
+    #[specta(type = specta_typescript::Unknown)]
     #[serde(default)]
     pub settings: serde_json::Value,
     /// Section names under which this server requests its own settings.
@@ -155,9 +149,8 @@ pub struct StartLanguageServerRequest {
 }
 
 /// Where a language server is in its life.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(tag = "type", rename_all = "snake_case")]
-#[ts(export)]
 pub enum LanguageServerStatus {
     /// The process runs but has not answered `initialize` yet.
     Starting,
@@ -172,9 +165,8 @@ pub enum LanguageServerStatus {
 }
 
 /// Why a language server is no longer running.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "snake_case")]
-#[ts(export)]
 pub enum LanguageServerStopReason {
     /// Someone stopped or restarted it.
     Requested,
@@ -188,11 +180,10 @@ pub enum LanguageServerStopReason {
 
 /// Resource use of a language server including every process it started, since
 /// rust-analyzer does much of its work in `cargo` and proc-macro children.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 pub struct LanguageServerUsage {
     /// Resident memory in bytes.
-    #[ts(type = "number")]
+    #[specta(type = specta_typescript::Number)]
     pub memory_bytes: u64,
     /// CPU use since the previous sample in percent of one core, so it can exceed 100.
     /// `None` until there are two samples to compare.
@@ -202,8 +193,7 @@ pub struct LanguageServerUsage {
 
 /// Work a language server does before its answers are complete, such as indexing or a
 /// compiler run, so people know why results are missing.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct LanguageServerActivity {
     /// What it does, for example "Indexing".
     pub title: String,
@@ -214,8 +204,7 @@ pub struct LanguageServerActivity {
 }
 
 /// One language server run of an agent.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 pub struct LanguageServerInfo {
     pub id: LanguageServerId,
     /// Stable identifier of the server definition.
@@ -248,16 +237,14 @@ pub struct LanguageServerInfo {
 }
 
 /// Every language server of an agent, running ones and recently stopped ones, oldest first.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 pub struct LanguageServerList {
     pub servers: Vec<LanguageServerInfo>,
 }
 
 /// Where a language server log line came from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "snake_case")]
-#[ts(export)]
 pub enum LanguageServerLogSource {
     /// Start, stop, attach and similar events recorded by redoor.
     Redoor,
@@ -267,11 +254,10 @@ pub enum LanguageServerLogSource {
 }
 
 /// One log line. Protocol traffic is never logged, because it contains the user's source.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct LanguageServerLogLine {
     /// Increases by one per line of a server, so a reader can ask for what follows.
-    #[ts(type = "number")]
+    #[specta(type = specta_typescript::Number)]
     pub seq: u64,
     pub at: UnixTimestampMillis,
     pub source: LanguageServerLogSource,
@@ -280,17 +266,15 @@ pub struct LanguageServerLogLine {
 
 /// Retained log lines after the requested position, oldest first and bounded in size; read
 /// again after the last `seq` until `lines` is empty.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct LanguageServerLogResponse {
     pub lines: Vec<LanguageServerLogLine>,
 }
 
 /// Lifecycle events sent as text frames on a language server websocket. LSP messages travel
 /// as binary frames.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(tag = "type", rename_all = "snake_case")]
-#[ts(export)]
 pub enum LanguageServerEvent {
     /// This window is attached and may send messages.
     Ready,

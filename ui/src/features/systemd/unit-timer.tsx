@@ -1,7 +1,6 @@
 import type * as React from "react";
 
-import type { SystemdScope } from "#bindings/SystemdScope";
-import type { SystemdTimerInfo } from "#bindings/SystemdTimerInfo";
+import type { SystemdScope, SystemdTimerInfo } from "#bindings";
 import type { Agent } from "#ui/api/api-client.ts";
 import { Tooltip } from "#ui/components/tooltip.tsx";
 import { SystemdUnitNameLink } from "./unit-file-link.tsx";

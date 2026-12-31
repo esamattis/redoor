@@ -20,8 +20,7 @@ import {
     waitForValue,
     waitForAgentReady,
 } from "./test-utils";
-import type { ArchiveUploadResponse } from "#bindings/ArchiveUploadResponse";
-import type { CancelUploadRequestResponse } from "#bindings/CancelUploadRequestResponse";
+import type { ArchiveUploadResponse, CancelUploadRequestResponse } from "#bindings";
 
 describe("Remote cp and streaming archive upload", () => {
     const processes = new ProcessManager();

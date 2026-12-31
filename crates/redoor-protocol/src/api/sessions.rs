@@ -4,14 +4,13 @@
 //! caller's own login, which `auth` covers.
 
 use serde::{Deserialize, Serialize};
-use ts_rs::TS;
+use specta::Type;
 
 use super::auth::{AuthMethod, SessionLength};
 
 /// `GET /api/v1/sessions`: every browser session that is still signed in, so the user can
 /// spot a forgotten or unknown browser and sign it out.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct BrowserSessionListResponse {
     /// Newest sign-in first.
     pub sessions: Vec<BrowserSession>,
@@ -21,8 +20,7 @@ pub struct BrowserSessionListResponse {
 ///
 /// Never carries the session's cookie value: the list is shown in every signed-in browser,
 /// and the cookie is a bearer secret.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct BrowserSession {
     /// Public identifier for signing the session out, derived from the cookie value with a
     /// one-way hash so it cannot be turned back into a cookie.
@@ -51,8 +49,7 @@ pub struct BrowserSession {
 
 /// `DELETE /api/v1/sessions` and `DELETE /api/v1/sessions/{id}`: how many browser sessions
 /// were signed out, so the UI can say what happened.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct SignOutSessionsResponse {
     pub signed_out: u32,
 }

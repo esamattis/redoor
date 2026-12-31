@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { ExecRequest } from "#bindings/ExecRequest";
+import type { ExecRequest } from "#bindings";
 import type { Agent, ApiClient } from "#ui/api/api-client.ts";
 import {
     ProcessManager,

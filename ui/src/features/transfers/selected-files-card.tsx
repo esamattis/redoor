@@ -1,4 +1,4 @@
-import type { ResumeMode } from "#bindings/ResumeMode";
+import type { LsEntry, ResumeMode } from "#bindings";
 import React from "react";
 import { useAtomValue, useSetAtom } from "jotai";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -21,7 +21,6 @@ import type { DeletePathTarget } from "#ui/features/files/delete-paths-dialog.ts
 import { IconButton } from "#ui/components/icon-button.tsx";
 import { Toast } from "#ui/components/toast.tsx";
 import type { Agent, ApiClient } from "#ui/api/api-client.ts";
-import type { LsEntry } from "#bindings/LsEntry";
 import { invalidateAgentData } from "#ui/api/query-cache.ts";
 import { waitForTransfers } from "./transfer-wait.ts";
 import {

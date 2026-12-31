@@ -1,7 +1,7 @@
 import { Text } from "@codemirror/state";
 import { expect, test } from "vitest";
 
-import type { ContentGrepMatch } from "#bindings/ContentGrepMatch";
+import type { ContentGrepMatch } from "#bindings";
 import { TextFilter } from "#ui/utils/text-filter.ts";
 import {
     collectReferences,

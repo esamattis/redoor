@@ -19,7 +19,7 @@
  * vault.
  */
 import { z } from "zod";
-import type { VaultLockAfter } from "#bindings/VaultLockAfter";
+import type { VaultLockAfter } from "#bindings";
 import type { ApiClient } from "#ui/api/api-client.ts";
 import { ApiError } from "#ui/api/api-transport.ts";
 import { ExternalStore } from "#ui/utils/external-store.ts";

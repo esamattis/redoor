@@ -2,9 +2,7 @@ import { onTestFinished } from "vitest";
 import WebSocket from "ws";
 import { z } from "zod";
 import type { Agent, ApiClient } from "#ui/api/api-client.ts";
-import type { TerminalServerMessage } from "#bindings/TerminalServerMessage";
-import type { TerminalSessionInfo } from "#bindings/TerminalSessionInfo";
-import type { TerminalSize } from "#bindings/TerminalSize";
+import type { TerminalServerMessage, TerminalSessionInfo, TerminalSize } from "#bindings";
 import { ApiError } from "#ui/api/api-transport.ts";
 import { webSocketDataToString } from "./test-utils";
 

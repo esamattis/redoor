@@ -2,7 +2,7 @@ import { useSuspenseQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Info, Users } from "lucide-react";
 
-import type { SystemdUserSummary } from "#bindings/SystemdUserSummary";
+import type { SystemdUserSummary } from "#bindings";
 import type { Agent } from "#ui/api/api-client.ts";
 import { systemdScopeRoute } from "#ui/state/browser-route.ts";
 import { systemdOverviewQueryOptions } from "./systemd-queries.ts";

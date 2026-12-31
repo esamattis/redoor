@@ -12,9 +12,7 @@ import type { Agent } from "#ui/api/api-client.ts";
 import { ApiError } from "#ui/api/api-transport.ts";
 import { existsSync } from "node:fs";
 
-import type { AccessTokenSecretResponse } from "#bindings/AccessTokenSecretResponse";
-import type { CurrentUserResponse } from "#bindings/CurrentUserResponse";
-import type { ErrorResponse } from "#bindings/ErrorResponse";
+import type { AccessTokenSecretResponse, CurrentUserResponse, ErrorResponse } from "#bindings";
 import {
     ProcessManager,
     TempFileManager,

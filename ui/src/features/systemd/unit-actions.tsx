@@ -11,9 +11,11 @@ import {
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
-import type { SystemdScope } from "#bindings/SystemdScope";
-import type { SystemdUnitAction } from "#bindings/SystemdUnitAction";
-import type { SystemdUnitDetailsResponse } from "#bindings/SystemdUnitDetailsResponse";
+import type {
+    SystemdScope,
+    SystemdUnitAction,
+    SystemdUnitDetailsResponse,
+} from "#bindings";
 import type { Agent } from "#ui/api/api-client.ts";
 import { ActionMenu, ActionMenuButton } from "#ui/components/action-menu.tsx";
 import { Button } from "#ui/components/button.tsx";

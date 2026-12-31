@@ -2,9 +2,11 @@ import * as React from "react";
 import { Link } from "@tanstack/react-router";
 import { File, Folder, FolderSearch } from "lucide-react";
 
-import type { ContentGrepContextLine } from "#bindings/ContentGrepContextLine";
-import type { ContentGrepMatch } from "#bindings/ContentGrepMatch";
-import type { FileSearchEntry } from "#bindings/FileSearchEntry";
+import type {
+    ContentGrepContextLine,
+    ContentGrepMatch,
+    FileSearchEntry,
+} from "#bindings";
 import type { Agent } from "#ui/api/api-client.ts";
 import {
     OpenInBackgroundButton,

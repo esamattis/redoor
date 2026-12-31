@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import { Clock } from "lucide-react";
 
-import type { CurrentUserResponse } from "#bindings/CurrentUserResponse";
+import type { CurrentUserResponse } from "#bindings";
 import { Toast } from "#ui/components/toast.tsx";
 import { currentUserQueryOptions } from "#ui/features/account/account-queries.ts";
 import { useIsPast } from "#ui/utils/use-is-past.ts";

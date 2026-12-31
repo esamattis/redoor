@@ -1,9 +1,11 @@
 import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, onTestFinished, test, vi } from "vitest";
 
-import type { AgentInfoResponse } from "#bindings/AgentInfoResponse";
-import type { CopyExistingMode } from "#bindings/CopyExistingMode";
-import type { RawUploadResponse } from "#bindings/RawUploadResponse";
+import type {
+    AgentInfoResponse,
+    CopyExistingMode,
+    RawUploadResponse,
+} from "#bindings";
 import { ApiClient } from "#ui/api/api-client.ts";
 import type { Agent } from "#ui/api/api-client.ts";
 import {

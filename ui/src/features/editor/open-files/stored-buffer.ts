@@ -1,7 +1,7 @@
 import { queryOptions } from "@tanstack/react-query";
 import { z } from "zod";
 import type { ApiClient } from "#ui/api/api-client.ts";
-import type { EditorBufferResponse } from "#bindings/EditorBufferResponse";
+import type { EditorBufferResponse } from "#bindings";
 import { queryKeys } from "#ui/api/query-cache.ts";
 
 /**

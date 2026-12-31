@@ -7,7 +7,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
-import type { ApiErrorCode } from "#bindings/ApiErrorCode";
+import type { ApiErrorCode } from "#bindings";
 import { ApiClient } from "#ui/api/api-client.ts";
 import { ApiError } from "#ui/api/api-transport.ts";
 import { rewrapSshKey } from "#ui/features/vault/ssh-key-vault.ts";

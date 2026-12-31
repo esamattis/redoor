@@ -12,8 +12,7 @@ import WebSocket from "ws";
 
 import type { Agent, ApiClient } from "#ui/api/api-client.ts";
 import { SESSION_ENDED_CLOSE_CODE } from "#ui/api/api-client.ts";
-import type { LoginRequest } from "#bindings/LoginRequest";
-import type { SessionLength } from "#bindings/SessionLength";
+import type { LoginRequest, SessionLength } from "#bindings";
 import {
     ProcessManager,
     TEST_APP_NAME,

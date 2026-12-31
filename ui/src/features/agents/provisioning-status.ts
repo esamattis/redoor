@@ -2,7 +2,7 @@ import * as React from "react";
 import { atom, useSetAtom } from "jotai";
 import { z } from "zod";
 
-import type { ProvisioningStatusMessage } from "#bindings/ProvisioningStatusMessage";
+import type { ProvisioningStatusMessage } from "#bindings";
 import type { Agent } from "#ui/api/api-client.ts";
 
 const STORAGE_KEY = "redoor.provisioning-status";

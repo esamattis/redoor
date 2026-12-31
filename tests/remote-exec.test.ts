@@ -18,9 +18,7 @@ import {
     startServerAndAgent,
     waitForValue,
 } from "./test-utils";
-import type { ExecRequest } from "#bindings/ExecRequest";
-import type { ExecEvent } from "#bindings/ExecEvent";
-import type { CancelExecutionResponse } from "#bindings/CancelExecutionResponse";
+import type { CancelExecutionResponse, ExecEvent, ExecRequest } from "#bindings";
 
 describe("Remote exec and non-shell streaming API", () => {
     const processes = new ProcessManager();

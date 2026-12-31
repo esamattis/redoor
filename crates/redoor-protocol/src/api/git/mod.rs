@@ -12,7 +12,7 @@ pub mod worktree_list;
 pub mod worktree_status;
 
 use serde::{Deserialize, Serialize};
-use ts_rs::TS;
+use specta::Type;
 
 /// Rows a Git list returns when the request names no page size; the browser loads more on demand.
 pub const DEFAULT_GIT_PAGE_SIZE: u32 = 100;
@@ -62,10 +62,8 @@ impl GitPage {
 }
 
 /// Normalizes index and worktree status into a stable public vocabulary.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "snake_case")]
-#[ts(rename_all = "snake_case")]
 pub enum GitChangeState {
     Unmodified,
     Added,
@@ -82,10 +80,8 @@ pub enum GitChangeState {
 pub const MAX_FULL_CONTEXT_PATCH_BYTES: usize = 256 * 1024;
 
 /// Represents every bounded single-file diff outcome explicitly.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(tag = "type", rename_all = "snake_case")]
-#[ts(tag = "type", rename_all = "snake_case")]
 pub enum GitDiffResult {
     Text {
         unified_diff: String,

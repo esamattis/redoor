@@ -1,8 +1,10 @@
 import { expect, test } from "./fixtures";
-import type { AgentInfoResponse } from "#bindings/AgentInfoResponse";
-import type { AgentListResponse } from "#bindings/AgentListResponse";
-import type { SshHostKeyPinResponse } from "#bindings/SshHostKeyPinResponse";
-import type { SshHostKeyResponse } from "#bindings/SshHostKeyResponse";
+import type {
+    AgentInfoResponse,
+    AgentListResponse,
+    SshHostKeyPinResponse,
+    SshHostKeyResponse,
+} from "#bindings";
 import { ignoreServerEvents, WEB_BASE_URL } from "./helpers";
 
 const DEVICE_ID = "dev_hostkeyrepintest00001";

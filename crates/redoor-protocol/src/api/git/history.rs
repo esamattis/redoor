@@ -2,7 +2,7 @@
 
 use super::commit::GitCommitSummary;
 use serde::{Deserialize, Serialize};
-use ts_rs::TS;
+use specta::Type;
 
 /// Selects where a log starts and which page of it to return. Without `rev` the log starts at
 /// HEAD, which is what the worktree Git view shows.
@@ -14,8 +14,7 @@ pub struct GitLogQuery {
 }
 
 /// One page of the commits that changed a path.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct GitLogResponse {
     pub repository_root: String,
     /// The path the log is limited to, empty when it covers the whole repository.
@@ -28,8 +27,7 @@ pub struct GitLogResponse {
 
 /// The commits on either side of one commit in its path's history, so a commit view can step
 /// to the previous or next change of the browsed path without going back to the list.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct GitCommitNeighborsResponse {
     /// The newest of the commit's ancestors that changed the path; absent at the path's
     /// first commit.

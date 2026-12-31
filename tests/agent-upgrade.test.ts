@@ -8,8 +8,7 @@ import {
     it,
     onTestFinished,
 } from "vitest";
-import type { AgentDetailsResponse } from "#bindings/AgentDetailsResponse";
-import type { BinaryIdentity } from "#bindings/BinaryIdentity";
+import type { AgentDetailsResponse, BinaryIdentity } from "#bindings";
 import type { Agent, ApiClient } from "#ui/api/api-client.ts";
 import { ApiError } from "#ui/api/api-transport.ts";
 import { FakeAgent } from "./fake-agent";

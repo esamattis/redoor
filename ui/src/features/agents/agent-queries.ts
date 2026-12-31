@@ -1,7 +1,7 @@
 import { queryOptions } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 import { notFound } from "@tanstack/react-router";
-import type { AgentInfoResponse } from "#bindings/AgentInfoResponse";
+import type { AgentInfoResponse } from "#bindings";
 import type { Agent, ApiClient } from "#ui/api/api-client.ts";
 import type {
     ManagedAgentFormConfiguration,

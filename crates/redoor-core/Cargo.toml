@@ -7,6 +7,12 @@ publish.workspace = true
 [features]
 # Exposes `test_support` to other crates' tests without shipping it in release builds.
 test-support = []
+# Builds the `generate-ts-bindings` example, which writes `bindings.ts`.
+bindings = ["redoor-protocol/bindings", "specta/collect", "dep:specta-serde", "dep:specta-typescript"]
+
+[[example]]
+name = "generate-ts-bindings"
+required-features = ["bindings"]
 
 [dependencies]
 argon2.workspace = true
@@ -24,7 +30,9 @@ thiserror.workspace = true
 tokio-util.workspace = true
 tokio = { workspace = true, features = ["fs", "io-std", "io-util", "macros", "net", "process", "rt", "signal", "sync", "time"] }
 toml_edit = { workspace = true, features = ["serde"] }
-ts-rs.workspace = true
+specta.workspace = true
+specta-serde = { workspace = true, optional = true }
+specta-typescript = { workspace = true, optional = true }
 uuid.workspace = true
 url.workspace = true
 

@@ -4,11 +4,10 @@
 use crate::ids::{AgentId, TerminalSessionId, UnixTimestampMillis};
 use crate::wire::terminal::TerminalSize;
 use serde::{Deserialize, Serialize};
-use ts_rs::TS;
+use specta::Type;
 
 /// Where a terminal session is in its life, so a restored tab knows whether it can type.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum TerminalSessionStatus {
     /// The shell runs and accepts input, as far as the server knows: while the agent is
@@ -22,8 +21,7 @@ pub enum TerminalSessionStatus {
 ///
 /// The agent refreshes it while the shell produces output, at most about once a second, so
 /// it trails the shell a little and is a hint for people, not something to act on.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct TerminalActivity {
     /// Command line of the job in the foreground, `None` while the shell waits at its prompt.
     pub command: Option<String>,
@@ -35,8 +33,7 @@ pub struct TerminalActivity {
 }
 
 /// One terminal session as every browser window sees it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct TerminalSessionInfo {
     pub id: TerminalSessionId,
     pub agent_id: AgentId,
@@ -55,15 +52,13 @@ pub struct TerminalSessionInfo {
 }
 
 /// Every terminal session of the server, in creation order.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct TerminalSessionList {
     pub sessions: Vec<TerminalSessionInfo>,
 }
 
 /// Starts a shell on a device that lives until its tab is closed.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct CreateTerminalSessionRequest {
     /// Absolute directory the shell starts in.
     pub cwd: String,
@@ -74,15 +69,13 @@ pub struct CreateTerminalSessionRequest {
 }
 
 /// The created session, registered before the reply so a list fetch already contains it.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct CreateTerminalSessionResponse {
     pub session: TerminalSessionInfo,
 }
 
 /// Confirms that a session's shell was stopped and the session forgotten.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct CloseTerminalSessionResponse {
     pub id: TerminalSessionId,
 }

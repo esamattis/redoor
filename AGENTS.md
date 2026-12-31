@@ -25,8 +25,10 @@
     - The comments should aim to answer the "why" question
 - When creating a function always consider first if it should be a method on a struct instead
 - Do not add one-line passthrough wrappers that only call another function or re-export a type. Call the real module directly.
-- When creating or updating structs or enums with `#[ts(export)]` always run `scripts/generate-ts-bindings` afterwards to generate the typescript interfaces
-- The generated ts bindings are put in the `bindings` directory
+- When creating or updating structs or enums that derive `specta::Type` always run `scripts/generate-ts-bindings` afterwards to generate the typescript interfaces. `pn test` also runs it, so commit `bindings.ts` if it changed; CI fails when it is out of date
+- The generated ts bindings are put in `bindings.ts`. Import them with `import type { … } from "#bindings"`
+- specta reads the `#[serde(...)]` attributes. Mark 64-bit integers with `#[specta(type = specta_typescript::Number)]` and request fields a client may leave out with `#[specta(optional)]`
+- Give an enum with data a `#[serde(tag = "…")]` and answer with it when an endpoint has several response shapes, so TypeScript narrows on the tag. Never tell shapes apart with `"field" in response`
 - Tests that run `git` must never sign commits or tags. Point `GIT_CONFIG_GLOBAL` at `tests/gitconfig` and set `GIT_CONFIG_NOSYSTEM=1` in the environment instead of passing `--no-gpg-sign` or reading the developer's config: the vitest and Playwright configs already do this, and Rust tests use `redoor_core::test_support::git_command()`
 - Never sleep in tests. Instead wait for a log message to appear or poll some API until the desired state is set
 - Integration tests for the server and agent are in the `tests` directory. The tests are authored in Typescript and vitest. Run with `pn integration-test`

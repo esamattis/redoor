@@ -3,9 +3,9 @@
 use crate::api::terminals::{TerminalActivity, TerminalSessionStatus};
 use crate::ids::{TerminalSessionId, UnixTimestampMillis};
 use serde::{Deserialize, Serialize};
+use specta::Type;
 use std::collections::BTreeMap;
 use thiserror::Error;
-use ts_rs::TS;
 
 /// Largest accepted terminal dimension, preventing unreasonable PTY ioctls.
 pub const MAX_TERMINAL_DIMENSION: u16 = 1000;
@@ -70,8 +70,7 @@ pub fn validate_terminal_env(env: &BTreeMap<String, String>) -> Result<(), Strin
 pub struct InvalidTerminalSize;
 
 /// Validated terminal cell dimensions shared by browser, server, and agent.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct TerminalSize {
     pub rows: u16,
     pub cols: u16,
@@ -98,9 +97,8 @@ impl TerminalSize {
 }
 
 /// Controls sent from the browser terminal to the agent PTY.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(tag = "type", rename_all = "snake_case")]
-#[ts(export)]
 pub enum TerminalClientMessage {
     Resize { size: TerminalSize },
 }
@@ -131,9 +129,8 @@ pub struct TerminalSessionRecord {
 /// `Ready`, `Exit` and `Error` come from the agent. `TakenOver` and `Closed` are only ever
 /// sent by the server to an attached browser, because the server decides which browser views
 /// a session; an agent sending them is ignored.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(tag = "type", rename_all = "snake_case")]
-#[ts(export)]
 pub enum TerminalServerMessage {
     Ready,
     Exit {

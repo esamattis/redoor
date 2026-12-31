@@ -17,9 +17,7 @@
  * Header serialization and the file MAC live on the server only; this module never touches
  * file content. It runs in browsers and in Node (the integration tests).
  */
-import type { VaultKdfParams } from "#bindings/VaultKdfParams";
-import type { VaultKeyWrap } from "#bindings/VaultKeyWrap";
-import type { VaultObjectKind } from "#bindings/VaultObjectKind";
+import type { VaultKdfParams, VaultKeyWrap, VaultObjectKind } from "#bindings";
 
 /** Argon2id defaults: 64 MiB and 3 passes still finish in a few seconds on phones. */
 export const DEFAULT_KDF = { m_kib: 65_536, t: 3, p: 1 } as const;

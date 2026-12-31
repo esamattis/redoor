@@ -3,8 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { expect, test } from "../fixtures";
 import type { Page } from "../fixtures";
-import type { AgentConnectionStatus } from "#bindings/AgentConnectionStatus";
-import type { AgentListResponse } from "#bindings/AgentListResponse";
+import type { AgentConnectionStatus, AgentListResponse } from "#bindings";
 import { ApiClient } from "#ui/api/api-client.ts";
 import {
     API_BASE_URL,

@@ -3,7 +3,7 @@ import { useMutation, useSuspenseQuery } from "@tanstack/react-query";
 import { deviceRoute } from "#ui/state/browser-route.ts";
 import { createFileRoute, useRouter } from "@tanstack/react-router";
 
-import type { AgentInfoResponse } from "#bindings/AgentInfoResponse";
+import type { AgentInfoResponse } from "#bindings";
 import { ManagedAgentForm } from "#ui/features/agents/managed-agent-form.tsx";
 import type { ManagedAgentSubmitRequest } from "#ui/features/agents/managed-agent-form.tsx";
 import { SshKeySetupDialog } from "#ui/features/agents/ssh-key-setup-dialog.tsx";

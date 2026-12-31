@@ -9,8 +9,7 @@ import {
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Agent, ApiClient } from "#ui/api/api-client.ts";
-import type { BrowserSessionListResponse } from "#bindings/BrowserSessionListResponse";
-import type { SessionRotationResponse } from "#bindings/SessionRotationResponse";
+import type { BrowserSessionListResponse, SessionRotationResponse } from "#bindings";
 import {
     ProcessManager,
     TEST_APP_NAME,

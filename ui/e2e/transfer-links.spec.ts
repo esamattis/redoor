@@ -2,8 +2,7 @@ import { test, expect } from "./fixtures";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import type { ExecRequest } from "#bindings/ExecRequest";
-import type { ExecEvent } from "#bindings/ExecEvent";
+import type { ExecEvent, ExecRequest } from "#bindings";
 import {
     setupTestDir,
     teardownTestDir,

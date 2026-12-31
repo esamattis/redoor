@@ -1,7 +1,7 @@
 import * as React from "react";
 import { hashKey, useQueryClient } from "@tanstack/react-query";
 
-import type { ServerInfoResponse } from "#bindings/ServerInfoResponse";
+import type { ServerInfoResponse } from "#bindings";
 import { queryKeys } from "#ui/api/query-cache.ts";
 
 /** Set once the page started reloading onto a new server build. */

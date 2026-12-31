@@ -37,6 +37,7 @@ test.describe.serial("File Browser Navigation", () => {
                 await route.fulfill({
                     contentType: "application/json",
                     body: JSON.stringify({
+                        type: "directory",
                         path: ctx.testDirPath,
                         owner: "owner",
                         group: "group",

@@ -29,10 +29,12 @@ import {
 } from "./git-queries.ts";
 import { getErrorMessage } from "#ui/utils/error.ts";
 import { getBaseName } from "#ui/utils/path.ts";
-import type { GitContextResponse } from "#bindings/GitContextResponse";
-import type { GitDiffMode } from "#bindings/GitDiffMode";
-import type { GitDiffResult } from "#bindings/GitDiffResult";
-import type { GitStatusEntry } from "#bindings/GitStatusEntry";
+import type {
+    GitContextResponse,
+    GitDiffMode,
+    GitDiffResult,
+    GitStatusEntry,
+} from "#bindings";
 
 type GitStatusItem = {
     entry: GitStatusEntry;

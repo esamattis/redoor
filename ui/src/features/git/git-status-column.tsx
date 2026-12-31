@@ -1,6 +1,8 @@
-import type { GitDirectoryEntriesResponse } from "#bindings/GitDirectoryEntriesResponse";
-import type { GitDirectoryEntryState } from "#bindings/GitDirectoryEntryState";
-import type { GitDirectoryChanges } from "#bindings/GitDirectoryChanges";
+import type {
+    GitDirectoryChanges,
+    GitDirectoryEntriesResponse,
+    GitDirectoryEntryState,
+} from "#bindings";
 import { Tooltip } from "#ui/components/tooltip.tsx";
 import { cn } from "#ui/utils/cn.ts";
 import { getBaseName, getParentPath } from "#ui/utils/path.ts";

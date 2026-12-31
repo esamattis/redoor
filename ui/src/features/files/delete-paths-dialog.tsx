@@ -1,7 +1,7 @@
 import * as React from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
-import type { TrashListResponse } from "#bindings/TrashListResponse";
+import type { TrashListResponse } from "#bindings";
 import type { Agent } from "#ui/api/api-client.ts";
 import { Checkbox } from "#ui/components/checkbox.tsx";
 import { ConfirmationDialog } from "#ui/components/confirmation-dialog.tsx";

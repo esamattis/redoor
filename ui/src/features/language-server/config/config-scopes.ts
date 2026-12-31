@@ -1,4 +1,4 @@
-import type { LanguageServerInfo } from "#bindings/LanguageServerInfo";
+import type { LanguageServerInfo } from "#bindings";
 import type { LanguageServerConfig } from "#ui/state/language-server-schema.ts";
 import {
     normalizeScopePath,

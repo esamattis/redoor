@@ -8,7 +8,7 @@
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use ts_rs::TS;
+use specta::Type;
 
 /// The `vault.json` format version this server writes and accepts.
 pub const VAULT_DOCUMENT_VERSION: u32 = 1;
@@ -27,8 +27,7 @@ pub const VAULT_FILE_SUFFIX: &str = ".redoorencrypted";
 
 /// One AES-256-GCM wrap of a 32-byte key: a slot's vault key, a chain entry's older vault
 /// key, or a file's key in a file header.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct VaultKeyWrap {
     /// Always [`VAULT_WRAP_ALG`]; stored so a later version can add another.
     pub alg: String,
@@ -39,8 +38,7 @@ pub struct VaultKeyWrap {
 }
 
 /// Argon2id parameters of a passphrase slot, stored per slot so they can be raised later.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct VaultKdfParams {
     /// Always [`VAULT_KDF_ALG`].
     pub alg: String,
@@ -55,9 +53,8 @@ pub struct VaultKdfParams {
 }
 
 /// What unlocks a slot, with the inputs the browser needs to derive its key.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(tag = "type", rename_all = "snake_case")]
-#[ts(export)]
 pub enum VaultSlotKind {
     /// A passphrase stretched with Argon2id. Optional: it is the fallback on hostnames
     /// where no passkey is registered, and the user's recovery path when passkeys are lost.
@@ -73,8 +70,7 @@ pub enum VaultSlotKind {
 }
 
 /// A slot as the browser submits it: everything except the server-kept dates.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct VaultSlotInput {
     /// `slot_` followed by 32 hex digits. The browser picks it because the wrap's
     /// associated data includes it.
@@ -87,8 +83,7 @@ pub struct VaultSlotInput {
 }
 
 /// A stored slot.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct VaultSlot {
     pub id: String,
     pub label: String,
@@ -103,8 +98,7 @@ pub struct VaultSlot {
 
 /// One vault key generation. The current one has no wrap; every older one is wrapped by
 /// the next newer generation, so one unlock reaches them all.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct VaultKeyEntry {
     /// `kid_` followed by the hex of the first 16 bytes of HKDF(VK, "redoor-vault v1
     /// key-id"): a public fingerprint of the generation.
@@ -121,8 +115,7 @@ pub struct VaultKeyEntry {
 
 /// A destroyed generation. Only its fingerprint and dates remain, so a file encrypted
 /// with it gets a precise error instead of "unknown key".
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct VaultRetiredKey {
     pub key_id: String,
     pub created_at: String,
@@ -130,8 +123,7 @@ pub struct VaultRetiredKey {
 }
 
 /// The whole `vault.json`, which is also the backup format. It holds only wrapped keys.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct VaultDocument {
     pub version: u32,
     /// `vlt_` followed by 32 hex digits.
@@ -149,14 +141,12 @@ pub struct VaultDocument {
 }
 
 /// A slot without its wrap, for ordinary page loads.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct VaultSlotSummary {
     pub id: String,
     pub label: String,
     /// `"passphrase"` or `"passkey"`.
     #[serde(rename = "type")]
-    #[ts(rename = "type")]
     pub slot_type: VaultSlotType,
     /// Present for passkeys: needed for `allowCredentials` when unlocking.
     pub credential_id: Option<String>,
@@ -167,17 +157,15 @@ pub struct VaultSlotSummary {
 }
 
 /// The two slot types, without their parameters.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "snake_case")]
-#[ts(export)]
 pub enum VaultSlotType {
     Passphrase,
     Passkey,
 }
 
 /// One key generation without its wrap.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct VaultGenerationSummary {
     pub key_id: String,
     pub created_at: String,
@@ -185,8 +173,7 @@ pub struct VaultGenerationSummary {
 }
 
 /// The vault as ordinary page loads see it: no wrapped keys.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct VaultSummary {
     pub vault_id: String,
     pub label: String,
@@ -199,8 +186,7 @@ pub struct VaultSummary {
 }
 
 /// Answers `GET /api/v1/vault` and every request that changes the vault.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct VaultStatusResponse {
     /// Absent until the user creates a vault.
     pub vault: Option<VaultSummary>,
@@ -209,8 +195,7 @@ pub struct VaultStatusResponse {
 /// Answers `GET /api/v1/vault/unlock-material`: what the browser needs to unwrap the
 /// vault key and every older generation. Kept apart from the status so page loads never
 /// fetch wrapped keys.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct VaultUnlockMaterialResponse {
     pub vault_id: String,
     pub current_key_id: String,
@@ -220,8 +205,7 @@ pub struct VaultUnlockMaterialResponse {
 }
 
 /// `POST /api/v1/vault`: creates the vault. The browser generated every key.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct CreateVaultRequest {
     pub vault_id: String,
     pub label: String,
@@ -234,39 +218,34 @@ pub struct CreateVaultRequest {
 /// Proves the browser holds the current vault key: HKDF(VK, "redoor-vault v1 auth"),
 /// base64url. The server stores only its SHA-256, so the proof reveals nothing about VK and
 /// a stolen session cookie alone cannot change the vault.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct VaultProof {
     pub auth_proof: String,
 }
 
 /// `PATCH /api/v1/vault`: renames the vault.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct UpdateVaultRequest {
     pub auth_proof: String,
     pub label: String,
 }
 
 /// `POST /api/v1/vault/slots`: adds a slot that wraps the current key.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct AddVaultSlotRequest {
     pub auth_proof: String,
     pub slot: VaultSlotInput,
 }
 
 /// `PATCH /api/v1/vault/slots/{id}`: renames a slot.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct RenameVaultSlotRequest {
     pub auth_proof: String,
     pub label: String,
 }
 
 /// `POST /api/v1/vault/rotate`: replaces the slots, the chain and the verifier at once.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct RotateVaultRequest {
     /// Proof for the generation being replaced.
     pub auth_proof: String,
@@ -279,8 +258,7 @@ pub struct RotateVaultRequest {
 }
 
 /// `POST /api/v1/vault/keys/{key_id}/destroy`.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct DestroyVaultKeyRequest {
     pub auth_proof: String,
     /// The next older generation wrapped with the next newer one. Required unless the
@@ -290,8 +268,7 @@ pub struct DestroyVaultKeyRequest {
 }
 
 /// `PUT /api/v1/vault/backup`: replaces the vault with a backup.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct RestoreVaultBackupRequest {
     pub backup: VaultDocument,
     /// Proves the backup really unlocks.
@@ -301,8 +278,7 @@ pub struct RestoreVaultBackupRequest {
 }
 
 /// Answers `POST /api/v1/vault/slots/{id}/used`.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct VaultSlotUsedResponse {
     /// False when the slot was already marked today, so nothing was written.
     pub updated: bool,
@@ -314,8 +290,7 @@ pub struct VaultSlotUsedResponse {
 /// secret that the server hands out within this idle window (see
 /// `POST /api/v1/vault/devices`). A fixed list, so every tab agrees on the choices, and the
 /// longest idle lock stays below the ~24.8 days a browser `setTimeout` can wait.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub enum VaultLockAfter {
     /// The default, so an unlock without a deliberate pick locks soon.
     #[serde(rename = "15_minutes")]
@@ -350,15 +325,13 @@ impl VaultLockAfter {
 
 /// `POST /api/v1/vault/devices`: registers this browser's device secret, which the browser
 /// uses to encrypt the vault key it keeps in IndexedDB.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct CreateVaultDeviceRequest {
     pub lock_after: VaultLockAfter,
 }
 
 /// Answers `POST /api/v1/vault/devices`.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct CreateVaultDeviceResponse {
     /// Random 128-bit id, base64url: the browser's handle on the secret.
     pub device_id: String,
@@ -367,26 +340,24 @@ pub struct CreateVaultDeviceResponse {
     pub secret: String,
     /// Seconds until the secret expires without use, or null for `never`. The server's clock
     /// decides, so a wrong browser clock does not matter.
-    #[ts(type = "number | null")]
+    #[specta(type = Option<specta_typescript::Number>)]
     pub expires_in_seconds: Option<u64>,
 }
 
 /// Answers `POST /api/v1/vault/devices/{id}/open`: the secret again, for a page load that
 /// restores the vault from IndexedDB.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct OpenVaultDeviceResponse {
     pub secret: String,
-    #[ts(type = "number | null")]
+    #[specta(type = Option<specta_typescript::Number>)]
     pub expires_in_seconds: Option<u64>,
 }
 
 /// Answers `POST /api/v1/vault/devices/{id}/touch` and `GET /api/v1/vault/devices/{id}`:
 /// the secret still opens, and for how long. Never carries the secret.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct VaultDeviceStatusResponse {
-    #[ts(type = "number | null")]
+    #[specta(type = Option<specta_typescript::Number>)]
     pub expires_in_seconds: Option<u64>,
 }
 
@@ -394,8 +365,7 @@ pub struct VaultDeviceStatusResponse {
 ///
 /// The browser binds the kind into the file key wrap's associated data, so a file key can
 /// never be presented as an SSH key's and vice versa.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub enum VaultObjectKind {
     /// A user file opened, edited, uploaded or downloaded through redoor.
     #[serde(rename = "file")]
@@ -422,8 +392,7 @@ impl VaultObjectKind {
 pub const SSH_KEY_CONTEXT_FIELDS: [&str; 2] = ["device_id", "public_key"];
 
 /// How the payload of an encrypted file is encrypted.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct VaultPayloadParams {
     /// Always [`VAULT_PAYLOAD_ALG`].
     pub alg: String,
@@ -435,8 +404,7 @@ pub struct VaultPayloadParams {
 
 /// The plaintext JSON header of a `.redoorencrypted` file. It has no dates on purpose: it is
 /// readable by anyone holding the file.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct VaultFileHeader {
     pub vault_id: String,
     pub vault_label: String,
@@ -451,9 +419,8 @@ pub struct VaultFileHeader {
 }
 
 /// How a file's key generation relates to the user's vault.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(tag = "status", rename_all = "snake_case")]
-#[ts(export)]
 pub enum VaultFileKeyStatus {
     /// Encrypted with the current generation.
     Current,
@@ -474,28 +441,26 @@ pub enum VaultFileKeyStatus {
 
 /// Answers `GET /api/v1/agents/{agent}/vault/header/{*path}`. Nothing is decrypted, so it
 /// works while the vault is locked.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct VaultFileHeaderResponse {
     pub path: String,
     pub header: VaultFileHeader,
     /// Opaque version of the file on the device; writes send it back so they never
     /// overwrite a newer version.
     pub revision: String,
-    #[ts(type = "number")]
+    #[specta(type = specta_typescript::Number)]
     pub file_size: u64,
-    #[ts(type = "number")]
+    #[specta(type = specta_typescript::Number)]
     pub plaintext_size: u64,
     pub key_status: VaultFileKeyStatus,
 }
 
 /// Answers every encrypted write (save, upload, rewrap, re-encrypt).
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct VaultFileWriteResponse {
     pub path: String,
     /// Ciphertext bytes written to the device.
-    #[ts(type = "number")]
+    #[specta(type = specta_typescript::Number)]
     pub bytes_written: u64,
     /// The new version on the device, read right after publishing. A writer that publishes
     /// in that short window is taken for this version, so the next save would replace it.
@@ -504,8 +469,7 @@ pub struct VaultFileWriteResponse {
 
 /// `POST /api/v1/agents/{agent}/vault/rewrap/{*path}`: moves a file to the current key
 /// generation without touching its payload.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct RewrapVaultFileRequest {
     /// The file's key, unwrapped by the browser with the file's generation.
     pub file_key: String,
@@ -518,8 +482,7 @@ pub struct RewrapVaultFileRequest {
 
 /// `POST /api/v1/agents/{agent}/vault/reencrypt/{*path}`: decrypts with the old file key
 /// and encrypts again with a new one, for files a compromised server may have seen.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct ReencryptVaultFileRequest {
     pub file_key: String,
     pub new_file_key: String,

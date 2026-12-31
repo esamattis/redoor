@@ -1,5 +1,4 @@
-import type { SystemdUnitAction } from "#bindings/SystemdUnitAction";
-import type { SystemdUnitDetailsResponse } from "#bindings/SystemdUnitDetailsResponse";
+import type { SystemdUnitAction, SystemdUnitDetailsResponse } from "#bindings";
 
 /** Whether an action makes sense now, and if not, the reason its control shows. */
 export type UnitActionAvailability =

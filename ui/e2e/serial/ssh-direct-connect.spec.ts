@@ -1,6 +1,6 @@
 // Serial: adds, edits, and deletes a managed SSH device in the shared device list.
 import { expect, test } from "../fixtures";
-import type { ManagedSshAgentConfigurationResponse } from "#bindings/ManagedSshAgentConfigurationResponse";
+import type { ManagedSshAgentConfigurationResponse } from "#bindings";
 import { WEB_BASE_URL } from "../helpers";
 
 const CREATED_SSH_DIRECT_AGENT = `playwright-ssh-direct-${process.pid}`;

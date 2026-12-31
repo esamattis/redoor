@@ -14,7 +14,7 @@ import {
     ServerCog,
 } from "lucide-react";
 import type { Agent } from "#ui/api/api-client.ts";
-import type { GitContextResponse } from "#bindings/GitContextResponse";
+import type { GitContextResponse } from "#bindings";
 import { Button } from "#ui/components/button.tsx";
 import { CopyableGitRef } from "#ui/features/git/revision/copyable-git-ref.tsx";
 import { PathBreadcrumbs } from "#ui/components/path-breadcrumbs.tsx";

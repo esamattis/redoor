@@ -21,8 +21,7 @@ import { cn } from "#ui/utils/cn.ts";
 import { getErrorMessage } from "#ui/utils/error.ts";
 import { getBaseName } from "#ui/utils/path.ts";
 import { useHasBeenVisible } from "#ui/utils/use-has-been-visible.ts";
-import type { GitWorktree } from "#bindings/GitWorktree";
-import type { GitWorktreeChanges } from "#bindings/GitWorktreeChanges";
+import type { GitWorktree, GitWorktreeChanges } from "#bindings";
 
 /** The pill every worktree row uses for its flags, so they line up across rows. */
 const pill =

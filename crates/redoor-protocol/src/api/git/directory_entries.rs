@@ -4,7 +4,7 @@
 //! one directory: the list shows at once and the column fills in when the walk answers.
 
 use serde::{Deserialize, Serialize};
-use ts_rs::TS;
+use specta::Type;
 
 use super::GitChangeState;
 
@@ -14,10 +14,8 @@ use super::GitChangeState;
 pub const MAX_GIT_DIRECTORY_COUNTED_CHANGES: usize = 5_000;
 
 /// The Git state of the entries in one directory, or why there is none.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(tag = "status", rename_all = "snake_case")]
-#[ts(tag = "status", rename_all = "snake_case")]
 pub enum GitDirectoryEntriesResponse {
     /// The directory is not in a Git worktree. Not an error, because the browser asks for any
     /// directory it shows and a plain directory simply has no Git state.
@@ -34,8 +32,7 @@ pub enum GitDirectoryEntriesResponse {
 }
 
 /// The Git state of one direct child of the directory, keyed by its name in the listing.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct GitDirectoryEntry {
     pub name: String,
     pub state: GitDirectoryEntryState,
@@ -43,10 +40,8 @@ pub struct GitDirectoryEntry {
 
 /// What Git says about one entry. A directory is described by its own state when Git has one
 /// for it as a whole (ignored, untracked, a changed submodule), otherwise by what it contains.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(tag = "type", rename_all = "snake_case")]
-#[ts(tag = "type", rename_all = "snake_case")]
 pub enum GitDirectoryEntryState {
     /// Matched by an ignore rule, so Git neither tracks it nor offers to add it.
     Ignored,
@@ -69,8 +64,7 @@ pub enum GitDirectoryEntryState {
 }
 
 /// How many changed paths a directory contains, split like `git status` groups them.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct GitDirectoryChanges {
     /// The most severe kind of change inside, which the column shows.
     pub most_severe: GitDescendantChange,
@@ -87,10 +81,8 @@ pub struct GitDirectoryChanges {
 
 /// The kinds of change a directory can contain, from the least to the most severe, so the
 /// column can show the one that most needs attention.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, Type)]
 #[serde(rename_all = "snake_case")]
-#[ts(rename_all = "snake_case")]
 pub enum GitDescendantChange {
     Untracked,
     Changed,

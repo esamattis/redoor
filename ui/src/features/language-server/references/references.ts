@@ -1,7 +1,6 @@
 import type { Text } from "@codemirror/state";
 
-import type { ContentGrepMatch } from "#bindings/ContentGrepMatch";
-import type { LineExcerptsRequest } from "#bindings/LineExcerptsRequest";
+import type { ContentGrepMatch, LineExcerptsRequest } from "#bindings";
 import { editorPositionOf } from "#ui/features/language-server/client/document-diagnostics.ts";
 import type { Range } from "#ui/features/language-server/client/document-diagnostics.ts";
 import { pathFromFileUri } from "#ui/features/language-server/client/files.ts";

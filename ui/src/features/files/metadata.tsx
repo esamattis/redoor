@@ -7,11 +7,14 @@ import {
 } from "@tanstack/react-query";
 import { Check, Copy, Download, File, Folder } from "lucide-react";
 import type { Agent } from "#ui/api/api-client.ts";
-import type { LsDirectoryResponse } from "#bindings/LsDirectoryResponse";
-import type { LsFileResponse } from "#bindings/LsFileResponse";
-import type { AgentAccountGroup } from "#bindings/AgentAccountGroup";
-import type { AgentAccountUser } from "#bindings/AgentAccountUser";
-import type { ChownPathRequest } from "#bindings/ChownPathRequest";
+import type {
+    AgentAccountGroup,
+    AgentAccountUser,
+    ChownPathRequest,
+    LsDirectoryResponse,
+    LsFileResponse,
+    LsResponse,
+} from "#bindings";
 import { Button } from "#ui/components/button.tsx";
 import { BrowserViewCard } from "#ui/components/browser-view-card.tsx";
 import { Checkbox } from "#ui/components/checkbox.tsx";
@@ -29,7 +32,6 @@ import { formatSize } from "#ui/utils/path.ts";
 import { Select } from "#ui/components/select.tsx";
 import { Tooltip } from "#ui/components/tooltip.tsx";
 import { Toast } from "#ui/components/toast.tsx";
-import type { LsResponse } from "#ui/api/ls-response.ts";
 import { agentAccountsQueryOptions } from "#ui/features/agents/agent-queries.ts";
 import {
     browserListingQueryOptions,

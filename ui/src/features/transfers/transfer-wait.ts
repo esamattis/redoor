@@ -2,7 +2,7 @@ import { QueryObserver } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 
 import type { ApiClient } from "#ui/api/api-client.ts";
-import type { TransferProgressEntry } from "#bindings/TransferProgressEntry";
+import type { TransferProgressEntry } from "#bindings";
 import { watchedTransfersQueryOptions } from "./transfer-queries.ts";
 
 /** Describes what a wait needs: where to read transfers, and when they are done. */

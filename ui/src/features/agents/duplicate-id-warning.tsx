@@ -1,6 +1,6 @@
 import { Copy } from "lucide-react";
 
-import type { DuplicateIdWarning as DuplicateIdWarningData } from "#bindings/DuplicateIdWarning";
+import type { DuplicateIdWarning as DuplicateIdWarningData } from "#bindings";
 
 /**
  * Explains why a device keeps refusing one of its machines. A cloned data dir (home directory,

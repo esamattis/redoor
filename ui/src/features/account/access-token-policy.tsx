@@ -3,10 +3,12 @@ import { Eye, FilePen, FileX, Power, SquareTerminal } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { z } from "zod";
 
-import type { AccessTokenResponse } from "#bindings/AccessTokenResponse";
-import type { DeviceScope } from "#bindings/DeviceScope";
-import type { Permission } from "#bindings/Permission";
-import type { TokenLifetime } from "#bindings/TokenLifetime";
+import type {
+    AccessTokenResponse,
+    DeviceScope,
+    Permission,
+    TokenLifetime,
+} from "#bindings";
 import { Checkbox } from "#ui/components/checkbox.tsx";
 import { RadioCardGroup, RadioCardOption } from "#ui/components/radio-card.tsx";
 import { Select } from "#ui/components/select.tsx";

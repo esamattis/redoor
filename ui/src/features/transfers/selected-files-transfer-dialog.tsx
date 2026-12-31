@@ -1,12 +1,11 @@
 import React from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { ApiClient } from "#ui/api/api-client.ts";
-import type { ResumeMode } from "#bindings/ResumeMode";
+import type { CopyExistingMode, LsEntry, ResumeMode } from "#bindings";
 import { formatSize } from "#ui/utils/path.ts";
 import { useAtom, useSetAtom } from "jotai";
 import { Copy, FolderInput } from "lucide-react";
 import type { Agent } from "#ui/api/api-client.ts";
-import type { CopyExistingMode } from "#bindings/CopyExistingMode";
 import { Button } from "#ui/components/button.tsx";
 import { Checkbox } from "#ui/components/checkbox.tsx";
 import { Dialog } from "#ui/components/dialog.tsx";
@@ -35,7 +34,6 @@ import type {
     DestinationItem,
     PlannedDestination,
 } from "./destination-plan.ts";
-import type { LsEntry } from "#bindings/LsEntry";
 
 /**
  * Operation-specific chrome lives here so Copy keeps its existing accessible

@@ -1,7 +1,7 @@
 import * as React from "react";
 import { useMutation } from "@tanstack/react-query";
 import { RefreshCw } from "lucide-react";
-import type { RestartResponse } from "#bindings/RestartResponse";
+import type { RestartResponse } from "#bindings";
 
 import { Button } from "./button.tsx";
 import { ConfirmationDialog } from "./confirmation-dialog.tsx";

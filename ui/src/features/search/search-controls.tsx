@@ -14,7 +14,7 @@ import {
     TextSearch,
 } from "lucide-react";
 
-import type { CaseSensitivity } from "#bindings/CaseSensitivity";
+import type { CaseSensitivity } from "#bindings";
 import type { AgentSearch } from "./agent-search.ts";
 import { IconButton } from "#ui/components/icon-button.tsx";
 import { InputControl } from "#ui/components/input-control.tsx";

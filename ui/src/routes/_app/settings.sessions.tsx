@@ -11,7 +11,7 @@ import {
     UserRound,
 } from "lucide-react";
 
-import type { BrowserSession } from "#bindings/BrowserSession";
+import type { BrowserSession } from "#bindings";
 import { browserSessionsQueryOptions } from "#ui/features/account/account-queries.ts";
 import { queryKeys } from "#ui/api/query-cache.ts";
 import { Button } from "#ui/components/button.tsx";

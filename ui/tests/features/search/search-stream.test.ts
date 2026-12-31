@@ -1,8 +1,10 @@
 import { expect, onTestFinished, test, vi } from "vitest";
 
-import type { ContentGrepEvent } from "#bindings/ContentGrepEvent";
-import type { ContentGrepMatch } from "#bindings/ContentGrepMatch";
-import type { FileSearchEvent } from "#bindings/FileSearchEvent";
+import type {
+    ContentGrepEvent,
+    ContentGrepMatch,
+    FileSearchEvent,
+} from "#bindings";
 import { streamNdjson } from "#ui/api/api-transport.ts";
 import {
     reduceContentGrepEvents,

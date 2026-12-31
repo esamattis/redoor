@@ -4,7 +4,7 @@ import { getRouteApi } from "@tanstack/react-router";
 import { RefreshCw, Search, ShieldCheck } from "lucide-react";
 
 import type { Agent } from "#ui/api/api-client.ts";
-import type { VaultFileHeaderResponse } from "#bindings/VaultFileHeaderResponse";
+import type { VaultFileHeaderResponse } from "#bindings";
 import { Button } from "#ui/components/button.tsx";
 import { useAgents } from "#ui/features/agents/use-agents.ts";
 import { fingerprint } from "./vault-crypto.ts";

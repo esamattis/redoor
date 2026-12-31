@@ -15,13 +15,7 @@ import path from "node:path";
 
 import { ApiClient } from "#ui/api/api-client.ts";
 import { ApiError } from "#ui/api/api-transport.ts";
-import type { AccessTokenResponse } from "#bindings/AccessTokenResponse";
-import type { AccessTokenSecretResponse } from "#bindings/AccessTokenSecretResponse";
-import type { ApproveCliLoginResponse } from "#bindings/ApproveCliLoginResponse";
-import type { CliLoginResponse } from "#bindings/CliLoginResponse";
-import type { CliTokenDefaults } from "#bindings/CliTokenDefaults";
-import type { ErrorResponse } from "#bindings/ErrorResponse";
-import type { StartCliLoginResponse } from "#bindings/StartCliLoginResponse";
+import type { AccessTokenResponse, AccessTokenSecretResponse, ApproveCliLoginResponse, CliLoginResponse, CliTokenDefaults, ErrorResponse, StartCliLoginResponse } from "#bindings";
 import { createMcpTestClient } from "./mcp-client";
 import {
     ProcessManager,

@@ -9,8 +9,7 @@ import {
     RefreshCw,
 } from "lucide-react";
 import type { ApiClient, Agent } from "#ui/api/api-client.ts";
-import type { CopyExistingMode } from "#bindings/CopyExistingMode";
-import type { TransferProgressEntry } from "#bindings/TransferProgressEntry";
+import type { CopyExistingMode, TransferProgressEntry } from "#bindings";
 import { browserRoute } from "#ui/state/browser-route.ts";
 import { Button } from "#ui/components/button.tsx";
 import { ConfirmationDialog } from "#ui/components/confirmation-dialog.tsx";
@@ -30,7 +29,6 @@ import {
     watchedTransfersQueryOptions,
 } from "./transfer-queries.ts";
 import { getErrorMessage } from "#ui/utils/error.ts";
-import { isLsDirectoryResponse } from "#ui/api/ls-response.ts";
 import {
     expandHomePath,
     formatSize,
@@ -152,7 +150,7 @@ async function getDestinationEntryType(
     path: string,
 ): Promise<"file" | "directory" | null> {
     try {
-        return isLsDirectoryResponse(await agent.ls(path))
+        return (await agent.ls(path)).type === "directory"
             ? "directory"
             : "file";
     } catch (error) {

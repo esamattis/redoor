@@ -83,6 +83,8 @@ run_static_checks() {
 started=$SECONDS
 silent_unless_error cargo fmt
 silent_unless_error pn format
+# The type check below must see the types of the Rust code as it is now.
+silent_unless_error ./scripts/generate-ts-bindings
 # Build UI assets before Rust tests so rewriting ui/dist does not invalidate their build afterwards.
 silent_unless_error pn build
 silent_unless_error cargo nextest run --locked

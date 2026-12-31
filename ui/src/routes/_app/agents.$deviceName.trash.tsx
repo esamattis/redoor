@@ -12,7 +12,7 @@ import {
 } from "@tanstack/react-router";
 import { ArchiveRestore, Trash2 } from "lucide-react";
 
-import type { TrashItem } from "#bindings/TrashItem";
+import type { TrashItem } from "#bindings";
 import type { Agent } from "#ui/api/api-client.ts";
 import { Button } from "#ui/components/button.tsx";
 import { ConfirmationDialog } from "#ui/components/confirmation-dialog.tsx";

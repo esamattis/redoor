@@ -6,11 +6,13 @@ import type {
     QueryClient,
     QueryKey,
 } from "@tanstack/react-query";
-import type { CaseSensitivity } from "#bindings/CaseSensitivity";
+import type {
+    CaseSensitivity,
+    GitBranchScope,
+    GitDiffMode,
+    GitRefSort,
+} from "#bindings";
 import type { ApiClient } from "./api-client.ts";
-import type { GitDiffMode } from "#bindings/GitDiffMode";
-import type { GitBranchScope } from "#bindings/GitBranchScope";
-import type { GitRefSort } from "#bindings/GitRefSort";
 
 /**
  * Keeps cache refreshes from turning an otherwise valid route load into an error.

@@ -3,7 +3,7 @@
  * any field is used; the server validates the details again when it is restored.
  */
 import { z } from "zod";
-import type { VaultDocument } from "#bindings/VaultDocument";
+import type { VaultDocument } from "#bindings";
 
 const wrapSchema = z.object({
     alg: z.string(),

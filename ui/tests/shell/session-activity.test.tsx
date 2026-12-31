@@ -17,7 +17,7 @@ import {
 } from "@tanstack/react-router";
 
 import { ApiClient } from "#ui/api/api-client.ts";
-import type { CurrentUserResponse } from "#bindings/CurrentUserResponse";
+import type { CurrentUserResponse } from "#bindings";
 import { currentUserQueryOptions } from "#ui/features/account/account-queries.ts";
 import { SessionActivity } from "#ui/shell/session-activity.tsx";
 

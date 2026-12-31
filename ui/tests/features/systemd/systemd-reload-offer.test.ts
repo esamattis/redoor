@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import type { SystemdPathMatch } from "#bindings/SystemdPathMatch";
+import type { SystemdPathMatch } from "#bindings";
 import {
     shouldCheckSystemdAfterSave,
     systemdReloadLabel,

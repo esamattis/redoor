@@ -1,8 +1,7 @@
 import type { ReactNode } from "react";
 import { CalendarClock, GitCommitHorizontal, Hammer, Tag } from "lucide-react";
 
-import type { BinaryIdentity } from "#bindings/BinaryIdentity";
-import type { ServerBuildMode } from "#bindings/ServerBuildMode";
+import type { BinaryIdentity, ServerBuildMode } from "#bindings";
 import { CopyableGitRef } from "#ui/features/git/revision/copyable-git-ref.tsx";
 import { Tooltip } from "#ui/components/tooltip.tsx";
 

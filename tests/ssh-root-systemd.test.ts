@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { describe, expect, onTestFinished, test } from "vitest";
-import type { SystemdScope } from "#bindings/SystemdScope";
+import type { SystemdScope } from "#bindings";
 import { ProcessManager, waitForValue } from "./test-utils";
 import {
     SSH_PASSWORD_USER,

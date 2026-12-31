@@ -7,7 +7,7 @@
 
 use crate::ids::UnixTimestampMillis;
 use serde::{Deserialize, Serialize};
-use ts_rs::TS;
+use specta::Type;
 
 /// Websocket subprotocol both sides must agree on; bumped whenever the frame contract changes
 /// incompatibly, so mismatched builds fail the upgrade instead of misreading each other.
@@ -21,8 +21,7 @@ pub const AGENT_VERSION_HEADER: &str = "x-redoor-agent-version";
 ///
 /// The agent shows it verbatim so an operator learns which side needs upgrading instead of
 /// seeing an endless reconnect loop.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct ProtocolMismatchResponse {
     /// Subprotocol this server speaks.
     pub server_protocol: String,
@@ -36,8 +35,7 @@ pub struct ProtocolMismatchResponse {
 ///
 /// Kept by the server in a small bounded list because a mismatched agent never registers and
 /// would otherwise be invisible in the UI.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct ProtocolMismatchAttempt {
     /// When the upgrade was rejected.
     pub at: UnixTimestampMillis,
@@ -54,8 +52,7 @@ pub struct ProtocolMismatchAttempt {
 }
 
 /// Recent protocol-mismatched agent connection attempts, newest first.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct ProtocolMismatchListResponse {
     /// Subprotocol this server speaks, so the UI can explain what the agents lack.
     pub server_protocol: String,

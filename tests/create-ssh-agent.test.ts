@@ -11,8 +11,7 @@ import { join } from "node:path";
 import { createServer } from 'node:net';
 import type { Socket } from 'node:net';
 
-import type { CreateSshAgentRequest } from "#bindings/CreateSshAgentRequest";
-import type { UpdateSshAgentRequest } from "#bindings/UpdateSshAgentRequest";
+import type { CreateSshAgentRequest, UpdateSshAgentRequest } from "#bindings";
 import { ApiClient } from "#ui/api/api-client.ts";
 import type { ApiError } from "#ui/api/api-transport.ts";
 import {

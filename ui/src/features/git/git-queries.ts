@@ -1,8 +1,7 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 import type { Agent } from "#ui/api/api-client.ts";
-import type { GitDiffMode } from "#bindings/GitDiffMode";
-import type { GitRefSort } from "#bindings/GitRefSort";
+import type { GitDiffMode, GitRefSort } from "#bindings";
 import { WorktreeStatusBatcher } from "./worktree-status-batcher.ts";
 import { queryKeys } from "#ui/api/query-cache.ts";
 import type { GitRefListOrder, GitRefListKind } from "#ui/api/query-cache.ts";

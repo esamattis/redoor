@@ -1,5 +1,4 @@
-import type { CreationOwnershipOptions } from "#bindings/CreationOwnershipOptions";
-import type { ChownPathRequest } from "#bindings/ChownPathRequest";
+import type { ChownPathRequest, CreationOwnershipOptions } from "#bindings";
 
 /** Encodes each filesystem component while preserving `/` as a URL path separator. */
 export function encodeFilesystemPath(path: string): string {

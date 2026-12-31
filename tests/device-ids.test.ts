@@ -20,9 +20,7 @@ import { $ } from "zx";
 
 import type { Agent } from "#ui/api/api-client.ts";
 import { ApiClient } from "#ui/api/api-client.ts";
-import type { AgentDetailsResponse } from "#bindings/AgentDetailsResponse";
-import type { LsDirectoryResponse } from "#bindings/LsDirectoryResponse";
-import type { Permission } from "#bindings/Permission";
+import type { AgentDetailsResponse, LsDirectoryResponse, Permission } from "#bindings";
 import { ApiError } from "#ui/api/api-transport.ts";
 import { createMcpTestClient } from './mcp-client';
 import type { JsonObject } from './mcp-client';

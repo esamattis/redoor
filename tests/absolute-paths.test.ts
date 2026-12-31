@@ -48,7 +48,7 @@ describe("absolute filesystem path contract", () => {
 
         const listing = await agent.ls(outsideDirectory);
         // Listing an unrelated absolute tree proves the startup default is not a root boundary.
-        expect("files" in listing).toBe(true);
+        expect(listing.type).toBe("directory");
 
         const downloaded = Buffer.from(await agent.raw(sourcePath)).toString();
         // Reading outside the default proves absolute paths are sent unchanged to the OS.

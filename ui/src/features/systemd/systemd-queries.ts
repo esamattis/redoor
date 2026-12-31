@@ -1,10 +1,12 @@
 import { queryOptions } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 
-import type { SystemdOverviewResponse } from "#bindings/SystemdOverviewResponse";
-import type { SystemdScope } from "#bindings/SystemdScope";
-import type { SystemdUnitListResponse } from "#bindings/SystemdUnitListResponse";
-import type { SystemdUnitSummary } from "#bindings/SystemdUnitSummary";
+import type {
+    SystemdOverviewResponse,
+    SystemdScope,
+    SystemdUnitListResponse,
+    SystemdUnitSummary,
+} from "#bindings";
 import type { Agent } from "#ui/api/api-client.ts";
 import { ApiError } from "#ui/api/api-transport.ts";
 import { fetchQueryUncancelled, queryKeys } from "#ui/api/query-cache.ts";

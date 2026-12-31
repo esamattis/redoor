@@ -1,8 +1,8 @@
 //! Strongly typed identifiers and timestamps shared by the wire protocol and REST API.
 
 use serde::{Deserialize, Serialize};
+use specta::Type;
 use std::fmt;
-use ts_rs::TS;
 use uuid::Uuid;
 
 /// Identifies one device across the router, websocket protocol, REST API and everything
@@ -13,9 +13,8 @@ use uuid::Uuid;
 /// are deserialized unchecked because stored files and request bodies may hold anything;
 /// the router validates the format of every `hello` before accepting it, and request values
 /// are resolved against the inventory before use.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, TS)]
-#[ts(export)]
-#[ts(type = "string")]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, Type)]
+#[specta(type = String)]
 pub struct AgentId(String);
 
 /// Readability prefix that makes a device id recognisable in logs, config and URLs.
@@ -123,9 +122,8 @@ pub fn validate_device_name(name: &str) -> Result<(), InvalidDeviceName> {
 ///
 /// This is used for logging and for distinguishing concurrent connections even
 /// when they belong to the same logical agent over time.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, TS)]
-#[ts(export)]
-#[ts(type = "string")]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, Type)]
+#[specta(type = String)]
 pub struct SocketId(pub Uuid);
 
 impl SocketId {
@@ -158,9 +156,10 @@ impl fmt::Display for SocketId {
 ///
 /// A random v4 UUID because the id is the only handle to a running shell: it must not be
 /// guessable from other sessions and needs no coordination to stay unique.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, TS)]
-#[ts(export)]
-#[ts(type = "string")]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, Type,
+)]
+#[specta(type = String)]
 pub struct TerminalSessionId(pub Uuid);
 
 impl TerminalSessionId {
@@ -191,9 +190,10 @@ impl fmt::Display for TerminalSessionId {
 ///
 /// Every start gets a new id, so a window that still holds the id of a stopped server can
 /// never attach to its successor by accident.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, TS)]
-#[ts(export)]
-#[ts(type = "string")]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, Type,
+)]
+#[specta(type = String)]
 pub struct LanguageServerId(pub Uuid);
 
 impl LanguageServerId {
@@ -225,9 +225,10 @@ impl fmt::Display for LanguageServerId {
 /// This is used for internal command routing between the server router,
 /// websocket protocol messages, stream uploads/downloads, and agent-side
 /// upload session tracking.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, TS)]
-#[ts(export)]
-#[ts(type = "number")]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, Type,
+)]
+#[specta(type = specta_typescript::Number)]
 pub struct RequestId(pub u64);
 
 impl RequestId {
@@ -269,9 +270,10 @@ impl fmt::Display for RequestId {
 ///
 /// Unlike `RequestId`, this represents the externally visible transfer job,
 /// not the internal per-agent request IDs that may be used to implement it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, TS)]
-#[ts(export)]
-#[ts(type = "number")]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, Type,
+)]
+#[specta(type = specta_typescript::Number)]
 pub struct TransferId(pub u64);
 
 impl TransferId {
@@ -303,9 +305,10 @@ impl UnixTimestampSeconds {
 ///
 /// This is used for registration-time metadata such as when an agent
 /// connected to the router.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, TS)]
-#[ts(export)]
-#[ts(type = "number")]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, Type,
+)]
+#[specta(type = specta_typescript::Number)]
 pub struct UnixTimestampSeconds(pub i64);
 
 impl fmt::Display for UnixTimestampSeconds {
@@ -315,9 +318,10 @@ impl fmt::Display for UnixTimestampSeconds {
 }
 
 /// Unix timestamp in milliseconds so provisioning rows can show secs + ms.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, TS)]
-#[ts(export)]
-#[ts(type = "number")]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, Type,
+)]
+#[specta(type = specta_typescript::Number)]
 pub struct UnixTimestampMillis(pub i64);
 
 impl UnixTimestampMillis {

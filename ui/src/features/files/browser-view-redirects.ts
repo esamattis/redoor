@@ -5,13 +5,14 @@
  */
 import { redirect } from "@tanstack/react-router";
 
-import type { GitContextResponse } from "#bindings/GitContextResponse";
-import type { MetadataResponse } from "#bindings/MetadataResponse";
+import type {
+    GitContextResponse,
+    LsResponse,
+    MetadataResponse,
+} from "#bindings";
 import type { Agent } from "#ui/api/api-client.ts";
 import type { BrowserSearch } from "./browser-search.ts";
 import { parseEditorPosition } from "#ui/utils/editor-position.ts";
-import { isLsFileResponse } from "#ui/api/ls-response.ts";
-import type { LsResponse } from "#ui/api/ls-response.ts";
 import { fetchQueryUncancelled } from "#ui/api/query-cache.ts";
 import type { QueryContext } from "#ui/api/query-cache.ts";
 import {
@@ -119,9 +120,8 @@ export async function redirectUnusableSystemdView(options: {
         return;
     }
 
-    const filePath = isLsFileResponse(options.lsResult)
-        ? options.lsResult.path
-        : null;
+    const filePath =
+        options.lsResult.type === "file" ? options.lsResult.path : null;
 
     let usable =
         filePath !== null && isSystemdFileCandidate(options.agent, filePath);

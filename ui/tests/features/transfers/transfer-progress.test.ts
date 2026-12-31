@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { TransferProgressEntry } from "#bindings/TransferProgressEntry";
+import type { TransferProgressEntry } from "#bindings";
 import {
     formatRemainingTime,
     getAnimatedTransferProgress,

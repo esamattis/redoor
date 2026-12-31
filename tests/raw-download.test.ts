@@ -9,7 +9,7 @@ import {
 } from "vitest";
 import type { ApiClient} from "#ui/api/api-client.ts";
 import { Agent } from "#ui/api/api-client.ts";
-import type { TransferProgressEntry } from "#bindings/TransferProgressEntry";
+import type { TransferProgressEntry } from "#bindings";
 
 import fs from "node:fs";
 import {

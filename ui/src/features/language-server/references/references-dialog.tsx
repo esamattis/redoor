@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, useRouterState } from "@tanstack/react-router";
 import { FolderOpen, X } from "lucide-react";
 
-import type { ContentGrepMatch } from "#bindings/ContentGrepMatch";
+import type { ContentGrepMatch } from "#bindings";
 import type { Agent } from "#ui/api/api-client.ts";
 import { Button } from "#ui/components/button.tsx";
 import { Dialog } from "#ui/components/dialog.tsx";

@@ -1,9 +1,11 @@
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 
-import type { LanguageServerInfo } from "#bindings/LanguageServerInfo";
-import type { LanguageServerLogLine } from "#bindings/LanguageServerLogLine";
-import type { LanguageServerLogSource } from "#bindings/LanguageServerLogSource";
+import type {
+    LanguageServerInfo,
+    LanguageServerLogLine,
+    LanguageServerLogSource,
+} from "#bindings";
 import type { Agent } from "#ui/api/api-client.ts";
 import { Checkbox } from "#ui/components/checkbox.tsx";
 import { languageServerLogsQueryOptions } from "./queries.ts";

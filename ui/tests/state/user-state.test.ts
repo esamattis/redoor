@@ -1,7 +1,7 @@
 import { QueryClient } from "@tanstack/react-query";
 import { createStore } from "jotai";
 import { expect, test, vi } from "vitest";
-import type { UserStateResponse } from "#bindings/UserStateResponse";
+import type { UserStateResponse } from "#bindings";
 import { ApiClient } from "#ui/api/api-client.ts";
 import { ApiError } from "#ui/api/api-transport.ts";
 import { queryKeys } from "#ui/api/query-cache.ts";

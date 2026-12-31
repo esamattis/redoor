@@ -1,5 +1,5 @@
 import { diffArrays } from "diff";
-import type { GitFileBasesResponse } from "#bindings/GitFileBasesResponse";
+import type { GitFileBasesResponse } from "#bindings";
 
 /** A run of differing lines between two line lists, both sides counted from zero. */
 export type LineHunk = {

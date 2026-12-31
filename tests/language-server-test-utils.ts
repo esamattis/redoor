@@ -4,9 +4,7 @@ import { onTestFinished } from "vitest";
 import WebSocket from "ws";
 import { z } from "zod";
 import type { Agent, ApiClient } from "#ui/api/api-client.ts";
-import type { LanguageServerEvent } from "#bindings/LanguageServerEvent";
-import type { LanguageServerInfo } from "#bindings/LanguageServerInfo";
-import type { StartLanguageServerRequest } from "#bindings/StartLanguageServerRequest";
+import type { LanguageServerEvent, LanguageServerInfo, StartLanguageServerRequest } from "#bindings";
 import { waitForValue, webSocketDataToString } from "./test-utils";
 
 /** The scripted server every test starts through the request's custom command. */

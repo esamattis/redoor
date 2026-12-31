@@ -1,8 +1,7 @@
 import type { Transport } from "@codemirror/lsp-client";
 import { z } from "zod";
 
-import type { LanguageServerActivity } from "#bindings/LanguageServerActivity";
-import type { LanguageServerEvent } from "#bindings/LanguageServerEvent";
+import type { LanguageServerActivity, LanguageServerEvent } from "#bindings";
 import { SESSION_ENDED_CLOSE_CODE } from "#ui/api/api-client.ts";
 
 /** The largest binary frame the server relays, so longer messages are split. */

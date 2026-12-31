@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 
-import type { SystemdUnitSummary } from "#bindings/SystemdUnitSummary";
+import type { SystemdUnitSummary } from "#bindings";
 import {
     formatRelativeTime,
     sortTimersByNextRun,

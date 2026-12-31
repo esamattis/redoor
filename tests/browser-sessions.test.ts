@@ -3,8 +3,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { ApiClient } from "#ui/api/api-client.ts";
-import type { BrowserSessionListResponse } from "#bindings/BrowserSessionListResponse";
-import type { SignOutSessionsResponse } from "#bindings/SignOutSessionsResponse";
+import type { BrowserSessionListResponse, SignOutSessionsResponse } from "#bindings";
 import {
     ProcessManager,
     TEST_PASSWORD,

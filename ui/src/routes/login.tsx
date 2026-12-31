@@ -3,7 +3,7 @@ import { useMutation } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { KeyRound, LoaderCircle, LogIn } from "lucide-react";
 import { z } from "zod";
-import type { SessionLength } from "#bindings/SessionLength";
+import type { SessionLength } from "#bindings";
 import { Button } from "#ui/components/button.tsx";
 import { Password } from "#ui/components/password.tsx";
 import { Select } from "#ui/components/select.tsx";

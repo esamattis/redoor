@@ -5,8 +5,7 @@
  * WebAuthn signatures and the challenge is random and unused. A successful AES-GCM unwrap of
  * the slot is the proof. The user handle is random and not tied to the login account.
  */
-import type { VaultSlot } from "#bindings/VaultSlot";
-import type { VaultUnlockMaterialResponse } from "#bindings/VaultUnlockMaterialResponse";
+import type { VaultSlot, VaultUnlockMaterialResponse } from "#bindings";
 import type { SlotKek } from "./vault-keys.ts";
 import {
     fromBase64Url,

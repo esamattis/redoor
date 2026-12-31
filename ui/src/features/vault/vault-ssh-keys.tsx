@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import { RefreshCw } from "lucide-react";
 
-import type { VaultSshKey } from "#bindings/VaultSshKey";
+import type { VaultSshKey } from "#bindings";
 import { Button } from "#ui/components/button.tsx";
 import { queryKeys } from "#ui/api/query-cache.ts";
 import { vaultSshKeysQueryOptions } from "./vault-queries.ts";

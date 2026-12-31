@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
 
 import { ApiClient } from "#ui/api/api-client.ts";
-import type { Permission } from "#bindings/Permission";
+import type { Permission } from "#bindings";
 import {
     ALL_PERMISSIONS,
     ProcessManager,

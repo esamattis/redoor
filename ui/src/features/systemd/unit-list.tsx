@@ -3,8 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Info, ListFilter } from "lucide-react";
 import { z } from "zod";
 
-import type { SystemdScope } from "#bindings/SystemdScope";
-import type { SystemdUnitSummary } from "#bindings/SystemdUnitSummary";
+import type { SystemdScope, SystemdUnitSummary } from "#bindings";
 import type { Agent } from "#ui/api/api-client.ts";
 import { ClearableInput } from "#ui/components/clearable-input.tsx";
 import { Select } from "#ui/components/select.tsx";

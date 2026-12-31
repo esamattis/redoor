@@ -4,13 +4,7 @@ import * as fs from "node:fs/promises";
 import { existsSync } from "node:fs";
 import path from "node:path";
 
-import type { LsDirectoryResponse } from "#bindings/LsDirectoryResponse";
-import type { MetadataResponse } from "#bindings/MetadataResponse";
-import type { CreateDirectoryResponse } from "#bindings/CreateDirectoryResponse";
-import type { RawDeleteResponse } from "#bindings/RawDeleteResponse";
-import type { FileSearchResponse } from "#bindings/FileSearchResponse";
-import type { ContentGrepResponse } from "#bindings/ContentGrepResponse";
-import type { Permission } from "#bindings/Permission";
+import type { ContentGrepResponse, CreateDirectoryResponse, FileSearchResponse, LsDirectoryResponse, MetadataResponse, Permission, RawDeleteResponse } from "#bindings";
 import {
     ALL_PERMISSIONS,
     ProcessManager,

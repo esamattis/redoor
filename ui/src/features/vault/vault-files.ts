@@ -8,7 +8,7 @@
  */
 import { queryOptions } from "@tanstack/react-query";
 import type { Agent } from "#ui/api/api-client.ts";
-import type { VaultFileKeyStatus } from "#bindings/VaultFileKeyStatus";
+import type { VaultFileKeyStatus } from "#bindings";
 import { queryKeys } from "#ui/api/query-cache.ts";
 import { fileKeyForHeader } from "./vault-keys.ts";
 import type { VaultSession } from "./vault-session.ts";

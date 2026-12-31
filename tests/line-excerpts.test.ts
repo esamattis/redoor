@@ -2,8 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import type { ContentGrepEvent } from "#bindings/ContentGrepEvent";
-import type { LineExcerptsRequest } from "#bindings/LineExcerptsRequest";
+import type { ContentGrepEvent, LineExcerptsRequest } from "#bindings";
 import type { Agent, ApiClient } from "#ui/api/api-client.ts";
 import {
     ProcessManager,

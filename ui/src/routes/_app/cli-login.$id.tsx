@@ -17,9 +17,11 @@ import {
 } from "lucide-react";
 import { z } from "zod";
 
-import type { ApproveCliLoginRequest } from "#bindings/ApproveCliLoginRequest";
-import type { CliLoginResponse } from "#bindings/CliLoginResponse";
-import type { DeviceScope } from "#bindings/DeviceScope";
+import type {
+    ApproveCliLoginRequest,
+    CliLoginResponse,
+    DeviceScope,
+} from "#bindings";
 import { ApiError } from "#ui/api/api-transport.ts";
 import { cliLoginQueryOptions } from "#ui/features/account/account-queries.ts";
 import { queryKeys } from "#ui/api/query-cache.ts";

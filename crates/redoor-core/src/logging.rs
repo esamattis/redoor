@@ -15,6 +15,7 @@ use redoor_protocol::wire::log::{
     LogErrorDetails,
 };
 use serde::{Deserialize, Serialize};
+use specta::Type;
 use tokio::{
     io::AsyncWriteExt,
     sync::{
@@ -22,7 +23,6 @@ use tokio::{
         mpsc::{self, Sender, error::TrySendError},
     },
 };
-use ts_rs::TS;
 
 use crate::rotating_log::{LogFileSpec, RotatingLogFile};
 
@@ -44,9 +44,8 @@ static LOGGER: RwLock<Option<LoggerHandle>> = RwLock::new(None);
 static LOG_LEVEL: AtomicU8 = AtomicU8::new(Level::Info as u8);
 
 /// Selects operator-facing output without changing structured browser payloads.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "snake_case")]
-#[ts(export, rename_all = "snake_case")]
 pub enum LogFormat {
     /// Preserves the human-readable line format.
     #[default]

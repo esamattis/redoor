@@ -25,26 +25,24 @@ pub mod user_state;
 pub mod vault;
 
 use serde::{Deserialize, Serialize};
-use ts_rs::TS;
+use specta::Type;
 
 /// Uniform JSON error body so clients can show failures without parsing per-route shapes.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct ErrorResponse {
     pub error: String,
     /// Set for failures a client must tell apart, such as the vault errors, so the UI can
     /// choose a message without parsing text.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
+    #[specta(optional)]
     pub code: Option<ApiErrorCode>,
 }
 
 /// Machine-readable reasons for failures a client must tell apart, such as the vault errors
 /// or a session signed out for reuse, so the UI shows its own message for each one instead of
 /// parsing text.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "snake_case")]
-#[ts(export)]
 pub enum ApiErrorCode {
     /// The user settings changed since the revision an update was made from.
     UserStateChanged,

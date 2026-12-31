@@ -13,7 +13,7 @@ import {
     RotateCcw,
     X,
 } from "lucide-react";
-import type { TerminalActivity } from "#bindings/TerminalActivity";
+import type { TerminalActivity } from "#bindings";
 import type { Agent } from "#ui/api/api-client.ts";
 import type { TerminalState, TerminalTabSnapshot } from "./terminal-session.ts";
 import type {

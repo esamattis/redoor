@@ -3,11 +3,9 @@ import { useQueryClient } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 
-import type { AgentInfoResponse } from "#bindings/AgentInfoResponse";
+import type { AgentInfoResponse, OpenPathKind, UiEvent } from "#bindings";
 import { SESSION_ENDED_CLOSE_CODE } from "#ui/api/api-client.ts";
 import type { ApiClient } from "#ui/api/api-client.ts";
-import type { UiEvent } from "#bindings/UiEvent";
-import type { OpenPathKind } from "#bindings/OpenPathKind";
 import type { VaultSession } from "#ui/features/vault/vault-session.ts";
 import {
     invalidateAgentData,

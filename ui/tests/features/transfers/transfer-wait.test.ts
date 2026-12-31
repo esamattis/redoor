@@ -1,7 +1,7 @@
 import { QueryClient } from "@tanstack/react-query";
 import { expect, test } from "vitest";
 
-import type { TransferProgressEntry } from "#bindings/TransferProgressEntry";
+import type { TransferProgressEntry } from "#bindings";
 import { ApiClient } from "#ui/api/api-client.ts";
 import { queryKeys } from "#ui/api/query-cache.ts";
 import { waitForTransfers } from "#ui/features/transfers/transfer-wait.ts";

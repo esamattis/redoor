@@ -1,8 +1,10 @@
 import { queryOptions } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 
-import type { LanguageServerDiscoverySpec } from "#bindings/LanguageServerDiscoverySpec";
-import type { LanguageServerLogLine } from "#bindings/LanguageServerLogLine";
+import type {
+    LanguageServerDiscoverySpec,
+    LanguageServerLogLine,
+} from "#bindings";
 import type { Agent } from "#ui/api/api-client.ts";
 import { ApiError } from "#ui/api/api-transport.ts";
 import { queryKeys } from "#ui/api/query-cache.ts";

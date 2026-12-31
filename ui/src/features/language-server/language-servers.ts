@@ -1,7 +1,9 @@
 import type { Extension, Text } from "@codemirror/state";
 
-import type { LanguageServerActivity } from "#bindings/LanguageServerActivity";
-import type { LanguageServerStopReason } from "#bindings/LanguageServerStopReason";
+import type {
+    LanguageServerActivity,
+    LanguageServerStopReason,
+} from "#bindings";
 import { DelayedActivity } from "./activity.ts";
 import type {
     LanguageServerClient,

@@ -2,8 +2,8 @@
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use specta::Type;
 use std::cmp::Ordering;
-use ts_rs::TS;
 
 /// Bounds per-match context so the fixed result ceiling also bounds response memory.
 pub const MAX_GREP_CONTEXT_LINES: u64 = 20;
@@ -18,9 +18,7 @@ pub const LINE_EXCERPTS_TIMEOUT_SECONDS: u64 = 15;
 pub const FILE_SEARCH_RESULT_LIMIT: usize = 100;
 
 /// Controls how letter case affects path and content search matching.
-#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, TS, JsonSchema)]
-#[ts(export)]
-#[ts(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum CaseSensitivity {
     /// Uses case-insensitive matching until the query contains an uppercase letter.
@@ -43,8 +41,7 @@ fn default_true() -> bool {
 }
 
 /// Describes one matching remote path without requiring additional metadata calls.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct FileSearchEntry {
     pub name: String,
     pub path: String,
@@ -102,10 +99,8 @@ impl FileSearchRanking {
 }
 
 /// One line of a streamed path search.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(tag = "type", rename_all = "snake_case")]
-#[ts(tag = "type", rename_all = "snake_case")]
 pub enum FileSearchEvent {
     /// A path that entered the agent's current top list. Later matches may push it out, so
     /// clients keep only the best [`FILE_SEARCH_RESULT_LIMIT`].
@@ -113,18 +108,17 @@ pub enum FileSearchEvent {
     /// The last line: the walk ended, by itself or at its deadline.
     Done {
         timed_out: bool,
-        #[ts(type = "number")]
+        #[specta(type = specta_typescript::Number)]
         duration_ms: u64,
     },
 }
 
 /// Carries bounded filename-search controls while the route identifies the agent and root path.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct FindRequest {
     pub query: String,
     #[serde(default = "default_file_search_timeout_seconds")]
-    #[ts(type = "number")]
+    #[specta(type = specta_typescript::Number)]
     pub timeout: u64,
     #[serde(default)]
     pub include_hidden: bool,
@@ -139,31 +133,28 @@ pub struct FindRequest {
 }
 
 /// Returns the best paths discovered before traversal completed or reached its deadline.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct FileSearchResponse {
     pub results: Vec<FileSearchEntry>,
     pub timed_out: bool,
-    #[ts(type = "number")]
+    #[specta(type = specta_typescript::Number)]
     pub duration_ms: u64,
 }
 
 /// Identifies one bounded context line adjacent to a grep match.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct ContentGrepContextLine {
-    #[ts(type = "number")]
+    #[specta(type = specta_typescript::Number)]
     pub line_number: u64,
     pub line: String,
     pub line_truncated: bool,
 }
 
 /// Identifies one matching physical line and its independently retained context.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 pub struct ContentGrepMatch {
     pub path: String,
-    #[ts(type = "number")]
+    #[specta(type = specta_typescript::Number)]
     pub line_number: u64,
     pub line: String,
     pub line_truncated: bool,
@@ -172,12 +163,11 @@ pub struct ContentGrepMatch {
 }
 
 /// Carries bounded content-search controls while the route identifies the agent and root path.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct GrepRequest {
     pub query: String,
     #[serde(default = "default_file_search_timeout_seconds")]
-    #[ts(type = "number")]
+    #[specta(type = specta_typescript::Number)]
     pub timeout: u64,
     #[serde(default)]
     pub include_hidden: bool,
@@ -188,21 +178,20 @@ pub struct GrepRequest {
     #[serde(default)]
     pub case_sensitivity: CaseSensitivity,
     #[serde(default)]
-    #[ts(type = "number")]
+    #[specta(type = specta_typescript::Number)]
     pub before_context: u64,
     #[serde(default)]
-    #[ts(type = "number")]
+    #[specta(type = specta_typescript::Number)]
     pub after_context: u64,
 }
 
 /// Asks for the code around lines whose positions are already known, such as the references a
 /// language server found, so the browser does not download whole files to show them.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct LineExcerptsRequest {
     pub files: Vec<LineExcerptsFile>,
     /// Lines wanted before and after each line, at most [`MAX_GREP_CONTEXT_LINES`].
-    #[ts(type = "number")]
+    #[specta(type = specta_typescript::Number)]
     pub context: u64,
 }
 
@@ -244,34 +233,30 @@ impl LineExcerptsRequest {
 }
 
 /// The wanted lines of one file. They may repeat and come in any order.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct LineExcerptsFile {
     pub path: String,
     /// Line numbers starting at 1.
-    #[ts(type = "Array<number>")]
+    #[specta(type = Vec<specta_typescript::Number>)]
     pub lines: Vec<u64>,
 }
 
 /// Returns matches completed before the grep deadline or supersession signal.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type, JsonSchema)]
 pub struct ContentGrepResponse {
     pub results: Vec<ContentGrepMatch>,
     pub timed_out: bool,
     pub cancelled: bool,
     pub truncated: bool,
-    #[ts(type = "number")]
+    #[specta(type = specta_typescript::Number)]
     pub omitted_long_lines: u64,
-    #[ts(type = "number")]
+    #[specta(type = specta_typescript::Number)]
     pub duration_ms: u64,
 }
 
 /// One line of a streamed content search.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(tag = "type", rename_all = "snake_case")]
-#[ts(tag = "type", rename_all = "snake_case")]
 pub enum ContentGrepEvent {
     /// One matching line, sent as soon as its file is known to be text.
     Match { entry: ContentGrepMatch },
@@ -280,9 +265,9 @@ pub enum ContentGrepEvent {
         timed_out: bool,
         cancelled: bool,
         truncated: bool,
-        #[ts(type = "number")]
+        #[specta(type = specta_typescript::Number)]
         omitted_long_lines: u64,
-        #[ts(type = "number")]
+        #[specta(type = specta_typescript::Number)]
         duration_ms: u64,
     },
 }

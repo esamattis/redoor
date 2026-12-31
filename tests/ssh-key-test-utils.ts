@@ -17,7 +17,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import { onTestFinished } from "vitest";
 import { $ } from "zx";
-import type { UpdateSshAgentRequest } from "#bindings/UpdateSshAgentRequest";
+import type { UpdateSshAgentRequest } from "#bindings";
 import { ApiClient } from "#ui/api/api-client.ts";
 import { ApiError } from "#ui/api/api-transport.ts";
 import {

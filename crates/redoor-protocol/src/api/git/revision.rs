@@ -2,7 +2,7 @@
 
 use super::commit::GitCommitSummary;
 use serde::{Deserialize, Serialize};
-use ts_rs::TS;
+use specta::Type;
 
 /// Longest revision text accepted, so a URL parameter cannot make the agent parse unbounded input.
 pub const MAX_REVISION_LENGTH: usize = 256;
@@ -41,10 +41,8 @@ pub struct GitRevisionQuery {
 }
 
 /// Names the kind of a tree entry without leaking Git mode numbers.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "snake_case")]
-#[ts(rename_all = "snake_case")]
 pub enum GitTreeEntryKind {
     File,
     Executable,
@@ -54,31 +52,29 @@ pub enum GitTreeEntryKind {
 }
 
 /// One child of a directory at a revision.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct GitTreeEntry {
     pub name: String,
     pub kind: GitTreeEntryKind,
     /// Blob size for files and symlinks; directories and submodules have no size of their own.
-    #[ts(type = "number | null")]
+    #[specta(type = Option<specta_typescript::Number>)]
     pub size: Option<u64>,
 }
 
 /// What a path is at a revision, with the details each kind of entry can show.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(tag = "type", rename_all = "snake_case")]
-#[ts(tag = "type", rename_all = "snake_case")]
 pub enum GitRevisionEntry {
     Directory {
         entries: Vec<GitTreeEntry>,
         /// True when the directory had more entries than one response carries.
         truncated: bool,
         /// Entries skipped because their names are not UTF-8 and cannot be linked.
+        #[specta(type = specta_typescript::Number)]
         omitted_non_utf8_entries: usize,
     },
     File {
-        #[ts(type = "number")]
+        #[specta(type = specta_typescript::Number)]
         size: u64,
         executable: bool,
         /// True only when the blob is small enough and valid UTF-8, matching the editor's gate.
@@ -94,8 +90,7 @@ pub enum GitRevisionEntry {
 }
 
 /// Describes one path at a revision, so the browser can list or open it without the worktree.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct GitRevisionTreeResponse {
     /// The revision text as requested, so a branch name stays a branch name in the UI.
     pub rev: String,
@@ -107,8 +102,7 @@ pub struct GitRevisionTreeResponse {
 }
 
 /// Returns a committed text file for the read-only editor.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct GitRevisionContentResponse {
     pub path: String,
     pub commit_id: String,

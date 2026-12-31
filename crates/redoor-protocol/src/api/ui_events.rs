@@ -1,13 +1,11 @@
 //! Server-sent UI events: invalidation hints and the `rd-open` command.
 
 use serde::{Deserialize, Serialize};
-use ts_rs::TS;
+use specta::Type;
 
 /// Coarse invalidation hints pushed to browsers so they refetch only when state changed
 /// instead of polling every resource, plus the one command a terminal can send to them.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
-#[ts(rename_all = "snake_case")]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum UiEvent {
     /// Agent inventory changed and agent-dependent route data may need reloading.
@@ -36,8 +34,7 @@ pub enum UiEvent {
 /// What an `rd-open` path is, decided by the agent that could stat it, so the browser knows
 /// whether it opens a file view, a directory listing or the form that creates the path,
 /// without asking again.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "snake_case")]
 pub enum OpenPathKind {
     File,

@@ -2,7 +2,7 @@ import { useSuspenseQuery } from "@tanstack/react-query";
 import { getRouteApi, useParams } from "@tanstack/react-router";
 import { useEffect } from "react";
 
-import type { ServerInfoResponse } from "#bindings/ServerInfoResponse";
+import type { ServerInfoResponse } from "#bindings";
 import { serverInfoQueryOptions } from "#ui/features/server/server-queries.ts";
 import { getBaseName } from "#ui/utils/path.ts";
 

@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import type { GitWorktreeStatusEntry } from "#bindings/GitWorktreeStatusEntry";
-import type { GitWorktreeStatusResponse } from "#bindings/GitWorktreeStatusResponse";
+import type {
+    GitWorktreeStatusEntry,
+    GitWorktreeStatusResponse,
+} from "#bindings";
 import { WorktreeStatusBatcher } from "#ui/features/git/worktree-status-batcher.ts";
 
 /** One request the fake agent received, answered or failed by the test when it chooses. */

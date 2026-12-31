@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import type { LsEntry } from "#bindings/LsEntry";
+import type { LsEntry } from "#bindings";
 import { describeDestinationEntries } from "#ui/features/transfers/destination-plan.ts";
 import {
     createUploadItems,

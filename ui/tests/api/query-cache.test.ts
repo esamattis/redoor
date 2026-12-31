@@ -4,7 +4,7 @@ import {
     QueryClient,
 } from "@tanstack/react-query";
 import { expect, onTestFinished, test, vi } from "vitest";
-import type { GitLogResponse } from "#bindings/GitLogResponse";
+import type { GitLogResponse } from "#bindings";
 import { ApiClient } from "#ui/api/api-client.ts";
 import {
     fetchQueryUncancelled,

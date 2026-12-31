@@ -2,7 +2,7 @@ import React from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { RefreshCw } from "lucide-react";
 import type { Agent } from "#ui/api/api-client.ts";
-import type { SystemdScope } from "#bindings/SystemdScope";
+import type { SystemdScope } from "#bindings";
 import { Button } from "#ui/components/button.tsx";
 import { Toast } from "#ui/components/toast.tsx";
 import { queryKeys } from "#ui/api/query-cache.ts";

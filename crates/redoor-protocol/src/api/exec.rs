@@ -2,11 +2,10 @@
 
 use crate::ids::RequestId;
 use serde::{Deserialize, Serialize};
-use ts_rs::TS;
+use specta::Type;
 
 /// HTTP 202 accepts retained cancellation delivery; only an agent terminal event acknowledges termination.
-#[derive(Debug, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Serialize, Deserialize, Type)]
 pub struct CancelExecutionResponse {
     pub execution_id: RequestId,
 }

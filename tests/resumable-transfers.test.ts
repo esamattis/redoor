@@ -14,7 +14,7 @@ import path from "node:path";
 import { createReadStream } from "node:fs";
 import { createHash } from "node:crypto";
 import type { Agent, ApiClient } from "#ui/api/api-client.ts";
-import type { ResumableTransfer } from "#bindings/ResumableTransfer";
+import type { ResumableTransfer } from "#bindings";
 import {
     ProcessManager,
     TempFileManager,

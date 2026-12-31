@@ -3,8 +3,7 @@ import { dirname, join } from "node:path";
 import { $ } from "zx";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Agent } from "#ui/api/api-client.ts";
-import type { GitDirectoryEntriesResponse } from "#bindings/GitDirectoryEntriesResponse";
-import type { GitDirectoryEntryState } from "#bindings/GitDirectoryEntryState";
+import type { GitDirectoryEntriesResponse, GitDirectoryEntryState } from "#bindings";
 import {
     ProcessManager,
     TempFileManager,

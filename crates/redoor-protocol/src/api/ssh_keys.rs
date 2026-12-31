@@ -1,14 +1,13 @@
 //! Bodies for the per-device SSH key and pinned host key endpoints.
 
 use serde::{Deserialize, Serialize};
-use ts_rs::TS;
+use specta::Type;
 
 use super::vault::{VaultFileHeader, VaultFileKeyStatus, VaultKeyWrap};
 
 /// The host key a device presented to a probe, shown to the user for confirmation before
 /// any credential is sent to the device.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct SshHostKeyResponse {
     /// OpenSSH key type, for example `ssh-ed25519`.
     pub key_type: String,
@@ -24,8 +23,7 @@ pub struct SshHostKeyResponse {
 }
 
 /// Starts or rotates the device's managed key. Sent only by browser sessions.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct EnrollSshKeyRequest {
     /// Fingerprint the user confirmed. Required when no host key is pinned yet; the server
     /// refuses to continue when the device now presents a different key.
@@ -35,12 +33,12 @@ pub struct EnrollSshKeyRequest {
     /// Encrypts the new key with the account's vault. Required when the account has a
     /// vault (`vault_required` otherwise) and refused when it has none.
     #[serde(default)]
-    #[ts(optional)]
+    #[specta(optional)]
     pub vault: Option<SshKeyVaultSeal>,
     /// For rotating an encrypted key: its file key, so the server can log in with the
     /// current key. Not needed while the server holds the key for a running device.
     #[serde(default)]
-    #[ts(optional)]
+    #[specta(optional)]
     pub current_file_key: Option<String>,
 }
 
@@ -48,8 +46,7 @@ pub struct EnrollSshKeyRequest {
 /// (`POST /api/v1/agents/{agent}/ssh-key/manual`), for devices the server cannot log in to
 /// yet, such as hosts with password login disabled. The server pins the host key and
 /// generates the key, but installs nothing: the user adds the returned line to the device.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct PrepareManualSshKeyRequest {
     /// Fingerprint the user confirmed. Required when no host key is pinned yet, because the
     /// confirmation must later verify the key against a pin.
@@ -57,14 +54,13 @@ pub struct PrepareManualSshKeyRequest {
     /// Encrypts the new key with the account's vault, with the same rules as
     /// [`EnrollSshKeyRequest::vault`].
     #[serde(default)]
-    #[ts(optional)]
+    #[specta(optional)]
     pub vault: Option<SshKeyVaultSeal>,
 }
 
 /// The generated but not yet verified key of a manual setup. It is not the device's key
 /// until `POST …/ssh-key/manual/confirm` verified that it logs in.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct ManualSshKeyResponse {
     /// `SHA256:` fingerprint of the new key; the confirmation names it so a stale dialog
     /// cannot confirm a key generated later by another one.
@@ -78,8 +74,7 @@ pub struct ManualSshKeyResponse {
 }
 
 /// Confirms that the user added the manual setup's line to the device.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct ConfirmManualSshKeyRequest {
     /// Fingerprint from [`ManualSshKeyResponse`]; must be the pending key's.
     pub fingerprint: String,
@@ -87,8 +82,7 @@ pub struct ConfirmManualSshKeyRequest {
 
 /// What the browser supplies to encrypt a new SSH key with the vault. The server generates
 /// the key itself, so the browser never sees it; it only picks the file key and wraps it.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct SshKeyVaultSeal {
     /// The vault the key is encrypted with; must be the account's vault.
     pub vault_id: String,
@@ -101,19 +95,17 @@ pub struct SshKeyVaultSeal {
 }
 
 /// Optional body of `DELETE /api/v1/agents/{agent}/ssh-key`.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, Type)]
 pub struct RemoveSshKeyRequest {
     /// The current encrypted key's file key, so the server can log in and remove the key's
     /// line from the device. Without it (and without a held key) the removal is local only.
     #[serde(default)]
-    #[ts(optional)]
+    #[specta(optional)]
     pub current_file_key: Option<String>,
 }
 
 /// Answers `GET /api/v1/agents/{agent}/ssh-key`: how the device's managed key is stored.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct SshKeyStatusResponse {
     /// Whether the device logs in with a managed key at all.
     pub managed: bool,
@@ -134,8 +126,7 @@ pub struct SshKeyStatusResponse {
 
 /// `POST /api/v1/agents/{agent}/ssh-key/rewrap`: moves an encrypted key to the current
 /// vault generation by replacing only its header.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct RewrapSshKeyRequest {
     /// The key's file key, unwrapped by the browser with the key's generation.
     pub file_key: String,
@@ -146,8 +137,7 @@ pub struct RewrapSshKeyRequest {
 }
 
 /// One encrypted SSH key of the account, for vault rotation.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct VaultSshKey {
     /// The device the key logs in to.
     pub device_id: String,
@@ -160,15 +150,13 @@ pub struct VaultSshKey {
 }
 
 /// Answers `GET /api/v1/vault/ssh-keys`.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct VaultSshKeysResponse {
     pub keys: Vec<VaultSshKey>,
 }
 
 /// Result of a successful enrollment or rotation.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct SshKeyEnrollmentResponse {
     /// `SHA256:` fingerprint of the new public key, as it appears in the device's logs. It
     /// also identifies the key: the device's `authorized_keys` line carries it in its
@@ -179,8 +167,7 @@ pub struct SshKeyEnrollmentResponse {
 }
 
 /// Result of removing the managed key.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct SshKeyRemovalResponse {
     /// Whether the key's `authorized_keys` line was removed from the device. When false the
     /// key was still deleted locally, but the line is left on the device.
@@ -190,16 +177,14 @@ pub struct SshKeyRemovalResponse {
 }
 
 /// Re-pins the device's host key after the user confirmed a change.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct PinSshHostKeyRequest {
     /// Fingerprint the user confirmed; the device must still present exactly this key.
     pub host_key_fingerprint: String,
 }
 
 /// The host key pinned for the device after a re-pin.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct SshHostKeyPinResponse {
     /// OpenSSH key type, for example `ssh-ed25519`.
     pub key_type: String,

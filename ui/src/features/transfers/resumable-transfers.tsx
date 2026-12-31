@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ApiClient } from "#ui/api/api-client.ts";
-import type { PartialActionRequest } from "#bindings/PartialActionRequest";
+import type { PartialActionRequest } from "#bindings";
 import { partialsQueryOptions } from "./transfer-queries.ts";
 import { queryKeys } from "#ui/api/query-cache.ts";
 import { Button } from "#ui/components/button.tsx";

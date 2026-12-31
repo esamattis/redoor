@@ -13,7 +13,7 @@ import {
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { ApiClient } from "#ui/api/api-client.ts";
 import { browserRoute } from "#ui/state/browser-route.ts";
-import type { TransferProgressEntry } from "#bindings/TransferProgressEntry";
+import type { TransferProgressEntry } from "#bindings";
 import { Tooltip } from "#ui/components/tooltip.tsx";
 import { IconButton } from "#ui/components/icon-button.tsx";
 import { ConfirmationDialog } from "#ui/components/confirmation-dialog.tsx";

@@ -3,12 +3,14 @@ import {
     keepPreviousData,
     queryOptions,
 } from "@tanstack/react-query";
-import type { ContentGrepEvent } from "#bindings/ContentGrepEvent";
-import type { ContentGrepResponse } from "#bindings/ContentGrepResponse";
-import type { FileSearchEntry } from "#bindings/FileSearchEntry";
-import type { FileSearchEvent } from "#bindings/FileSearchEvent";
-import type { FileSearchResponse } from "#bindings/FileSearchResponse";
-import type { LineExcerptsRequest } from "#bindings/LineExcerptsRequest";
+import type {
+    ContentGrepEvent,
+    ContentGrepResponse,
+    FileSearchEntry,
+    FileSearchEvent,
+    FileSearchResponse,
+    LineExcerptsRequest,
+} from "#bindings";
 import type { Agent } from "#ui/api/api-client.ts";
 import type {
     FileSearchParams,

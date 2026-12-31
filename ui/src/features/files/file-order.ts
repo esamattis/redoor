@@ -1,4 +1,4 @@
-import type { LsEntry } from "#bindings/LsEntry";
+import type { LsEntry } from "#bindings";
 import type { FileSortColumn, FileSortDirection } from "./browser-search.ts";
 
 /**

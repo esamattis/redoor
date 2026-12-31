@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import type { AgentInfoResponse } from "#bindings/AgentInfoResponse";
+import type { AgentInfoResponse } from "#bindings";
 import { Agent } from "#ui/api/api-client.ts";
 import { getDragDownload } from "#ui/features/transfers/drag-download.ts";
 import type { DraggedEntry } from "#ui/features/transfers/drag-download.ts";

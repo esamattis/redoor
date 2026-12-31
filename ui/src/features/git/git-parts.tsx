@@ -1,6 +1,5 @@
 import { AlertTriangle } from "lucide-react";
-import type { GitChangeState } from "#bindings/GitChangeState";
-import type { GitLineChanges } from "#bindings/GitLineChanges";
+import type { GitChangeState, GitLineChanges } from "#bindings";
 import type { Agent } from "#ui/api/api-client.ts";
 import { browserRoute } from "#ui/state/browser-route.ts";
 import { LinkButton } from "#ui/components/link-button.tsx";

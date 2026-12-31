@@ -14,9 +14,7 @@ import type { IncomingMessage, Server } from 'node:http';
 import { join } from "node:path";
 
 import { ApiClient } from "#ui/api/api-client.ts";
-import type { AccessTokenSecretResponse } from "#bindings/AccessTokenSecretResponse";
-import type { CliLoginResponse } from "#bindings/CliLoginResponse";
-import type { ErrorResponse } from "#bindings/ErrorResponse";
+import type { AccessTokenSecretResponse, CliLoginResponse, ErrorResponse } from "#bindings";
 import {
     ProcessManager,
     TEST_AGENT_TOKEN,

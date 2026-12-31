@@ -3,8 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ChevronLeft, Info, List, Server, ServerCog, User } from "lucide-react";
 
-import type { SystemdPathMatch } from "#bindings/SystemdPathMatch";
-import type { SystemdScope } from "#bindings/SystemdScope";
+import type { SystemdPathMatch, SystemdScope } from "#bindings";
 import type { Agent } from "#ui/api/api-client.ts";
 import { browserRoute, systemdScopeRoute } from "#ui/state/browser-route.ts";
 import { BrowserViewCard } from "#ui/components/browser-view-card.tsx";

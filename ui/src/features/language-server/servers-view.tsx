@@ -11,7 +11,7 @@ import {
     X,
 } from "lucide-react";
 
-import type { LanguageServerInfo } from "#bindings/LanguageServerInfo";
+import type { LanguageServerInfo } from "#bindings";
 import type { Agent } from "#ui/api/api-client.ts";
 import { Button } from "#ui/components/button.tsx";
 import { LanguageServerConfigDialog } from "#ui/features/language-server/config/config-dialog.tsx";

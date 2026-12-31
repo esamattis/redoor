@@ -1,5 +1,4 @@
-import type { SystemdPathMatch } from "#bindings/SystemdPathMatch";
-import type { SystemdUnitSummary } from "#bindings/SystemdUnitSummary";
+import type { SystemdPathMatch, SystemdUnitSummary } from "#bindings";
 import { getBaseName } from "#ui/utils/path.ts";
 
 /**

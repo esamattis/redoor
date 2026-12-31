@@ -2,8 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import { UserRound } from "lucide-react";
 
-import type { AuthMethod } from "#bindings/AuthMethod";
-import type { CurrentUserResponse } from "#bindings/CurrentUserResponse";
+import type { AuthMethod, CurrentUserResponse } from "#bindings";
 import { currentUserQueryOptions } from "./account-queries.ts";
 import { cn } from "#ui/utils/cn.ts";
 

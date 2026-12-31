@@ -6,15 +6,14 @@
 use super::commit::GitCommitSummary;
 use crate::ids::UnixTimestampSeconds;
 use serde::{Deserialize, Serialize};
-use ts_rs::TS;
+use specta::Type;
 
 /// Most worktrees one listing returns, so a repository with runaway automation cannot grow the
 /// reply or the time spent opening each checkout without bound.
 pub const MAX_GIT_WORKTREES: usize = 200;
 
 /// One checkout of the repository and what it has checked out.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct GitWorktree {
     /// The checkout's absolute directory, which the browser opens.
     pub path: String,
@@ -40,8 +39,7 @@ pub struct GitWorktree {
 }
 
 /// Every checkout of the repository containing the requested path.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct GitWorktreeListResponse {
     pub repository_root: String,
     /// The main worktree first, then the most recently active, with missing checkouts last.

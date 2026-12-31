@@ -3,12 +3,14 @@ import type { QueryClient } from "@tanstack/react-query";
 import type { createStore } from "jotai";
 
 import type { Agent, ApiClient } from "#ui/api/api-client.ts";
-import type { CloseTerminalSessionResponse } from "#bindings/CloseTerminalSessionResponse";
-import type { CreateTerminalSessionRequest } from "#bindings/CreateTerminalSessionRequest";
-import type { CreateTerminalSessionResponse } from "#bindings/CreateTerminalSessionResponse";
-import type { TerminalSessionInfo } from "#bindings/TerminalSessionInfo";
-import type { TerminalSessionList } from "#bindings/TerminalSessionList";
-import type { TerminalSize } from "#bindings/TerminalSize";
+import type {
+    CloseTerminalSessionResponse,
+    CreateTerminalSessionRequest,
+    CreateTerminalSessionResponse,
+    TerminalSessionInfo,
+    TerminalSessionList,
+    TerminalSize,
+} from "#bindings";
 import {
     activateBottomDrawerTabAtom,
     bottomDrawerActiveTabAtom,

@@ -2,10 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import type { ContentGrepEvent } from "#bindings/ContentGrepEvent";
-import type { FileSearchEvent } from "#bindings/FileSearchEvent";
-import type { FindRequest } from "#bindings/FindRequest";
-import type { GrepRequest } from "#bindings/GrepRequest";
+import type { ContentGrepEvent, FileSearchEvent, FindRequest, GrepRequest } from "#bindings";
 import type { Agent, ApiClient } from "#ui/api/api-client.ts";
 import { encodeFilesystemPath } from "#ui/api/api-paths.ts";
 import {

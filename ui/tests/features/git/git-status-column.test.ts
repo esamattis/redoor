@@ -1,6 +1,5 @@
 import { expect, test } from "vitest";
-import type { LsEntry } from "#bindings/LsEntry";
-import type { GitDirectoryEntriesResponse } from "#bindings/GitDirectoryEntriesResponse";
+import type { GitDirectoryEntriesResponse, LsEntry } from "#bindings";
 import { compareFileEntries } from "#ui/features/files/file-order.ts";
 import type { FileSort } from "#ui/features/files/file-order.ts";
 import {

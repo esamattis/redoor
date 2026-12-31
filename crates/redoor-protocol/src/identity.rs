@@ -1,12 +1,10 @@
 //! Compile-time binary identity reported by both servers and agents.
 
 use serde::{Deserialize, Serialize};
-use ts_rs::TS;
+use specta::Type;
 
 /// Cargo profile the binary was compiled with (`debug` vs `release`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
-#[ts(rename_all = "snake_case")]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "snake_case")]
 pub enum ServerBuildMode {
     /// Unoptimized developer build (`cargo build` / `cargo test`).
@@ -21,8 +19,7 @@ pub enum ServerBuildMode {
 ///
 /// Kept identical on both sides so the UI can compare a connected agent against
 /// the server and flag mismatched or dirty builds without probing the host.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct BinaryIdentity {
     /// `CARGO_PKG_VERSION` baked into this binary.
     pub version: String,

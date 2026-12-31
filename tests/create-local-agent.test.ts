@@ -9,9 +9,7 @@ import {
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import type { CreateLocalAgentRequest } from "#bindings/CreateLocalAgentRequest";
-import type { CreateSshAgentRequest } from "#bindings/CreateSshAgentRequest";
-import type { UpdateLocalAgentRequest } from "#bindings/UpdateLocalAgentRequest";
+import type { CreateLocalAgentRequest, CreateSshAgentRequest, UpdateLocalAgentRequest } from "#bindings";
 import { ApiClient } from "#ui/api/api-client.ts";
 import type { ApiError } from "#ui/api/api-transport.ts";
 import {

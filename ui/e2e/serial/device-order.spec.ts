@@ -2,7 +2,7 @@
 import path from "node:path";
 import { expect, test } from "../fixtures";
 
-import type { AgentListResponse } from "#bindings/AgentListResponse";
+import type { AgentListResponse } from "#bindings";
 import { ApiClient } from "#ui/api/api-client.ts";
 import {
     API_BASE_URL,

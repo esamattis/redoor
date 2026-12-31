@@ -1,8 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CircleAlert, CircleCheck, LoaderCircle } from "lucide-react";
 
-import type { AgentUpgradeJob } from "#bindings/AgentUpgradeJob";
-import type { AgentUpgradeStatusResponse } from "#bindings/AgentUpgradeStatusResponse";
+import type { AgentUpgradeJob, AgentUpgradeStatusResponse } from "#bindings";
 import type { Agent } from "#ui/api/api-client.ts";
 import { agentUpgradeQueryOptions } from "./agent-queries.ts";
 import { queryKeys } from "#ui/api/query-cache.ts";

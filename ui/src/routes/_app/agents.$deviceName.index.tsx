@@ -25,7 +25,7 @@ import {
 } from "lucide-react";
 import type { Agent } from "#ui/api/api-client.ts";
 import { browserRoute } from "#ui/state/browser-route.ts";
-import type { AgentDetailsResponse } from "#bindings/AgentDetailsResponse";
+import type { AgentDetailsResponse } from "#bindings";
 import { agentStartStatesAtom } from "#ui/features/agents/agent-start-state.ts";
 import {
     agentTabLocationsAtom,

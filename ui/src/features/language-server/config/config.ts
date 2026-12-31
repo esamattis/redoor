@@ -1,6 +1,8 @@
-import type { LanguageServerDiscoverySpec } from "#bindings/LanguageServerDiscoverySpec";
-import type { LanguageServerTimeouts } from "#bindings/LanguageServerTimeouts";
-import type { StartLanguageServerRequest } from "#bindings/StartLanguageServerRequest";
+import type {
+    LanguageServerDiscoverySpec,
+    LanguageServerTimeouts,
+    StartLanguageServerRequest,
+} from "#bindings";
 import { languageServerSettingsSchema } from "#ui/state/language-server-schema.ts";
 import type { LanguageServerConfig } from "#ui/state/language-server-schema.ts";
 import type { UserState } from "#ui/state/user-state.ts";

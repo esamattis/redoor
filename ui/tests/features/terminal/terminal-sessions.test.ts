@@ -3,10 +3,12 @@ import { QueryClient } from "@tanstack/react-query";
 import { createStore } from "jotai";
 import { describe, expect, onTestFinished, test, vi } from "vitest";
 
-import type { AgentInfoResponse } from "#bindings/AgentInfoResponse";
-import type { CreateTerminalSessionResponse } from "#bindings/CreateTerminalSessionResponse";
-import type { TerminalSessionInfo } from "#bindings/TerminalSessionInfo";
-import type { TerminalSessionList } from "#bindings/TerminalSessionList";
+import type {
+    AgentInfoResponse,
+    CreateTerminalSessionResponse,
+    TerminalSessionInfo,
+    TerminalSessionList,
+} from "#bindings";
 import { ApiClient } from "#ui/api/api-client.ts";
 import {
     bottomDrawerActiveTabAtom,

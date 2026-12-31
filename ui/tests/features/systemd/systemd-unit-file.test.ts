@@ -1,7 +1,6 @@
 import { describe, expect, test } from "vitest";
 
-import type { SystemdPathMatch } from "#bindings/SystemdPathMatch";
-import type { SystemdUnitSummary } from "#bindings/SystemdUnitSummary";
+import type { SystemdPathMatch, SystemdUnitSummary } from "#bindings";
 import {
     isInstanceOf,
     isTemplateUnit,

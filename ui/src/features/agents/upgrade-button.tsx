@@ -2,8 +2,7 @@ import * as React from "react";
 import { useMutation } from "@tanstack/react-query";
 import { PackageOpen } from "lucide-react";
 
-import type { ServerInfoResponse } from "#bindings/ServerInfoResponse";
-import type { UpgradeAgentResponse } from "#bindings/UpgradeAgentResponse";
+import type { ServerInfoResponse, UpgradeAgentResponse } from "#bindings";
 import { Button } from "#ui/components/button.tsx";
 import { ConfirmationDialog } from "#ui/components/confirmation-dialog.tsx";
 import { DetailCard } from "#ui/components/detail-card.tsx";

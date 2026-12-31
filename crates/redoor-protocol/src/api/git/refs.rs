@@ -2,7 +2,7 @@
 
 use super::commit::GitCommitSummary;
 use serde::{Deserialize, Serialize};
-use ts_rs::TS;
+use specta::Type;
 
 /// Chooses which refs a listing reads. Branches and tags are separate lists because people
 /// look for them separately, and one huge tag namespace should not push branches off a page.
@@ -16,10 +16,8 @@ pub enum GitRefListKind {
 
 /// Chooses the order of a ref listing. The agent sorts because pages are offsets into one
 /// order, so the browser could not reorder a partially loaded list itself.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "snake_case")]
-#[ts(rename_all = "snake_case")]
 pub enum GitRefSort {
     /// Newest commit first, so the refs people are working on lead the list.
     #[default]
@@ -32,10 +30,8 @@ pub enum GitRefSort {
 /// Chooses which branches a branch listing reads. Local branches are what people work on,
 /// while a busy remote can hold hundreds of branches nobody has checked out, so the browser
 /// lists them apart. Comparing picks from both, so the listing reads both unless asked.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "snake_case")]
-#[ts(rename_all = "snake_case")]
 pub enum GitBranchScope {
     /// Local and remote-tracking branches together.
     #[default]
@@ -61,10 +57,8 @@ pub struct GitRefSortQuery {
 }
 
 /// Distinguishes where a ref lives, so the browser can mark remote and tag rows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "snake_case")]
-#[ts(rename_all = "snake_case")]
 pub enum GitRefKind {
     Branch,
     RemoteBranch,
@@ -72,8 +66,7 @@ pub enum GitRefKind {
 }
 
 /// One branch or tag with the commit it points at.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct GitRef {
     /// The short name people type, such as `main`, `origin/main` or `v1.0`.
     pub name: String,
@@ -90,14 +83,14 @@ pub struct GitRef {
 }
 
 /// One page of a repository's branches or tags.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct GitRefListResponse {
     pub repository_root: String,
     /// In the requested order: most recently committed first by default, or by name. The
     /// default branch always comes first.
     pub refs: Vec<GitRef>,
     /// Every listable ref of this kind, so the browser can tell how many remain.
+    #[specta(type = specta_typescript::Number)]
     pub total: usize,
     pub has_more: bool,
 }

@@ -10,9 +10,7 @@ import {
     onTestFinished,
 } from "vitest";
 import type { Agent } from "#ui/api/api-client.ts";
-import type { GitCommitNeighborsResponse } from "#bindings/GitCommitNeighborsResponse";
-import type { GitLogResponse } from "#bindings/GitLogResponse";
-import type { GitRefListResponse } from "#bindings/GitRefListResponse";
+import type { GitCommitNeighborsResponse, GitLogResponse, GitRefListResponse } from "#bindings";
 import {
     ProcessManager,
     TempFileManager,

@@ -44,9 +44,7 @@ import {
 import type { GitRefListKind } from "#ui/api/query-cache.ts";
 import { cn } from "#ui/utils/cn.ts";
 import { getErrorMessage } from "#ui/utils/error.ts";
-import type { GitCommitSummary } from "#bindings/GitCommitSummary";
-import type { GitRef } from "#bindings/GitRef";
-import type { GitRefSort } from "#bindings/GitRefSort";
+import type { GitCommitSummary, GitRef, GitRefSort } from "#bindings";
 
 const browserRouteApi = getRouteApi("/_app/agents/$deviceName/browser/$");
 

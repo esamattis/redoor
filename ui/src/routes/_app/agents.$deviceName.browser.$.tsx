@@ -7,14 +7,15 @@ import type { ReactNode } from "react";
 import { useSetAtom } from "jotai";
 import { agentStartStatesAtom } from "#ui/features/agents/agent-start-state.ts";
 import type { ApiClient, Agent } from "#ui/api/api-client.ts";
-import type { LsDirectoryResponse } from "#bindings/LsDirectoryResponse";
-import type { LsFileResponse } from "#bindings/LsFileResponse";
-import type { LsEntry } from "#bindings/LsEntry";
-import {
-    isLsDirectoryResponse,
-    isLsFileResponse,
-} from "#ui/api/ls-response.ts";
-import type { LsResponse } from "#ui/api/ls-response.ts";
+import type {
+    GitContextResponse,
+    GitDiffMode,
+    LsDirectoryResponse,
+    LsEntry,
+    LsFileResponse,
+    LsResponse,
+    MountPoint,
+} from "#bindings";
 import { browserSearchSchema } from "#ui/features/files/browser-search.ts";
 import type { FileSortColumn } from "#ui/features/files/browser-search.ts";
 import { useUserState } from "#ui/state/user-state.ts";
@@ -75,9 +76,6 @@ import { fetchQueryUncancelled, queryKeys } from "#ui/api/query-cache.ts";
 import { gitContextQueryOptions } from "#ui/features/git/git-queries.ts";
 import { useAgents, useRequiredAgent } from "#ui/features/agents/use-agents.ts";
 import { useBrowserRefreshTriggers } from "#ui/features/files/refresh.tsx";
-import type { MountPoint } from "#bindings/MountPoint";
-import type { GitContextResponse } from "#bindings/GitContextResponse";
-import type { GitDiffMode } from "#bindings/GitDiffMode";
 import {
     isEditableRevisionEntry,
     loadRevision,
@@ -207,14 +205,15 @@ export const Route = createFileRoute("/_app/agents/$deviceName/browser/$")({
                 lsResult,
             );
 
-            const metadata = isLsFileResponse(lsResult)
-                ? await fetchQueryUncancelled(context.queryClient, {
-                      ...metadataQueryOptions(agent, lsResult.path),
-                      staleTime: 0,
-                  })
-                : null;
+            const metadata =
+                lsResult.type === "file"
+                    ? await fetchQueryUncancelled(context.queryClient, {
+                          ...metadataQueryOptions(agent, lsResult.path),
+                          staleTime: 0,
+                      })
+                    : null;
 
-            if (isLsFileResponse(lsResult)) {
+            if (lsResult.type === "file") {
                 replaceUnsupportedFileView(params, deps.view, metadata);
 
                 if (
@@ -254,7 +253,7 @@ export const Route = createFileRoute("/_app/agents/$deviceName/browser/$")({
                     context,
                     agent,
                     path: lsResult.path,
-                    isDirectory: isLsDirectoryResponse(lsResult),
+                    isDirectory: lsResult.type === "directory",
                     gitContext,
                     deps,
                 });
@@ -694,7 +693,7 @@ function ConnectedFileBrowser(props: {
         );
     }
 
-    if (lsResult !== null && isLsDirectoryResponse(lsResult)) {
+    if (lsResult !== null && lsResult.type === "directory") {
         return (
             <DirectoryBrowserPage
                 api={api}
@@ -707,7 +706,7 @@ function ConnectedFileBrowser(props: {
         );
     }
 
-    if (lsResult !== null && isLsFileResponse(lsResult)) {
+    if (lsResult !== null && lsResult.type === "file") {
         return (
             <FileBrowserPage
                 api={api}
@@ -746,21 +745,6 @@ function useGitDiffMode() {
     };
 }
 
-/**
- * Reads the listing the loader resolved from the query cache, so a refresh or an edit made
- * elsewhere reaches the page without reloading the route. The loader's copy only identifies
- * the entry and covers the moment before the cache has anything newer.
- */
-function useLiveListing<T extends LsResponse>(
-    agent: Agent,
-    loaded: T,
-    isExpected: (listing: LsResponse) => listing is T,
-): T {
-    const { data } = useQuery(browserListingQueryOptions(agent, loaded.path));
-
-    return data !== undefined && isExpected(data) ? data : loaded;
-}
-
 /** Picks the view for one file from its live metadata, which shares the route's cache. */
 function FileBrowserPage(props: {
     api: ApiClient;
@@ -778,11 +762,13 @@ function FileBrowserPage(props: {
     const diffMode = useGitDiffMode();
     const agents = useAgents();
 
-    const lsResult = useLiveListing(
-        agent,
-        props.loadedListing,
-        isLsFileResponse,
+    // The loader's copy identifies the entry; the cache has what a refresh or an edit made
+    // elsewhere changed since, without reloading the route.
+    const { data: liveListing } = useQuery(
+        browserListingQueryOptions(agent, props.loadedListing.path),
     );
+    const lsResult =
+        liveListing?.type === "file" ? liveListing : props.loadedListing;
 
     const { data: metadata } = useSuspenseQuery(
         metadataQueryOptions(agent, lsResult.path),
@@ -915,11 +901,13 @@ function DirectoryBrowserPage(props: {
     const agents = useAgents();
     const search = Route.useSearch();
 
-    const lsResult = useLiveListing(
-        props.agent,
-        props.loadedListing,
-        isLsDirectoryResponse,
+    // The loader's copy identifies the entry; the cache has what a refresh or an edit made
+    // elsewhere changed since, without reloading the route.
+    const { data: liveListing } = useQuery(
+        browserListingQueryOptions(props.agent, props.loadedListing.path),
     );
+    const lsResult =
+        liveListing?.type === "directory" ? liveListing : props.loadedListing;
 
     // A directory's default representation is its listing.
     const activeView = search.view ?? "files";

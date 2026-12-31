@@ -4,14 +4,12 @@ use crate::identity::BinaryIdentity;
 use crate::ids::{AgentId, SocketId, UnixTimestampMillis, UnixTimestampSeconds};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use specta::Type;
 use std::collections::BTreeMap;
-use ts_rs::TS;
 
 /// Selects which server-side executable should replace a connected agent.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(tag = "source", rename_all = "snake_case")]
-#[ts(tag = "source", rename_all = "snake_case")]
 pub enum UpgradeAgentRequest {
     /// Downloads or reuses a published release for the agent platform.
     PublishedRelease { target_version: String },
@@ -23,18 +21,15 @@ pub enum UpgradeAgentRequest {
 ///
 /// Installing streams a whole binary to the agent, which can take minutes on a slow link, so
 /// the request returns at once and `GET /api/v1/agents/{agent}/upgrade` reports progress.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct UpgradeAgentResponse {
     pub upgrading: bool,
     pub target_version: String,
 }
 
 /// Which server-side executable an agent upgrade installs.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "snake_case")]
-#[ts(rename_all = "snake_case")]
 pub enum AgentUpgradeSource {
     /// A published release for the agent's platform.
     PublishedRelease,
@@ -43,18 +38,16 @@ pub enum AgentUpgradeSource {
 }
 
 /// Where a background agent upgrade is, so the UI can show it after a reload or remount.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(tag = "phase", rename_all = "snake_case")]
-#[ts(tag = "phase", rename_all = "snake_case")]
 pub enum AgentUpgradePhase {
     /// Fetching the release into the server's cache, or locating the running binary.
     Preparing,
     /// Streaming the binary to the agent; the sizes let the UI show progress.
     Uploading {
-        #[ts(type = "number")]
+        #[specta(type = specta_typescript::Number)]
         sent_bytes: u64,
-        #[ts(type = "number")]
+        #[specta(type = specta_typescript::Number)]
         total_bytes: u64,
     },
     /// The agent accepted the self-exec; the upgrade waits for it to reconnect.
@@ -73,8 +66,7 @@ impl AgentUpgradePhase {
 }
 
 /// One agent upgrade, kept by the server until it is dismissed or replaced.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct AgentUpgradeJob {
     /// Unique per upgrade, so a client can tell a new upgrade from one it already saw end.
     pub id: String,
@@ -86,30 +78,26 @@ pub struct AgentUpgradeJob {
 }
 
 /// Body of `GET /api/v1/agents/{agent}/upgrade`; `job` is absent when there is nothing to show.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct AgentUpgradeStatusResponse {
     pub job: Option<AgentUpgradeJob>,
 }
 
 /// Confirms that the agent's graphical desktop accepted a path-open request.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct OpenPathResponse {
     /// The absolute path passed to the platform's native launcher.
     pub path: String,
 }
 
 /// Returns the complete in-process inventory rather than only live sockets.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct AgentListResponse {
     pub agents: Vec<AgentInfoResponse>,
 }
 
 /// Describes one SSH-backed managed agent to persist and register at runtime.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct CreateSshAgentRequest {
     /// SSH host, alias, or destination accepted by the local OpenSSH client.
     pub target: String,
@@ -134,8 +122,7 @@ pub struct CreateSshAgentRequest {
 }
 
 /// Describes replacement SSH settings separately from the create contract.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct UpdateSshAgentRequest {
     pub target: String,
     pub username: Option<String>,
@@ -149,15 +136,13 @@ pub struct UpdateSshAgentRequest {
 }
 
 /// Returns the newly visible dormant inventory record after persistence succeeds.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct CreateSshAgentResponse {
     pub agent: AgentInfoResponse,
 }
 
 /// Returns the editable TOML fields for one SSH-backed managed agent.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct ManagedSshAgentConfigurationResponse {
     /// SSH host, alias, or destination accepted by the local OpenSSH client.
     pub target: String,
@@ -189,15 +174,13 @@ pub struct ManagedSshAgentConfigurationResponse {
 }
 
 /// Returns the replacement dormant inventory record after an SSH configuration edit.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct UpdateSshAgentResponse {
     pub agent: AgentInfoResponse,
 }
 
 /// Describes one local managed agent to persist and register at runtime.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct CreateLocalAgentRequest {
     /// Editable display name; defaults to the server hostname when omitted. The device id is
     /// created by the server and never part of this body.
@@ -207,23 +190,20 @@ pub struct CreateLocalAgentRequest {
 }
 
 /// Describes replacement local-agent settings separately from the create contract.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct UpdateLocalAgentRequest {
     pub name: Option<String>,
     pub home: Option<String>,
 }
 
 /// Returns the newly visible dormant inventory record after local persistence succeeds.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct CreateLocalAgentResponse {
     pub agent: AgentInfoResponse,
 }
 
 /// Returns the editable TOML fields for one local managed agent.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct ManagedLocalAgentConfigurationResponse {
     /// Editable display name; defaults to the server hostname when omitted. The device id is
     /// created by the server and never part of this body.
@@ -236,22 +216,19 @@ pub struct ManagedLocalAgentConfigurationResponse {
 }
 
 /// Returns the replacement dormant inventory record after a local configuration edit.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct UpdateLocalAgentResponse {
     pub agent: AgentInfoResponse,
 }
 
 /// Confirms that a managed entry and its dormant runtime registration were removed.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct DeleteManagedAgentResponse {
     pub deleted: bool,
 }
 
 /// Identifies the user-visible connection lifecycle independently from ownership.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum AgentConnectionStatus {
     Stopped,
@@ -264,8 +241,7 @@ pub enum AgentConnectionStatus {
 }
 
 /// One sticky provisioning line so the starting UI can show SSH progress without a log stream.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct ProvisioningStatusMessage {
     /// Operator-facing step text accumulated for the current start attempt.
     pub message: String,
@@ -275,8 +251,7 @@ pub struct ProvisioningStatusMessage {
 
 /// A start attempt that failed, kept apart from the current one so its log and error stay
 /// readable while the next retry runs and after a Disconnect, when they are needed most.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct FailedStartAttempt {
     /// The attempt's start steps up to the failure.
     pub messages: Vec<ProvisioningStatusMessage>,
@@ -287,8 +262,7 @@ pub struct FailedStartAttempt {
 }
 
 /// Summarizes one known agent without requiring a current WebSocket connection.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct AgentInfoResponse {
     pub id: AgentId,
     pub name: String,
@@ -322,7 +296,7 @@ pub struct AgentInfoResponse {
     pub supports_upload_preconditions: bool,
     /// Effective UID from the latest registration so chmod gating does not need a details
     /// round-trip; absent until first connect.
-    #[ts(type = "number | null")]
+    #[specta(type = Option<specta_typescript::Number>)]
     pub uid: Option<u32>,
     /// Whether the latest session's effective UID is root; false until first connect.
     pub is_root: bool,
@@ -336,8 +310,7 @@ pub struct AgentInfoResponse {
 
 /// Several machines connect with the same device id and keep replacing each other's healthy
 /// connections, so the router keeps the current connection and rejects the others.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct DuplicateIdWarning {
     /// Hostnames reported in the competing `hello` frames, including the current connection's,
     /// so the operator can tell which machines are clones of each other.
@@ -353,30 +326,27 @@ pub struct DuplicateIdWarning {
 /// the server decrypts the key and holds it until the device is stopped. Ignored when the
 /// key is already held or not encrypted, so access tokens can start such a device while a
 /// browser start keeps it unlocked.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, Type)]
 pub struct StartAgentRequest {
     /// The encrypted SSH key's file key, base64url.
     #[serde(default)]
-    #[ts(optional)]
+    #[specta(optional)]
     pub ssh_key_file_key: Option<String>,
 }
 
 /// Optional body of `DELETE /api/v1/agents/{agent}`: the operation credential of an
 /// encrypted managed SSH key, so its line can be removed from the device first.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, Type)]
 pub struct DeleteSshAgentRequest {
     /// The current encrypted SSH key's file key, base64url. Without it (and without a held
     /// key) the key is only deleted locally.
     #[serde(default)]
-    #[ts(optional)]
+    #[specta(optional)]
     pub current_file_key: Option<String>,
 }
 
 /// Confirms that a managed supervisor accepted an idempotent start request.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct StartAgentResponse {
     pub agent: AgentInfoResponse,
 }
@@ -386,32 +356,28 @@ pub struct StartAgentResponse {
 /// A device whose vault-encrypted SSH key the server does not hold waits for that key
 /// instead of stopping. Its retry carries the key's file key like a Start does, so the
 /// retry the device page offers can unlock it.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, Type)]
 pub struct RetryAgentStartRequest {
     /// The encrypted SSH key's file key, base64url.
     #[serde(default)]
-    #[ts(optional)]
+    #[specta(optional)]
     pub ssh_key_file_key: Option<String>,
 }
 
 /// Confirms that the previous managed startup attempt was canceled before its replacement began.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct RetryAgentStartResponse {
     pub agent: AgentInfoResponse,
 }
 
 /// Confirms that intentional shutdown completed child cleanup.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct ShutdownAgentResponse {
     pub agent: AgentInfoResponse,
 }
 
 /// Round-trips a message through an agent to verify command routing end to end.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct EchoRequest {
     pub message: String,
     #[serde(default)]
@@ -419,15 +385,13 @@ pub struct EchoRequest {
 }
 
 /// Returns the echoed message so callers can confirm the agent answered their request.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct EchoResponse {
     pub message: String,
 }
 
 /// Connected-agent detail view including the same binary identity as the server home.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct AgentDetailsResponse {
     pub id: AgentId,
     pub name: String,
@@ -437,10 +401,13 @@ pub struct AgentDetailsResponse {
     pub config_path: String,
     /// Absolute path of the running agent binary.
     pub exe_path: String,
+    #[specta(type = specta_typescript::Number)]
     pub load_average_one: f64,
+    #[specta(type = specta_typescript::Number)]
     pub load_average_five: f64,
+    #[specta(type = specta_typescript::Number)]
     pub load_average_fifteen: f64,
-    #[ts(type = "number")]
+    #[specta(type = specta_typescript::Number)]
     pub system_uptime: u64,
     pub os: String,
     pub arch: String,
@@ -460,16 +427,15 @@ pub struct AgentDetailsResponse {
 }
 
 /// Describes one mounted filesystem for capacity checks and direct browser navigation.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct MountPoint {
     /// Absolute path where the filesystem is mounted.
     pub path: String,
     /// Bytes available to the user running the agent, when reported by the platform.
-    #[ts(type = "number | null")]
+    #[specta(type = Option<specta_typescript::Number>)]
     pub available_bytes: Option<u64>,
     /// Total filesystem capacity in bytes, when reported by the platform.
-    #[ts(type = "number | null")]
+    #[specta(type = Option<specta_typescript::Number>)]
     pub total_bytes: Option<u64>,
     /// Filesystem format such as ext4, tmpfs, APFS, or NTFS.
     pub mount_type: Option<String>,
@@ -501,24 +467,21 @@ impl MountPoint {
 }
 
 /// One NSS user that a root details view can select as an owner.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct AgentAccountUser {
     pub name: String,
     pub uid: u32,
 }
 
 /// One NSS group that a root details view can select as a group.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct AgentAccountGroup {
     pub name: String,
     pub gid: u32,
 }
 
 /// Host account catalog fetched on demand so connect metadata stays small.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct AgentAccountsResponse {
     pub users: Vec<AgentAccountUser>,
     pub groups: Vec<AgentAccountGroup>,

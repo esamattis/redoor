@@ -975,7 +975,7 @@ describe.skipIf(
         );
         const listing = await connected.ls(parentPath);
 
-        if (!("files" in listing)) {
+        if (listing.type !== "directory") {
             throw new Error("Root ownership fixture parent was not a directory");
         }
 
@@ -1057,7 +1057,7 @@ describe.skipIf(
         expect(groupOnly.gid).toBe(targetGroup.gid);
         const chownListing = await connected.ls(parentPath);
 
-        if (!("files" in chownListing)) {
+        if (chownListing.type !== "directory") {
             throw new Error("Root chown fixture parent was not a directory");
         }
 

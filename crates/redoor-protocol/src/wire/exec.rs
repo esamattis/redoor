@@ -1,17 +1,16 @@
 //! Lossless bounded execution events shared by HTTP consumers and agent workers.
 
 use serde::{Deserialize, Serialize};
-use ts_rs::TS;
+use specta::Type;
 
 /// Keeps argv separate from environment so execution never implies shell parsing.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct ExecRequest {
     pub argv: Vec<String>,
     pub cwd: Option<String>,
     #[serde(default)]
     pub env: std::collections::BTreeMap<String, String>,
-    #[ts(type = "number | null")]
+    #[specta(type = Option<specta_typescript::Number>)]
     pub timeout_ms: Option<u64>,
 }
 
@@ -56,19 +55,17 @@ impl ExecRequest {
 /// binary-safe and keep UTF-8 sequences split across reads intact, but they cost about 1.33×
 /// the output size instead of the ~3.5× of a JSON number array, and encode without a
 /// per-byte formatting loop.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(tag = "type", rename_all = "snake_case")]
-#[ts(tag = "type", rename_all = "snake_case")]
 pub enum ExecEvent {
     Stdout {
         #[serde(with = "base64_data")]
-        #[ts(type = "string")]
+        #[specta(type = String)]
         data: Vec<u8>,
     },
     Stderr {
         #[serde(with = "base64_data")]
-        #[ts(type = "string")]
+        #[specta(type = String)]
         data: Vec<u8>,
     },
     Exit {

@@ -14,7 +14,7 @@ Implement the given feature from the planner's high-level architecture plan. Fol
 - Reuse the utilities and entry points named in the plan.
 - Do not expand scope beyond the feature and the plan.
 - Run all shell commands with `mise exec --`.
-- After Rust `#[ts(export)]` changes, run `scripts/generate-ts-bindings`.
+- After changing Rust types that derive `specta::Type`, run `scripts/generate-ts-bindings`.
 - After UI route changes, run `mise exec -- pnpm run build` in `ui` to regenerate route types.
 - Add integration tests for REST API features and a Playwright test for a new UI workflow.
 - Never sleep in tests. Comment assertions with why they exist.

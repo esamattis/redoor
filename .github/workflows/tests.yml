@@ -55,6 +55,12 @@ jobs:
             - name: Build application
               run: pnpm run build
 
+            # The UI is type checked against the committed file, so an outdated one hides API changes.
+            - name: Check that the TypeScript bindings are up to date
+              run: |
+                  ./scripts/generate-ts-bindings
+                  git diff --exit-code bindings.ts
+
             - name: Install cargo-nextest
               run: cargo install cargo-nextest --locked --version 0.9.150
 

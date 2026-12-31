@@ -2,7 +2,7 @@ import * as React from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Power, UserRound } from "lucide-react";
 
-import type { SystemdOverviewResponse } from "#bindings/SystemdOverviewResponse";
+import type { SystemdOverviewResponse } from "#bindings";
 import type { Agent } from "#ui/api/api-client.ts";
 import { Button } from "#ui/components/button.tsx";
 import { Checkbox } from "#ui/components/checkbox.tsx";

@@ -8,8 +8,7 @@ import {
 import { getRouteApi } from "@tanstack/react-router";
 import { Fingerprint, LockKeyhole } from "lucide-react";
 
-import type { VaultLockAfter } from "#bindings/VaultLockAfter";
-import type { VaultSummary } from "#bindings/VaultSummary";
+import type { VaultLockAfter, VaultSummary } from "#bindings";
 import { Button } from "#ui/components/button.tsx";
 import { Checkbox } from "#ui/components/checkbox.tsx";
 import { Dialog } from "#ui/components/dialog.tsx";

@@ -1,9 +1,11 @@
 import * as React from "react";
 import { Info, RotateCcw } from "lucide-react";
 
-import type { SystemdJournalEntry } from "#bindings/SystemdJournalEntry";
-import type { SystemdJournalEvent } from "#bindings/SystemdJournalEvent";
-import type { SystemdScope } from "#bindings/SystemdScope";
+import type {
+    SystemdJournalEntry,
+    SystemdJournalEvent,
+    SystemdScope,
+} from "#bindings";
 import type { Agent } from "#ui/api/api-client.ts";
 import { Button } from "#ui/components/button.tsx";
 import { Checkbox } from "#ui/components/checkbox.tsx";

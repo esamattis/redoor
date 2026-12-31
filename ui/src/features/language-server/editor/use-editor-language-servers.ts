@@ -2,7 +2,7 @@ import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 
-import type { LanguageServerInfo } from "#bindings/LanguageServerInfo";
+import type { LanguageServerInfo } from "#bindings";
 import type { Agent } from "#ui/api/api-client.ts";
 import {
     discoverySpec,

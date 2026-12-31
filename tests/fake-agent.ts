@@ -4,7 +4,7 @@ import type { IncomingMessage } from "node:http";
 import WebSocket from "ws";
 import { z } from "zod";
 
-import type { BinaryIdentity } from "#bindings/BinaryIdentity";
+import type { BinaryIdentity } from "#bindings";
 import {
     generateDeviceId,
     TEST_AGENT_TOKEN,

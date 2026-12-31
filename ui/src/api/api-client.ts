@@ -1,191 +1,194 @@
-import type { ResumeMode } from "#bindings/ResumeMode";
-import type { CopyPreflightRequest } from "#bindings/CopyPreflightRequest";
-import type { CopyPreflightResponse } from "#bindings/CopyPreflightResponse";
-import type { PartialsResponse } from "#bindings/PartialsResponse";
-import type { PartialActionRequest } from "#bindings/PartialActionRequest";
-import type { ResumePartialResponse } from "#bindings/ResumePartialResponse";
-import type { DiscardPartialResponse } from "#bindings/DiscardPartialResponse";
-import type { PauseTransferResponse } from "#bindings/PauseTransferResponse";
-import type { ProtocolMismatchListResponse } from "#bindings/ProtocolMismatchListResponse";
-import type { AgentListResponse } from "#bindings/AgentListResponse";
-import type { AgentDetailsResponse } from "#bindings/AgentDetailsResponse";
-import type { EchoRequest } from "#bindings/EchoRequest";
-import type { EchoResponse } from "#bindings/EchoResponse";
-import type { AgentInfoResponse } from "#bindings/AgentInfoResponse";
-import type { DuplicateIdWarning } from "#bindings/DuplicateIdWarning";
-import type { AgentConnectionStatus } from "#bindings/AgentConnectionStatus";
-import type { StartAgentResponse } from "#bindings/StartAgentResponse";
-import type { RetryAgentStartRequest } from "#bindings/RetryAgentStartRequest";
-import type { RetryAgentStartResponse } from "#bindings/RetryAgentStartResponse";
-import type { ShutdownAgentResponse } from "#bindings/ShutdownAgentResponse";
-import type { TransferProgressListResponse } from "#bindings/TransferProgressListResponse";
-import type { CancelTransferResponse } from "#bindings/CancelTransferResponse";
-import type { RawDeleteResponse } from "#bindings/RawDeleteResponse";
-import type { RawUploadResponse } from "#bindings/RawUploadResponse";
-import type { FileEditResponse } from "#bindings/FileEditResponse";
-import type { TrashListResponse } from "#bindings/TrashListResponse";
-import type { EmptyTrashResponse } from "#bindings/EmptyTrashResponse";
-import type { RestoreTrashItemRequest } from "#bindings/RestoreTrashItemRequest";
-import type { RestoreTrashItemResponse } from "#bindings/RestoreTrashItemResponse";
-import type { CreateDirectoryResponse } from "#bindings/CreateDirectoryResponse";
-import type { CreationOwnershipOptions } from "#bindings/CreationOwnershipOptions";
-import type { CopyFileRequest } from "#bindings/CopyFileRequest";
-import type { CopyFileResponse } from "#bindings/CopyFileResponse";
-import type { CopyEndpoint } from "#bindings/CopyEndpoint";
-import type { CopyExistingMode } from "#bindings/CopyExistingMode";
-import type { MoveFileRequest } from "#bindings/MoveFileRequest";
-import type { MoveFileResponse } from "#bindings/MoveFileResponse";
-import type { TerminalSize } from "#bindings/TerminalSize";
-import type { TerminalSessionList } from "#bindings/TerminalSessionList";
-import type { CreateTerminalSessionRequest } from "#bindings/CreateTerminalSessionRequest";
-import type { CreateTerminalSessionResponse } from "#bindings/CreateTerminalSessionResponse";
-import type { CloseTerminalSessionResponse } from "#bindings/CloseTerminalSessionResponse";
-import type { ChangePasswordRequest } from "#bindings/ChangePasswordRequest";
-import type { ChangePasswordResponse } from "#bindings/ChangePasswordResponse";
-import type { LoginRequest } from "#bindings/LoginRequest";
-import type { LoginResponse } from "#bindings/LoginResponse";
-import type { LoginMethodsResponse } from "#bindings/LoginMethodsResponse";
-import type { CurrentUserResponse } from "#bindings/CurrentUserResponse";
-import type { SessionExpiry } from "#bindings/SessionExpiry";
-import type { SessionRotationResponse } from "#bindings/SessionRotationResponse";
-import type { SessionLength } from "#bindings/SessionLength";
-import type { LogoutResponse } from "#bindings/LogoutResponse";
-import type { BrowserSessionListResponse } from "#bindings/BrowserSessionListResponse";
-import type { SignOutSessionsResponse } from "#bindings/SignOutSessionsResponse";
-import type { MetadataResponse } from "#bindings/MetadataResponse";
-import type { CreateOneTimeTokenResponse } from "#bindings/CreateOneTimeTokenResponse";
-import type { OpenPathResponse } from "#bindings/OpenPathResponse";
-import type { ServerInfoResponse } from "#bindings/ServerInfoResponse";
-import type { BinaryIdentity } from "#bindings/BinaryIdentity";
-import type { RestartResponse } from "#bindings/RestartResponse";
-import type { ServerUpgradeRequest } from "#bindings/ServerUpgradeRequest";
-import type { ServerUpgradeResponse } from "#bindings/ServerUpgradeResponse";
-import type { UpgradeAgentResponse } from "#bindings/UpgradeAgentResponse";
-import type { AgentUpgradeStatusResponse } from "#bindings/AgentUpgradeStatusResponse";
-import type { UpgradeAgentRequest } from "#bindings/UpgradeAgentRequest";
-import type { RenamePathRequest } from "#bindings/RenamePathRequest";
-import type { RenamePathResponse } from "#bindings/RenamePathResponse";
-import type { FileSearchResponse } from "#bindings/FileSearchResponse";
-import type { FindRequest } from "#bindings/FindRequest";
-import type { GrepRequest } from "#bindings/GrepRequest";
-import type { ContentGrepResponse } from "#bindings/ContentGrepResponse";
-import type { ContentGrepEvent } from "#bindings/ContentGrepEvent";
-import type { LineExcerptsRequest } from "#bindings/LineExcerptsRequest";
-import type { FileSearchEvent } from "#bindings/FileSearchEvent";
-import type { DiffEndpoint } from "#bindings/DiffEndpoint";
-import type { DiffFilesRequest } from "#bindings/DiffFilesRequest";
-import type { DiffFilesResponse } from "#bindings/DiffFilesResponse";
-import type { CreateSshAgentRequest } from "#bindings/CreateSshAgentRequest";
-import type { CreateSshAgentResponse } from "#bindings/CreateSshAgentResponse";
-import type { ManagedSshAgentConfigurationResponse } from "#bindings/ManagedSshAgentConfigurationResponse";
-import type { UpdateSshAgentResponse } from "#bindings/UpdateSshAgentResponse";
-import type { UpdateSshAgentRequest } from "#bindings/UpdateSshAgentRequest";
-import type { SshHostKeyResponse } from "#bindings/SshHostKeyResponse";
-import type { EnrollSshKeyRequest } from "#bindings/EnrollSshKeyRequest";
-import type { PrepareManualSshKeyRequest } from "#bindings/PrepareManualSshKeyRequest";
-import type { ManualSshKeyResponse } from "#bindings/ManualSshKeyResponse";
-import type { ConfirmManualSshKeyRequest } from "#bindings/ConfirmManualSshKeyRequest";
-import type { SshKeyEnrollmentResponse } from "#bindings/SshKeyEnrollmentResponse";
-import type { SshKeyRemovalResponse } from "#bindings/SshKeyRemovalResponse";
-import type { PinSshHostKeyRequest } from "#bindings/PinSshHostKeyRequest";
-import type { SshHostKeyPinResponse } from "#bindings/SshHostKeyPinResponse";
-import type { SshKeyStatusResponse } from "#bindings/SshKeyStatusResponse";
-import type { RemoveSshKeyRequest } from "#bindings/RemoveSshKeyRequest";
-import type { RewrapSshKeyRequest } from "#bindings/RewrapSshKeyRequest";
-import type { VaultSshKeysResponse } from "#bindings/VaultSshKeysResponse";
-import type { StartAgentRequest } from "#bindings/StartAgentRequest";
-import type { DeleteSshAgentRequest } from "#bindings/DeleteSshAgentRequest";
-import type { CreateLocalAgentRequest } from "#bindings/CreateLocalAgentRequest";
-import type { CreateLocalAgentResponse } from "#bindings/CreateLocalAgentResponse";
-import type { ManagedLocalAgentConfigurationResponse } from "#bindings/ManagedLocalAgentConfigurationResponse";
-import type { TerminalEnvResponse } from "#bindings/TerminalEnvResponse";
-import type { UpdateTerminalEnvRequest } from "#bindings/UpdateTerminalEnvRequest";
-import type { UpdateLocalAgentResponse } from "#bindings/UpdateLocalAgentResponse";
-import type { UpdateLocalAgentRequest } from "#bindings/UpdateLocalAgentRequest";
-import type { DeleteManagedAgentResponse } from "#bindings/DeleteManagedAgentResponse";
-import type { UpdateUserStateRequest } from "#bindings/UpdateUserStateRequest";
-import type { EditorBufferResponse } from "#bindings/EditorBufferResponse";
-import type { PutEditorBufferRequest } from "#bindings/PutEditorBufferRequest";
-import type { PutEditorBufferResponse } from "#bindings/PutEditorBufferResponse";
-import type { DeleteEditorBufferResponse } from "#bindings/DeleteEditorBufferResponse";
-import type { UserStateResponse } from "#bindings/UserStateResponse";
-import type { GitContextResponse } from "#bindings/GitContextResponse";
-import type { GitStatusResponse } from "#bindings/GitStatusResponse";
-import type { GitDirectoryEntriesResponse } from "#bindings/GitDirectoryEntriesResponse";
-import type { GitFileBasesResponse } from "#bindings/GitFileBasesResponse";
-import type { GitDiffResponse } from "#bindings/GitDiffResponse";
-import type { GitDiffRequest } from "#bindings/GitDiffRequest";
-import type { GitDiffMode } from "#bindings/GitDiffMode";
-import type { GitRevisionTreeResponse } from "#bindings/GitRevisionTreeResponse";
-import type { GitRevisionContentResponse } from "#bindings/GitRevisionContentResponse";
-import type { GitCommitDiffResponse } from "#bindings/GitCommitDiffResponse";
-import type { GitCommitNeighborsResponse } from "#bindings/GitCommitNeighborsResponse";
-import type { GitLogResponse } from "#bindings/GitLogResponse";
-import type { GitRefListResponse } from "#bindings/GitRefListResponse";
-import type { GitBranchScope } from "#bindings/GitBranchScope";
-import type { GitRefSort } from "#bindings/GitRefSort";
-import type { GitWorktreeListResponse } from "#bindings/GitWorktreeListResponse";
-import type { GitWorktreeStatusRequest } from "#bindings/GitWorktreeStatusRequest";
-import type { GitWorktreeStatusResponse } from "#bindings/GitWorktreeStatusResponse";
-import type { DirectorySizeResponse } from "#bindings/DirectorySizeResponse";
-import type { AgentAccountsResponse } from "#bindings/AgentAccountsResponse";
-import type { ChownPathRequest } from "#bindings/ChownPathRequest";
-import type { ChownPathResponse } from "#bindings/ChownPathResponse";
-import type { ChmodPathRequest } from "#bindings/ChmodPathRequest";
-import type { ChmodPathResponse } from "#bindings/ChmodPathResponse";
-import type { Level } from "#bindings/Level";
-import type { LoggingLevelRequest } from "#bindings/LoggingLevelRequest";
-import type { LoggingLevelResponse } from "#bindings/LoggingLevelResponse";
-import type { AccessTokenListResponse } from "#bindings/AccessTokenListResponse";
-import type { AccessTokenResponse } from "#bindings/AccessTokenResponse";
-import type { AccessTokenSecretResponse } from "#bindings/AccessTokenSecretResponse";
-import type { CreateAccessTokenRequest } from "#bindings/CreateAccessTokenRequest";
-import type { DeleteAccessTokenResponse } from "#bindings/DeleteAccessTokenResponse";
-import type { UpdateAccessTokenRequest } from "#bindings/UpdateAccessTokenRequest";
-import type { CliLoginResponse } from "#bindings/CliLoginResponse";
-import type { ApproveCliLoginRequest } from "#bindings/ApproveCliLoginRequest";
-import type { ApproveCliLoginResponse } from "#bindings/ApproveCliLoginResponse";
-import type { DenyCliLoginResponse } from "#bindings/DenyCliLoginResponse";
-import type { VaultStatusResponse } from "#bindings/VaultStatusResponse";
-import type { VaultUnlockMaterialResponse } from "#bindings/VaultUnlockMaterialResponse";
-import type { CreateVaultRequest } from "#bindings/CreateVaultRequest";
-import type { UpdateVaultRequest } from "#bindings/UpdateVaultRequest";
-import type { AddVaultSlotRequest } from "#bindings/AddVaultSlotRequest";
-import type { RenameVaultSlotRequest } from "#bindings/RenameVaultSlotRequest";
-import type { VaultProof } from "#bindings/VaultProof";
-import type { VaultSlotUsedResponse } from "#bindings/VaultSlotUsedResponse";
-import type { RotateVaultRequest } from "#bindings/RotateVaultRequest";
-import type { DestroyVaultKeyRequest } from "#bindings/DestroyVaultKeyRequest";
-import type { VaultDocument } from "#bindings/VaultDocument";
-import type { RestoreVaultBackupRequest } from "#bindings/RestoreVaultBackupRequest";
-import type { CreateVaultDeviceRequest } from "#bindings/CreateVaultDeviceRequest";
-import type { CreateVaultDeviceResponse } from "#bindings/CreateVaultDeviceResponse";
-import type { OpenVaultDeviceResponse } from "#bindings/OpenVaultDeviceResponse";
-import type { VaultDeviceStatusResponse } from "#bindings/VaultDeviceStatusResponse";
-import type { VaultFileHeaderResponse } from "#bindings/VaultFileHeaderResponse";
-import type { VaultFileWriteResponse } from "#bindings/VaultFileWriteResponse";
-import type { VaultKeyWrap } from "#bindings/VaultKeyWrap";
-import type { RewrapVaultFileRequest } from "#bindings/RewrapVaultFileRequest";
-import type { ReencryptVaultFileRequest } from "#bindings/ReencryptVaultFileRequest";
-import type { DiscoverLanguageServerRequest } from "#bindings/DiscoverLanguageServerRequest";
-import type { DiscoverLanguageServerResponse } from "#bindings/DiscoverLanguageServerResponse";
-import type { LanguageServerDiscoverySpec } from "#bindings/LanguageServerDiscoverySpec";
-import type { LanguageServerInfo } from "#bindings/LanguageServerInfo";
-import type { LanguageServerList } from "#bindings/LanguageServerList";
-import type { LanguageServerLogResponse } from "#bindings/LanguageServerLogResponse";
-import type { StartLanguageServerRequest } from "#bindings/StartLanguageServerRequest";
-import type { SystemdSupport } from "#bindings/SystemdSupport";
-import type { SystemdScope } from "#bindings/SystemdScope";
-import type { SystemdOverviewResponse } from "#bindings/SystemdOverviewResponse";
-import type { SystemdUnitListResponse } from "#bindings/SystemdUnitListResponse";
-import type { SystemdUnitDetailsResponse } from "#bindings/SystemdUnitDetailsResponse";
-import type { SystemdUnitAction } from "#bindings/SystemdUnitAction";
-import type { SystemdUnitActionRequest } from "#bindings/SystemdUnitActionRequest";
-import type { SystemdDaemonReloadResponse } from "#bindings/SystemdDaemonReloadResponse";
-import type { SystemdLingerRequest } from "#bindings/SystemdLingerRequest";
-import type { SystemdLingerResponse } from "#bindings/SystemdLingerResponse";
-import type { SystemdPathStatusResponse } from "#bindings/SystemdPathStatusResponse";
-import type { SystemdJournalEvent } from "#bindings/SystemdJournalEvent";
+import type {
+    AccessTokenListResponse,
+    AccessTokenResponse,
+    AccessTokenSecretResponse,
+    AddVaultSlotRequest,
+    AgentAccountsResponse,
+    AgentConnectionStatus,
+    AgentDetailsResponse,
+    AgentInfoResponse,
+    AgentListResponse,
+    AgentUpgradeStatusResponse,
+    ApproveCliLoginRequest,
+    ApproveCliLoginResponse,
+    BinaryIdentity,
+    BrowserSessionListResponse,
+    CancelTransferResponse,
+    ChangePasswordRequest,
+    ChangePasswordResponse,
+    ChmodPathRequest,
+    ChmodPathResponse,
+    ChownPathRequest,
+    ChownPathResponse,
+    CliLoginResponse,
+    CloseTerminalSessionResponse,
+    ConfirmManualSshKeyRequest,
+    ContentGrepEvent,
+    ContentGrepResponse,
+    CopyEndpoint,
+    CopyExistingMode,
+    CopyFileRequest,
+    CopyFileResponse,
+    CopyPreflightRequest,
+    CopyPreflightResponse,
+    CreateAccessTokenRequest,
+    CreateDirectoryResponse,
+    CreateLocalAgentRequest,
+    CreateLocalAgentResponse,
+    CreateOneTimeTokenResponse,
+    CreateSshAgentRequest,
+    CreateSshAgentResponse,
+    CreateTerminalSessionRequest,
+    CreateTerminalSessionResponse,
+    CreateVaultDeviceRequest,
+    CreateVaultDeviceResponse,
+    CreateVaultRequest,
+    CreationOwnershipOptions,
+    CurrentUserResponse,
+    DeleteAccessTokenResponse,
+    DeleteEditorBufferResponse,
+    DeleteManagedAgentResponse,
+    DeleteSshAgentRequest,
+    DenyCliLoginResponse,
+    DestroyVaultKeyRequest,
+    DiffEndpoint,
+    DiffFilesRequest,
+    DiffFilesResponse,
+    DirectorySizeResponse,
+    DiscardPartialResponse,
+    DiscoverLanguageServerRequest,
+    DiscoverLanguageServerResponse,
+    DuplicateIdWarning,
+    EchoRequest,
+    EchoResponse,
+    EditorBufferResponse,
+    EmptyTrashResponse,
+    EnrollSshKeyRequest,
+    FileEditResponse,
+    FileSearchEvent,
+    FileSearchResponse,
+    FindRequest,
+    GitBranchScope,
+    GitCommitDiffResponse,
+    GitCommitNeighborsResponse,
+    GitContextResponse,
+    GitDiffMode,
+    GitDiffRequest,
+    GitDiffResponse,
+    GitDirectoryEntriesResponse,
+    GitFileBasesResponse,
+    GitLogResponse,
+    GitRefListResponse,
+    GitRefSort,
+    GitRevisionContentResponse,
+    GitRevisionTreeResponse,
+    GitStatusResponse,
+    GitWorktreeListResponse,
+    GitWorktreeStatusRequest,
+    GitWorktreeStatusResponse,
+    GrepRequest,
+    LanguageServerDiscoverySpec,
+    LanguageServerInfo,
+    LanguageServerList,
+    LanguageServerLogResponse,
+    Level,
+    LineExcerptsRequest,
+    LoggingLevelRequest,
+    LoggingLevelResponse,
+    LoginMethodsResponse,
+    LoginRequest,
+    LoginResponse,
+    LogoutResponse,
+    LsResponse,
+    ManagedLocalAgentConfigurationResponse,
+    ManagedSshAgentConfigurationResponse,
+    ManualSshKeyResponse,
+    MetadataResponse,
+    MoveFileRequest,
+    MoveFileResponse,
+    OpenPathResponse,
+    OpenVaultDeviceResponse,
+    PartialActionRequest,
+    PartialsResponse,
+    PauseTransferResponse,
+    PinSshHostKeyRequest,
+    PrepareManualSshKeyRequest,
+    ProtocolMismatchListResponse,
+    PutEditorBufferRequest,
+    PutEditorBufferResponse,
+    RawDeleteResponse,
+    RawUploadResponse,
+    ReencryptVaultFileRequest,
+    RemoveSshKeyRequest,
+    RenamePathRequest,
+    RenamePathResponse,
+    RenameVaultSlotRequest,
+    RestartResponse,
+    RestoreTrashItemRequest,
+    RestoreTrashItemResponse,
+    RestoreVaultBackupRequest,
+    ResumeMode,
+    ResumePartialResponse,
+    RetryAgentStartRequest,
+    RetryAgentStartResponse,
+    RewrapSshKeyRequest,
+    RewrapVaultFileRequest,
+    RotateVaultRequest,
+    ServerInfoResponse,
+    ServerUpgradeRequest,
+    ServerUpgradeResponse,
+    SessionExpiry,
+    SessionLength,
+    SessionRotationResponse,
+    ShutdownAgentResponse,
+    SignOutSessionsResponse,
+    SshHostKeyPinResponse,
+    SshHostKeyResponse,
+    SshKeyEnrollmentResponse,
+    SshKeyRemovalResponse,
+    SshKeyStatusResponse,
+    StartAgentRequest,
+    StartAgentResponse,
+    StartLanguageServerRequest,
+    SystemdDaemonReloadResponse,
+    SystemdJournalEvent,
+    SystemdLingerRequest,
+    SystemdLingerResponse,
+    SystemdOverviewResponse,
+    SystemdPathStatusResponse,
+    SystemdScope,
+    SystemdSupport,
+    SystemdUnitAction,
+    SystemdUnitActionRequest,
+    SystemdUnitDetailsResponse,
+    SystemdUnitListResponse,
+    TerminalEnvResponse,
+    TerminalSessionList,
+    TerminalSize,
+    TransferProgressListResponse,
+    TrashListResponse,
+    UpdateAccessTokenRequest,
+    UpdateLocalAgentRequest,
+    UpdateLocalAgentResponse,
+    UpdateSshAgentRequest,
+    UpdateSshAgentResponse,
+    UpdateTerminalEnvRequest,
+    UpdateUserStateRequest,
+    UpdateVaultRequest,
+    UpgradeAgentRequest,
+    UpgradeAgentResponse,
+    UserStateResponse,
+    VaultDeviceStatusResponse,
+    VaultDocument,
+    VaultFileHeaderResponse,
+    VaultFileWriteResponse,
+    VaultKeyWrap,
+    VaultProof,
+    VaultSlotUsedResponse,
+    VaultSshKeysResponse,
+    VaultStatusResponse,
+    VaultUnlockMaterialResponse,
+} from "#bindings";
 import {
     ApiError,
     apiRequest,
@@ -197,7 +200,6 @@ import {
 } from "./api-transport.ts";
 import type { RequestContext } from "./api-transport.ts";
 import * as apiPaths from "./api-paths.ts";
-import type { LsResponse } from "./ls-response.ts";
 
 const { appendFilesystemPath, encodeFilesystemPath } = apiPaths;
 

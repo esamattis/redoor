@@ -13,8 +13,7 @@ import {
 import { PersistentPathActions } from "#ui/features/files/path-actions.tsx";
 import { getBaseName } from "#ui/utils/path.ts";
 import { getDirectoryArchiveName } from "#ui/features/transfers/archive.ts";
-import type { GitRevisionEntry } from "#bindings/GitRevisionEntry";
-import type { GitRevisionTreeResponse } from "#bindings/GitRevisionTreeResponse";
+import type { GitRevisionEntry, GitRevisionTreeResponse } from "#bindings";
 
 /** Converts a Git entry's recorded mode into Unix permission bits, when Git records any. */
 function revisionPermissions(entry: GitRevisionEntry): number | null {

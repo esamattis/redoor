@@ -1,6 +1,6 @@
 import React from "react";
 import { File, Folder, X } from "lucide-react";
-import type { CopyExistingMode } from "#bindings/CopyExistingMode";
+import type { CopyExistingMode } from "#bindings";
 import { Button } from "#ui/components/button.tsx";
 import { Dialog } from "#ui/components/dialog.tsx";
 import { DialogActions } from "#ui/components/dialog-actions.tsx";

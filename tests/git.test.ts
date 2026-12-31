@@ -11,12 +11,7 @@ import {
     onTestFinished,
 } from "vitest";
 import type { Agent } from "#ui/api/api-client.ts";
-import type { ErrorResponse } from "#bindings/ErrorResponse";
-import type { GitContextResponse } from "#bindings/GitContextResponse";
-import type { GitDiffResponse } from "#bindings/GitDiffResponse";
-import type { GitFileDiff } from "#bindings/GitFileDiff";
-import type { GitDiffMode } from "#bindings/GitDiffMode";
-import type { GitStatusResponse } from "#bindings/GitStatusResponse";
+import type { ErrorResponse, GitContextResponse, GitDiffMode, GitDiffResponse, GitFileDiff, GitStatusResponse } from "#bindings";
 import {
     ProcessManager,
     TempFileManager,

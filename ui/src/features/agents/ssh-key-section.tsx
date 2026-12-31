@@ -11,9 +11,11 @@ import {
     TriangleAlert,
 } from "lucide-react";
 
-import type { ManagedSshAgentConfigurationResponse } from "#bindings/ManagedSshAgentConfigurationResponse";
-import type { SshKeyRemovalResponse } from "#bindings/SshKeyRemovalResponse";
-import type { SshKeyStatusResponse } from "#bindings/SshKeyStatusResponse";
+import type {
+    ManagedSshAgentConfigurationResponse,
+    SshKeyRemovalResponse,
+    SshKeyStatusResponse,
+} from "#bindings";
 import { Button } from "#ui/components/button.tsx";
 import { ConfirmationDialog } from "#ui/components/confirmation-dialog.tsx";
 import { SshHostKeyRepinDialog } from "./ssh-host-key-repin-dialog.tsx";

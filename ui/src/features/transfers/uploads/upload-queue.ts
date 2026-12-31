@@ -3,7 +3,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { newWriteKeys } from "#ui/features/vault/vault-keys.ts";
 import type { UnlockedVault } from "#ui/features/vault/vault-keys.ts";
 
-import type { CopyExistingMode } from "#bindings/CopyExistingMode";
+import type { CopyExistingMode } from "#bindings";
 import type { Agent } from "#ui/api/api-client.ts";
 import { joinBrowserPath } from "#ui/utils/path.ts";
 import { ExternalStore } from "#ui/utils/external-store.ts";

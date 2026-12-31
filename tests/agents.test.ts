@@ -12,10 +12,7 @@ import { z } from "zod";
 import { $ } from "zx";
 import type { ApiClient, Agent } from "#ui/api/api-client.ts";
 import { encodeFilesystemPath } from "#ui/api/api-paths.ts";
-import { isLsDirectoryResponse, isLsFileResponse } from "#ui/api/ls-response.ts";
-import type { FileSearchResponse } from "#bindings/FileSearchResponse";
-import type { ContentGrepResponse } from "#bindings/ContentGrepResponse";
-import type { CaseSensitivity } from "#bindings/CaseSensitivity";
+import type { CaseSensitivity, ContentGrepResponse, FileSearchResponse } from "#bindings";
 import { constants } from "node:fs";
 import fs from "node:fs/promises";
 import { hostname } from "node:os";
@@ -409,10 +406,10 @@ describe("Agents API", () => {
 
         const result = await testAgent.ls(agentDetails.cwd);
         // Verify result is a directory response
-        expect(isLsDirectoryResponse(result)).toBe(true);
+        expect(result.type).toBe("directory");
 
         // Verify result contains an array of files
-        if (isLsDirectoryResponse(result)) {
+        if (result.type === "directory") {
             // Directory details need the resolved path to identify the object represented by the listing.
             expect(result.path).toBe(agentDetails.cwd);
             // The mode is numeric so the UI can share its Unix permissions view with file details.
@@ -462,9 +459,9 @@ describe("Agents API", () => {
 
         const fileResult = await testAgent.ls(listedFilePath);
         // A direct file lookup must expose permission bits so clients can explain who may access it.
-        expect(isLsFileResponse(fileResult)).toBe(true);
+        expect(fileResult.type).toBe("file");
 
-        if (isLsFileResponse(fileResult)) {
+        if (fileResult.type === "file") {
             // The mode must be finite so clients can derive symbolic and octal permission displays.
             expect(Number.isFinite(fileResult.permissions)).toBe(true);
             // A newly created test file should expose at least one standard Unix permission bit.
@@ -483,7 +480,7 @@ describe("Agents API", () => {
 
         const plain = await testAgent.ls(scriptPath);
 
-        if (!isLsFileResponse(plain)) {
+        if (plain.type !== "file") {
             throw new Error("Expected a file response for run.sh");
         }
 
@@ -493,7 +490,7 @@ describe("Agents API", () => {
         await fs.chmod(scriptPath, 0o755);
         const runnable = await testAgent.ls(scriptPath);
 
-        if (!isLsFileResponse(runnable)) {
+        if (runnable.type !== "file") {
             throw new Error("Expected a file response for run.sh");
         }
 

@@ -4,7 +4,7 @@ import { getRouteApi, useRouterState } from "@tanstack/react-router";
 import { useAtom } from "jotai";
 import { Image as ImageIcon, X } from "lucide-react";
 import type { Agent } from "#ui/api/api-client.ts";
-import type { GitContextResponse } from "#bindings/GitContextResponse";
+import type { GitContextResponse } from "#bindings";
 import { shortcutPriority, useShortcut } from "#ui/utils/shortcuts.ts";
 import { useCommandShortcut } from "#ui/state/keybindings.ts";
 import { BrowserViewCard } from "#ui/components/browser-view-card.tsx";

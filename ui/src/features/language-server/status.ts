@@ -1,6 +1,8 @@
-import type { LanguageServerActivity } from "#bindings/LanguageServerActivity";
-import type { LanguageServerInfo } from "#bindings/LanguageServerInfo";
-import type { LanguageServerStopReason } from "#bindings/LanguageServerStopReason";
+import type {
+    LanguageServerActivity,
+    LanguageServerInfo,
+    LanguageServerStopReason,
+} from "#bindings";
 import { activityText } from "./activity.ts";
 import type { LanguageServerConnection } from "./language-servers.ts";
 import { isLiveServer } from "./selection.ts";

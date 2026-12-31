@@ -3,7 +3,7 @@
  * chooses its own message instead of parsing text; the server's message is kept where it
  * carries details (the other vault's name, the destroy date).
  */
-import type { ApiErrorCode } from "#bindings/ApiErrorCode";
+import type { ApiErrorCode } from "#bindings";
 import { ApiError } from "#ui/api/api-transport.ts";
 import { getErrorMessage } from "#ui/utils/error.ts";
 import { VaultUnwrapError } from "./vault-crypto.ts";

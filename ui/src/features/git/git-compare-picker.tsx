@@ -12,7 +12,7 @@ import {
 } from "#ui/features/git/revision/revisions.ts";
 import { gitRefsQueryOptions } from "./git-queries.ts";
 import { cn } from "#ui/utils/cn.ts";
-import type { GitRef } from "#bindings/GitRef";
+import type { GitRef } from "#bindings";
 
 /** The checkout's own revision, kept symbolic so a comparison follows new commits. */
 const HEAD = "HEAD";

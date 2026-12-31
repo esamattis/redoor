@@ -3,10 +3,7 @@ import { join } from "node:path";
 import { $ } from "zx";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Agent } from "#ui/api/api-client.ts";
-import type { GitWorktreeListResponse } from "#bindings/GitWorktreeListResponse";
-import type { GitWorktreeStatusRequest } from "#bindings/GitWorktreeStatusRequest";
-import type { GitWorktreeStatusResponse } from "#bindings/GitWorktreeStatusResponse";
-import type { GitWorktreeStatusResult } from "#bindings/GitWorktreeStatusResult";
+import type { GitWorktreeListResponse, GitWorktreeStatusRequest, GitWorktreeStatusResponse, GitWorktreeStatusResult } from "#bindings";
 import {
     ProcessManager,
     TempFileManager,

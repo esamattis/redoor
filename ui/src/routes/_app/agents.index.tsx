@@ -13,8 +13,7 @@ import { MoreHorizontal, Pencil, Play, Power, FolderOpen } from "lucide-react";
 import { agentStartStatesAtom } from "#ui/features/agents/agent-start-state.ts";
 import type { Agent } from "#ui/api/api-client.ts";
 import { browserRoute, deviceRoute } from "#ui/state/browser-route.ts";
-import type { BinaryIdentity } from "#bindings/BinaryIdentity";
-import type { ProtocolMismatchAttempt } from "#bindings/ProtocolMismatchAttempt";
+import type { BinaryIdentity, ProtocolMismatchAttempt } from "#bindings";
 import { ActionMenu, ActionMenuButton } from "#ui/components/action-menu.tsx";
 import {
     fieldMatchTone,

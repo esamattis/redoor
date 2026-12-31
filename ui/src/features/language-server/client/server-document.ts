@@ -15,7 +15,7 @@ import {
 import type { Tooltip } from "@codemirror/view";
 import { z } from "zod";
 
-import type { LanguageServerActivity } from "#bindings/LanguageServerActivity";
+import type { LanguageServerActivity } from "#bindings";
 import type { EditorPosition } from "#ui/utils/editor-position.ts";
 import { flashWord } from "#ui/features/editor/codemirror/position-flash.ts";
 import { incompleteResultText } from "#ui/features/language-server/activity.ts";

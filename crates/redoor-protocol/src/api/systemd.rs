@@ -5,7 +5,7 @@
 //! systemd versions, and an enum would turn a new state into a decode failure.
 
 use serde::{Deserialize, Serialize};
-use ts_rs::TS;
+use specta::Type;
 
 /// Journal lines a request shows before following, when the caller does not choose.
 pub const DEFAULT_JOURNAL_LINES: u32 = 200;
@@ -17,10 +17,8 @@ pub const MAX_JOURNAL_LINES: u32 = 10_000;
 ///
 /// Reported in the agent's `hello` so the UI can hide the systemd view on hosts without it
 /// (macOS, Termux, most containers) and explain why instead of failing on every request.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(tag = "status", rename_all = "snake_case")]
-#[ts(tag = "status", rename_all = "snake_case")]
 pub enum SystemdSupport {
     Available,
     /// The host has no systemd the agent can use; `reason` is shown to the user as is.
@@ -43,10 +41,8 @@ impl Default for SystemdSupport {
 ///
 /// Every request names its manager explicitly instead of defaulting to the agent's own, so a
 /// root agent can never act on the system manager when the user meant a user's manager.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
 #[serde(tag = "type", rename_all = "snake_case")]
-#[ts(tag = "type", rename_all = "snake_case")]
 pub enum SystemdScope {
     /// The system manager (PID 1).
     System,
@@ -68,16 +64,14 @@ impl std::fmt::Display for SystemdScope {
 ///
 /// Stopping, restarting or disabling it disconnects the device, so the UI warns harder
 /// before doing that.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct SystemdAgentUnit {
     pub scope: SystemdScope,
     pub unit: String,
 }
 
 /// Linger and manager state of one account, for the root agent's user list.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct SystemdUserSummary {
     pub name: String,
     pub uid: u32,
@@ -89,8 +83,7 @@ pub struct SystemdUserSummary {
 
 /// `GET /api/v1/agents/{agent}/systemd`: who the agent is from systemd's point of view and,
 /// for root agents, which user managers exist.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct SystemdOverviewResponse {
     /// Account the agent runs as, resolved from its effective UID (not `$USER`).
     pub username: String,
@@ -113,8 +106,7 @@ pub struct SystemdOverviewResponse {
 
 /// One unit of a manager, merged from its loaded units and its installed unit files, so
 /// disabled units that are not loaded appear too.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct SystemdUnitSummary {
     /// Full unit name, such as `nginx.service` or `getty@.service`.
     pub name: String,
@@ -144,14 +136,13 @@ pub struct SystemdUnitSummary {
 }
 
 /// The schedule columns of `systemctl list-timers` for one timer in the unit list.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct SystemdTimerSummary {
     /// When the timer elapses next, in Unix milliseconds; absent when nothing is scheduled.
-    #[ts(type = "number | null")]
+    #[specta(type = Option<specta_typescript::Number>)]
     pub next_elapse_ms: Option<u64>,
     /// When the timer last elapsed, in Unix milliseconds; absent when it never did.
-    #[ts(type = "number | null")]
+    #[specta(type = Option<specta_typescript::Number>)]
     pub last_trigger_ms: Option<u64>,
     /// The units the timer activates, usually the service of the same name.
     pub triggers: Vec<String>,
@@ -162,17 +153,16 @@ pub struct SystemdTimerSummary {
 /// systemd keeps calendar and monotonic (boot or activation relative) rules apart; both are
 /// reported here already converted to wall-clock time, so the UI never needs the device's
 /// monotonic clock.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct SystemdTimerInfo {
     /// The units the timer activates (`Triggers`).
     pub triggers: Vec<String>,
     /// When the timer elapses next, in Unix milliseconds: the earlier of its next calendar
     /// and next monotonic elapse. Absent when nothing is scheduled.
-    #[ts(type = "number | null")]
+    #[specta(type = Option<specta_typescript::Number>)]
     pub next_elapse_ms: Option<u64>,
     /// When the timer last elapsed, in Unix milliseconds; absent when it never did.
-    #[ts(type = "number | null")]
+    #[specta(type = Option<specta_typescript::Number>)]
     pub last_trigger_ms: Option<u64>,
     /// The timer's rules as unit file lines, such as `OnCalendar=*-*-* 03:00:00` or
     /// `OnUnitActiveSec=1d`; calendar rules first, in systemd's order.
@@ -183,8 +173,7 @@ pub struct SystemdTimerInfo {
 }
 
 /// `GET .../systemd/{scope}/units`: every unit of one manager.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct SystemdUnitListResponse {
     pub scope: SystemdScope,
     /// Sorted by name.
@@ -200,8 +189,7 @@ pub struct SystemdUnitListResponse {
 ///
 /// Optional fields are absent when systemd reports no value (`[not set]`, an empty string or
 /// the "infinity" sentinel), for example the memory of a stopped service.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct SystemdUnitDetailsResponse {
     pub scope: SystemdScope,
     /// The unit's primary name; an alias in the URL resolves to it.
@@ -218,23 +206,23 @@ pub struct SystemdUnitDetailsResponse {
     pub drop_in_paths: Vec<String>,
     /// Whether a unit file changed on disk after systemd loaded it, so a daemon-reload is due.
     pub need_daemon_reload: bool,
-    #[ts(type = "number | null")]
+    #[specta(type = Option<specta_typescript::Number>)]
     pub main_pid: Option<u32>,
     /// Exit status of the main process's last run.
     pub exec_main_status: Option<i32>,
     /// `success` or why the unit last failed, such as `exit-code` or `timeout`.
     pub result: Option<String>,
     /// When the unit last became active, in Unix milliseconds.
-    #[ts(type = "number | null")]
+    #[specta(type = Option<specta_typescript::Number>)]
     pub active_enter_timestamp_ms: Option<u64>,
     /// When the unit last became inactive, in Unix milliseconds.
-    #[ts(type = "number | null")]
+    #[specta(type = Option<specta_typescript::Number>)]
     pub inactive_enter_timestamp_ms: Option<u64>,
-    #[ts(type = "number | null")]
+    #[specta(type = Option<specta_typescript::Number>)]
     pub memory_current_bytes: Option<u64>,
-    #[ts(type = "number | null")]
+    #[specta(type = Option<specta_typescript::Number>)]
     pub cpu_usage_nsec: Option<u64>,
-    #[ts(type = "number | null")]
+    #[specta(type = Option<specta_typescript::Number>)]
     pub tasks_current: Option<u64>,
     /// Whether the unit supports `reload`, so the UI can leave the action out.
     pub can_reload: bool,
@@ -251,10 +239,8 @@ pub struct SystemdUnitDetailsResponse {
 }
 
 /// An operation on one unit. Each maps to the `systemctl` verb of the same name.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "snake_case")]
-#[ts(rename_all = "snake_case")]
 pub enum SystemdUnitAction {
     Start,
     Stop,
@@ -280,39 +266,33 @@ impl SystemdUnitAction {
 
 /// `POST .../systemd/{scope}/units/{unit}/actions`; answered with the unit's
 /// [`SystemdUnitDetailsResponse`] after the action finished.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct SystemdUnitActionRequest {
     pub action: SystemdUnitAction,
 }
 
 /// `POST .../systemd/{scope}/daemon-reload`: the manager reloaded its unit files.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct SystemdDaemonReloadResponse {
     pub scope: SystemdScope,
 }
 
 /// `PUT .../systemd/user/{user}/linger`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct SystemdLingerRequest {
     pub enabled: bool,
 }
 
 /// The linger state of one account after a change, read back from logind's state directory.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct SystemdLingerResponse {
     pub user: String,
     pub linger: bool,
 }
 
 /// What a manager knows about the unit a file defines.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "snake_case")]
-#[ts(rename_all = "snake_case")]
 pub enum SystemdPathUnitState {
     /// The file changed after the manager loaded the unit; a daemon-reload applies it.
     NeedsReload,
@@ -327,8 +307,7 @@ pub enum SystemdPathUnitState {
 }
 
 /// One manager whose unit search path contains a file.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct SystemdPathMatch {
     pub scope: SystemdScope,
     /// The unit the file defines, or the unit a drop-in file modifies.
@@ -342,8 +321,7 @@ pub struct SystemdPathMatch {
 
 /// `GET .../systemd/path-status?path=&user=`: which managers a file belongs to, so the editor can
 /// offer a daemon-reload after saving it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct SystemdPathStatusResponse {
     pub path: String,
     /// Empty when the file is not in any manager's unit search path.
@@ -351,39 +329,36 @@ pub struct SystemdPathStatusResponse {
 }
 
 /// Query of the path-status route.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct SystemdPathStatusQuery {
     pub path: String,
     /// The user whose manager to check, for files shared by every user's manager (such as
     /// `/usr/lib/systemd/user/*`) opened from that user's unit list. Without it the agent
     /// checks its own user manager, or for a root agent the file owner's.
     #[serde(default)]
-    #[ts(optional)]
+    #[specta(optional)]
     pub user: Option<String>,
 }
 
 /// Query of the journal routes.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct SystemdJournalQuery {
     /// Lines of history before following; [`DEFAULT_JOURNAL_LINES`] when absent, at most
     /// [`MAX_JOURNAL_LINES`].
     #[serde(default)]
-    #[ts(optional)]
+    #[specta(optional)]
     pub lines: Option<u32>,
 }
 
 /// One journal entry of a unit.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct SystemdJournalEntry {
     /// When the entry was written, in Unix microseconds (`__REALTIME_TIMESTAMP`).
-    #[ts(type = "number | null")]
+    #[specta(type = Option<specta_typescript::Number>)]
     pub timestamp_us: Option<u64>,
     /// Syslog priority, 0 (emergency) to 7 (debug).
     pub priority: Option<u8>,
-    #[ts(type = "number | null")]
+    #[specta(type = Option<specta_typescript::Number>)]
     pub pid: Option<u32>,
     /// Usually the program name (`SYSLOG_IDENTIFIER`).
     pub identifier: Option<String>,
@@ -395,10 +370,8 @@ pub struct SystemdJournalEntry {
 ///
 /// The stream shows the last lines and then follows the journal until the client goes away,
 /// so it normally has no last line; `end` only appears when `journalctl` itself stopped.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(tag = "type", rename_all = "snake_case")]
-#[ts(tag = "type", rename_all = "snake_case")]
 pub enum SystemdJournalEvent {
     Entry {
         entry: SystemdJournalEntry,

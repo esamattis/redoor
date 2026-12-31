@@ -7,7 +7,7 @@
 use std::collections::HashSet;
 
 use serde::{Deserialize, Serialize};
-use ts_rs::TS;
+use specta::Type;
 
 use super::worktree_list::MAX_GIT_WORKTREES;
 
@@ -16,8 +16,7 @@ use super::worktree_list::MAX_GIT_WORKTREES;
 pub const MAX_GIT_WORKTREE_CHANGES: usize = 1_000;
 
 /// Selects the checkouts to count, in the body so long paths stay out of the URL.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct GitWorktreeStatusRequest {
     /// Absolute paths inside the checkouts to count, in the order they should be walked.
     pub paths: Vec<String>,
@@ -54,8 +53,7 @@ impl GitWorktreeStatusRequest {
 /// The checkouts the agent counted before its time budget ran out. A requested path missing
 /// from `statuses` was not reached and can be asked for again; the agent always answers with
 /// at least one, so asking again for the rest always makes progress.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct GitWorktreeStatusResponse {
     /// One entry per counted path, in the order the walks finished.
     pub statuses: Vec<GitWorktreeStatusEntry>,
@@ -63,8 +61,7 @@ pub struct GitWorktreeStatusResponse {
 
 /// The outcome for one requested path, keyed by the path as it was requested so the browser
 /// can match it to its row.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct GitWorktreeStatusEntry {
     pub path: String,
     pub result: GitWorktreeStatusResult,
@@ -72,10 +69,8 @@ pub struct GitWorktreeStatusEntry {
 
 /// Counts or a failure per path, so one unreadable checkout does not hide the counts of the
 /// others in the same request.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(tag = "type", rename_all = "snake_case")]
-#[ts(tag = "type", rename_all = "snake_case")]
 pub enum GitWorktreeStatusResult {
     Counted(GitWorktreeChanges),
     Failed { message: String },
@@ -83,8 +78,7 @@ pub enum GitWorktreeStatusResult {
 
 /// How many uncommitted paths a checkout has, split the way people decide what to do next:
 /// tracked edits to commit or stash, and new files that `git stash` would leave behind.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct GitWorktreeChanges {
     /// Tracked paths that differ from HEAD in the index or on disk, including conflicts.
     pub changed: u32,

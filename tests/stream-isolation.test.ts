@@ -8,8 +8,7 @@ import {
 } from "vitest";
 import type WebSocket from "ws";
 import type { Agent, ApiClient } from "#ui/api/api-client.ts";
-import type { TransferProgressEntry } from "#bindings/TransferProgressEntry";
-import type { ExecEvent } from "#bindings/ExecEvent";
+import type { ExecEvent, TransferProgressEntry } from "#bindings";
 import { openTerminal as openTerminalSession } from "./terminal-test-utils";
 import {
     ProcessManager,

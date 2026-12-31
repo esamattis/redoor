@@ -3,7 +3,7 @@
 use super::{GitChangeState, GitDiffResult};
 use crate::ids::UnixTimestampSeconds;
 use serde::{Deserialize, Serialize};
-use ts_rs::TS;
+use specta::Type;
 
 /// The query of the commit diff endpoint: the revision, and whether the user opted into
 /// seeing more files than the default limit lets through.
@@ -15,8 +15,7 @@ pub struct GitCommitDiffQuery {
 }
 
 /// The facts a revision banner (and later history rows) show about one commit.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct GitCommitSummary {
     pub id: String,
     /// The first line of the message, which is what Git tools conventionally show.
@@ -29,8 +28,7 @@ pub struct GitCommitSummary {
 }
 
 /// One file a commit changed below the requested path, with its bounded diff.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct GitCommitFileChange {
     /// The absolute worktree path, so the browser can link to the file at the commit.
     pub path: String,
@@ -55,8 +53,7 @@ pub struct GitCommitFileChange {
 
 /// Shows what one commit changed below a path, compared with its first parent, or what a
 /// range `A..B` of commits changed together, compared with A.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct GitCommitDiffResponse {
     /// The commit the revision names; for a range, its newer end B. When B is the working
     /// tree (`:worktree`), HEAD, the commit the working tree's changes are on top of.
@@ -82,8 +79,7 @@ pub struct GitCommitDiffResponse {
 }
 
 /// The start of a revision range `A..B` or `A...B` a commit diff compared with.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct GitCommitRange {
     /// The commit A names, or for a symmetric range the merge base of A and B. Absent when
     /// the range starts at the parent of a root commit and the diff starts from the empty

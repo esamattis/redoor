@@ -2,8 +2,7 @@ import { onTestFinished } from "vitest";
 
 import type { Agent } from "#ui/api/api-client.ts";
 import { ApiError } from "#ui/api/api-transport.ts";
-import type { SystemdJournalEvent } from "#bindings/SystemdJournalEvent";
-import type { SystemdScope } from "#bindings/SystemdScope";
+import type { SystemdJournalEvent, SystemdScope } from "#bindings";
 
 /** HTTP status and error code of an API call; 200 and no code when it succeeded. */
 export type Failure = { status: number; code: string | null };

@@ -1,8 +1,8 @@
 //! Structured log records and the relay protocol agents use to stream their logs to the server.
 
 use serde::{Deserialize, Serialize};
+use specta::Type;
 use std::collections::VecDeque;
-use ts_rs::TS;
 
 /// Gives relay validation the same per-section diagnostic bound used by producers.
 pub const LOG_DIAGNOSTIC_LIMIT: usize = 64 * 1_024;
@@ -15,9 +15,8 @@ pub const MAX_LOG_EVENT_SIZE: usize = 240 * 1024;
 
 /// Orders log records so callers can consistently filter and present process output.
 #[repr(u8)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, Type)]
 #[serde(rename_all = "snake_case")]
-#[ts(export, rename_all = "snake_case")]
 pub enum Level {
     /// Includes highly detailed events intended for short diagnostic sessions.
     Trace,
@@ -95,8 +94,7 @@ impl std::fmt::Display for Level {
 }
 
 /// Retains diagnostics separately so viewers can disclose them on demand.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct LogErrorDetails {
     /// Contains the anyhow context/source sequence, subject to a visible bound.
     pub chain: String,
@@ -105,8 +103,7 @@ pub struct LogErrorDetails {
 }
 
 /// Represents one record identically across replay, live events, and JSON output.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct LogEntry {
     /// Uses RFC 3339 milliseconds and an explicit offset for unambiguous ordering.
     pub timestamp: String,
@@ -118,7 +115,7 @@ pub struct LogEntry {
     /// The signed-in user whose request wrote the record, such as `alice (password)`; absent
     /// for background work, so operators can tell who did what on a shared account.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
+    #[specta(optional)]
     pub user: Option<String>,
 }
 
@@ -154,10 +151,8 @@ impl LogEntry {
 }
 
 /// Carries bounded history and live updates for either server or agent logs.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(tag = "type", rename_all = "snake_case")]
-#[ts(rename_all = "snake_case")]
 pub enum LogEvent {
     /// Replaces the browser rolling window at an exact history/live boundary.
     Snapshot {
@@ -174,7 +169,7 @@ pub enum LogEvent {
     /// Forces a fresh snapshot because bounded live delivery dropped records.
     Lagged {
         /// Quantifies missed records while remaining safe for JavaScript consumers.
-        #[ts(type = "number")]
+        #[specta(type = specta_typescript::Number)]
         skipped: u64,
     },
     /// Reports a safe setup or history failure without exposing filesystem details.

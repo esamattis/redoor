@@ -21,8 +21,7 @@ import {
 } from "#ui/features/git/git-queries.ts";
 import type { QueryContext } from "#ui/api/query-cache.ts";
 import { getErrorMessage } from "#ui/utils/error.ts";
-import type { GitCommitDiffResponse } from "#bindings/GitCommitDiffResponse";
-import type { GitRevisionTreeResponse } from "#bindings/GitRevisionTreeResponse";
+import type { GitCommitDiffResponse, GitRevisionTreeResponse } from "#bindings";
 
 /**
  * What the route renders for a path at a Git revision. A path the revision lacks, or a

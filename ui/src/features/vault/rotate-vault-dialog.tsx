@@ -3,8 +3,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import { Check, Fingerprint, RefreshCw } from "lucide-react";
 
-import type { VaultSlot } from "#bindings/VaultSlot";
-import type { VaultUnlockMaterialResponse } from "#bindings/VaultUnlockMaterialResponse";
+import type { VaultSlot, VaultUnlockMaterialResponse } from "#bindings";
 import type { ApiClient } from "#ui/api/api-client.ts";
 import type { VaultSession } from "./vault-session.ts";
 import { Button } from "#ui/components/button.tsx";

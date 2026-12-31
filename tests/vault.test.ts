@@ -4,8 +4,7 @@ import { join } from "node:path";
 import type { Agent } from "#ui/api/api-client.ts";
 import { ApiClient } from "#ui/api/api-client.ts";
 import { ApiError } from "#ui/api/api-transport.ts";
-import type { ApiErrorCode } from "#bindings/ApiErrorCode";
-import type { VaultUnlockMaterialResponse } from "#bindings/VaultUnlockMaterialResponse";
+import type { ApiErrorCode, VaultUnlockMaterialResponse } from "#bindings";
 import { buildDestroy, buildNewVault, buildRotation, currentProof, fileKeyForHeader, newPassphraseKek, newWriteKeys, openFreshSlots, openGenerations, openPassphraseSlot, passphraseSlot, proofFromRaw, rewrapKeys, wipeOpened } from "#ui/features/vault/vault-keys.ts";
 import type { OpenedSlot, SlotKek, UnlockedVault } from "#ui/features/vault/vault-keys.ts";
 import {

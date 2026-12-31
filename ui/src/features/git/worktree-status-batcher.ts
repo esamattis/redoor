@@ -1,5 +1,5 @@
 import type { Agent } from "#ui/api/api-client.ts";
-import type { GitWorktreeChanges } from "#bindings/GitWorktreeChanges";
+import type { GitWorktreeChanges } from "#bindings";
 
 /**
  * How long rows may keep asking before their paths go out together. The rows that scroll

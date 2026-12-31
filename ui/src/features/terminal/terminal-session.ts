@@ -2,9 +2,11 @@ import { z } from "zod";
 
 import { SESSION_ENDED_CLOSE_CODE } from "#ui/api/api-client.ts";
 import type { Agent } from "#ui/api/api-client.ts";
-import type { TerminalClientMessage } from "#bindings/TerminalClientMessage";
-import type { TerminalServerMessage } from "#bindings/TerminalServerMessage";
-import type { TerminalSize } from "#bindings/TerminalSize";
+import type {
+    TerminalClientMessage,
+    TerminalServerMessage,
+    TerminalSize,
+} from "#bindings";
 import type { OneShotTerminalCommand } from "./one-shot-command.ts";
 import { applyTerminalTheme } from "./theme.ts";
 import type {

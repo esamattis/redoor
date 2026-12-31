@@ -9,7 +9,7 @@ import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import type * as React from "react";
 import { expect, onTestFinished, test, vi } from "vitest";
 
-import type { AgentInfoResponse } from "#bindings/AgentInfoResponse";
+import type { AgentInfoResponse } from "#bindings";
 import { Agent } from "#ui/api/api-client.ts";
 import { premadeLanguageServer } from "#ui/state/language-server-schema.ts";
 import { useLanguageServerActions } from "#ui/features/language-server/use-language-server-actions.ts";

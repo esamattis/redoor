@@ -3,7 +3,7 @@ import fs from "node:fs";
 import { join } from "node:path";
 import { ApiClient } from "#ui/api/api-client.ts";
 import { ApiError } from "#ui/api/api-transport.ts";
-import type { ApiErrorCode } from "#bindings/ApiErrorCode";
+import type { ApiErrorCode } from "#bindings";
 import {
     buildNewVault,
     buildRotation,

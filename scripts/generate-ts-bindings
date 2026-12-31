@@ -1,8 +1,7 @@
 #!/bin/bash
 set -e
 
-# Generate TypeScript bindings using ts-rs
-# Note: ts-rs generates bindings automatically during test compilation for all structs marked with #[ts(export)]
-# No actual test with this name exists - the test compilation triggers the bindings generation
-cargo test export_bindings
-
+# Generate TypeScript bindings for every Rust type that derives `specta::Type`.
+# Only the crates that define such types are built, so this stays fast after an API change.
+cd "$(dirname "$0")/.."
+cargo run --quiet -p redoor-core --features bindings --example generate-ts-bindings

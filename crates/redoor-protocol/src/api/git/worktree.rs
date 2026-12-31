@@ -4,13 +4,11 @@ use super::{GitChangeState, GitDiffResult};
 use crate::ids::UnixTimestampSeconds;
 
 use serde::{Deserialize, Serialize};
-use ts_rs::TS;
+use specta::Type;
 
 /// Distinguishes filesystem shapes without exposing platform metadata details.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "snake_case")]
-#[ts(rename_all = "snake_case")]
 pub enum GitEntryType {
     File,
     Directory,
@@ -20,10 +18,8 @@ pub enum GitEntryType {
 }
 
 /// Describes whether a browser file participates in repository tracking.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "snake_case")]
-#[ts(rename_all = "snake_case")]
 pub enum GitTrackingState {
     Tracked,
     Untracked,
@@ -32,10 +28,8 @@ pub enum GitTrackingState {
 }
 
 /// Prevents repository-only context from being represented for paths outside a worktree.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(tag = "status", rename_all = "snake_case")]
-#[ts(tag = "status", rename_all = "snake_case")]
 pub enum GitContextResponse {
     /// Reports Git-tab unavailability without duplicating general filesystem metadata.
     OutsideWorktree,
@@ -65,8 +59,7 @@ pub enum GitContextResponse {
 /// local `main` is often behind (never pulled while work happens in other branches) or ahead
 /// (unpushed commits), and either would hide or add changes in a "what does my branch bring"
 /// comparison.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct GitDefaultRemoteBranch {
     /// The full ref name, such as `refs/remotes/origin/main`, so a revision link to it can
     /// never resolve to a local branch or tag of the same short name.
@@ -80,19 +73,15 @@ pub struct GitDefaultRemoteBranch {
 }
 
 /// Identifies entries that cannot be represented by ordinary staged/unstaged states.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "snake_case")]
-#[ts(rename_all = "snake_case")]
 pub enum GitConflictState {
     Conflicted,
 }
 
 /// Identifies the Git object kind without leaking gix mode values.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "snake_case")]
-#[ts(rename_all = "snake_case")]
 pub enum GitStatusEntryKind {
     File,
     Symlink,
@@ -102,16 +91,14 @@ pub enum GitStatusEntryKind {
 
 /// How many lines a change adds and removes, like `git diff --numstat`, so a summary can say
 /// how big a change set is without fetching any patch.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct GitLineChanges {
     pub added: u32,
     pub removed: u32,
 }
 
 /// Describes one changed path from the merged HEAD/index/worktree view.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct GitStatusEntry {
     pub path: String,
     pub repository_relative_path: String,
@@ -137,8 +124,7 @@ pub struct GitStatusQuery {
 }
 
 /// Returns bounded, deterministic status for one literal directory prefix.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct GitStatusResponse {
     pub path: String,
     pub repository_root: String,
@@ -149,22 +135,20 @@ pub struct GitStatusResponse {
     pub behind: Option<u32>,
     pub entries: Vec<GitStatusEntry>,
     pub truncated: bool,
+    #[specta(type = specta_typescript::Number)]
     pub omitted_non_utf8_entries: usize,
 }
 
 /// Selects the source on the right side of a comparison with HEAD.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "snake_case")]
-#[ts(rename_all = "snake_case")]
 pub enum GitDiffMode {
     Full,
     Staged,
 }
 
 /// Selects ordered files and the source compared with HEAD without exposing paths in the URL.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct GitDiffRequest {
     pub files: Vec<String>,
     pub mode: GitDiffMode,
@@ -192,16 +176,14 @@ impl GitDiffRequest {
 }
 
 /// Carries one file's bounded comparison in the same order as the request.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct GitFileDiff {
     pub path: String,
     pub result: GitDiffResult,
 }
 
 /// Returns ordered per-file Git comparisons without merging their patch payloads.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct GitDiffResponse {
     pub diffs: Vec<GitFileDiff>,
 }

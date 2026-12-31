@@ -1,7 +1,7 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
 
-import type { TransferProgressEntry } from "#bindings/TransferProgressEntry";
+import type { TransferProgressEntry } from "#bindings";
 import { TransferList } from "#ui/features/transfers/transfer-list.tsx";
 import { transfersQueryOptions } from "#ui/features/transfers/transfer-queries.ts";
 import { useAgents } from "#ui/features/agents/use-agents.ts";

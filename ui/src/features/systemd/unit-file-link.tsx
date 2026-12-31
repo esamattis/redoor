@@ -2,7 +2,7 @@ import type * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 
-import type { SystemdScope } from "#bindings/SystemdScope";
+import type { SystemdScope } from "#bindings";
 import type { Agent } from "#ui/api/api-client.ts";
 import { browserRoute } from "#ui/state/browser-route.ts";
 import {

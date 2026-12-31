@@ -6,7 +6,7 @@
 //! bodies cross three parties (CLI, server, browser) with different rights to each field.
 
 use serde::{Deserialize, Serialize};
-use ts_rs::TS;
+use specta::Type;
 
 use super::tokens::{
     AccessTokenResponse, AccessTokenSecretResponse, CreateAccessTokenRequest, DeviceScope,
@@ -15,8 +15,7 @@ use super::tokens::{
 
 /// How long a token the CLI asks for should live, in the vocabulary the CLI's `--expires`
 /// flag and the browser's expiry select share.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub enum TokenLifetime {
     #[serde(rename = "30d")]
     Days30,
@@ -44,8 +43,7 @@ impl TokenLifetime {
 
 /// The token the CLI would like, shown as the defaults of the approval form. The browser has
 /// the final say, so nothing here is granted without the user seeing it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct CliTokenDefaults {
     pub name: String,
     pub permissions: Vec<Permission>,
@@ -57,8 +55,7 @@ pub struct CliTokenDefaults {
 }
 
 /// `POST /api/v1/cli-logins`: the CLI starts a login.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct StartCliLoginRequest {
     /// The machine the CLI runs on, shown on the approval page so the user can tell their own
     /// request from one somebody else sent them.
@@ -67,8 +64,7 @@ pub struct StartCliLoginRequest {
 }
 
 /// The CLI's handle on its login request.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct StartCliLoginResponse {
     /// Names the request in the approval URL and the CLI's polls.
     pub id: String,
@@ -79,15 +75,13 @@ pub struct StartCliLoginResponse {
     /// Path of the approval page. The CLI joins it with the server URL it was given, which
     /// the browser can reach too, rather than trusting a host name the server guesses.
     pub approval_path: String,
-    #[ts(type = "number")]
+    #[specta(type = specta_typescript::Number)]
     pub expires_in_seconds: u64,
 }
 
 /// Where a login request stands, as the approval page shows it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "snake_case")]
-#[ts(rename_all = "snake_case")]
 pub enum CliLoginStatus {
     /// Waiting for the user.
     Pending,
@@ -99,8 +93,7 @@ pub enum CliLoginStatus {
 
 /// `GET /api/v1/cli-logins/{id}`: what the approval page shows. Never carries the user code
 /// or the poll secret, so the page cannot be approved without looking at the terminal.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct CliLoginResponse {
     pub host_name: String,
     /// The TCP peer that started the request; a proxy's address when there is one.
@@ -110,31 +103,28 @@ pub struct CliLoginResponse {
     pub token: CliTokenDefaults,
     pub status: CliLoginStatus,
     /// Seconds since the CLI started the request.
-    #[ts(type = "number")]
+    #[specta(type = specta_typescript::Number)]
     pub age_seconds: u64,
-    #[ts(type = "number")]
+    #[specta(type = specta_typescript::Number)]
     pub expires_in_seconds: u64,
 }
 
 /// `POST /api/v1/cli-logins/{id}/approve`: the browser approves with the code from the
 /// terminal and the token as the user left it in the form.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct ApproveCliLoginRequest {
     pub user_code: String,
     pub token: CreateAccessTokenRequest,
 }
 
 /// The approved token's metadata. The secret goes to the CLI only, never to the browser.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct ApproveCliLoginResponse {
     pub metadata: AccessTokenResponse,
 }
 
 /// `POST /api/v1/cli-logins/{id}/deny`: confirms the request was turned down.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct DenyCliLoginResponse {
     pub denied: bool,
 }

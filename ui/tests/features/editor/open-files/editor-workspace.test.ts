@@ -14,10 +14,12 @@ import type { EditorState } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { QueryClient } from "@tanstack/react-query";
 import { getCM, Vim } from "@replit/codemirror-vim";
-import type { DeleteEditorBufferResponse } from "#bindings/DeleteEditorBufferResponse";
-import type { EditorBufferResponse } from "#bindings/EditorBufferResponse";
-import type { PutEditorBufferRequest } from "#bindings/PutEditorBufferRequest";
-import type { PutEditorBufferResponse } from "#bindings/PutEditorBufferResponse";
+import type {
+    DeleteEditorBufferResponse,
+    EditorBufferResponse,
+    PutEditorBufferRequest,
+    PutEditorBufferResponse,
+} from "#bindings";
 
 import { parseEditorPosition } from "#ui/utils/editor-position.ts";
 import { EditorWorkspace } from "#ui/features/editor/open-files/editor-workspace.ts";

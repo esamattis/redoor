@@ -20,8 +20,7 @@ import {
 } from "vitest";
 
 import type { Agent, ApiClient } from "#ui/api/api-client.ts";
-import type { SystemdLingerResponse } from "#bindings/SystemdLingerResponse";
-import type { SystemdScope } from "#bindings/SystemdScope";
+import type { SystemdLingerResponse, SystemdScope } from "#bindings";
 import { FakeAgent } from "./fake-agent";
 import { failureOf, journalMessages, openSystemdJournal } from './systemd-test-utils';
 import type { Failure } from './systemd-test-utils';

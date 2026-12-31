@@ -1,5 +1,4 @@
-import type { CopyExistingMode } from "#bindings/CopyExistingMode";
-import type { LsEntry } from "#bindings/LsEntry";
+import type { CopyExistingMode, LsEntry } from "#bindings";
 import { suggestAvailableFileName } from "#ui/features/files/file-name.ts";
 import { validatePathComponent } from "#ui/utils/path.ts";
 

@@ -11,15 +11,15 @@ use crate::http::{
 use axum::{
     Json,
     extract::{Path, State as AxumState},
-    response::{IntoResponse, Response},
+    response::Response,
 };
 use redoor_protocol::{
     api::{
         agents::{EchoRequest, EchoResponse},
-        files::{LsDirectoryResponse, LsFileResponse, MetadataResponse},
+        files::{LsDirectoryResponse, LsFileResponse, LsResponse, MetadataResponse},
         search::{FileSearchResponse, FindRequest},
     },
-    wire::request::LsResponse,
+    wire::request,
 };
 
 /// Route: `GET /api/v1/agents/{agent}/ls/{*path}`
@@ -27,12 +27,12 @@ pub(crate) async fn ls_agent_handler(
     ResolvedDevice(agent_id): ResolvedDevice,
     Path(AgentFilePath { path }): Path<AgentFilePath>,
     AxumState(state): AxumState<ServerState>,
-) -> Result<Response, ApiError> {
+) -> Result<Json<LsResponse>, ApiError> {
     let call = Ls {
         path: Some(absolute_path_from_url(path.unwrap_or_default())),
     };
-    Ok(match state.agents.call(&agent_id, call).await? {
-        LsResponse::Directory(listing) => Json(LsDirectoryResponse {
+    Ok(Json(match state.agents.call(&agent_id, call).await? {
+        request::LsResponse::Directory(listing) => LsResponse::Directory(LsDirectoryResponse {
             files: listing.files,
             path: listing.path,
             owner: listing.owner,
@@ -40,9 +40,8 @@ pub(crate) async fn ls_agent_handler(
             uid: listing.uid,
             gid: listing.gid,
             permissions: listing.permissions,
-        })
-        .into_response(),
-        LsResponse::File(file) => Json(LsFileResponse {
+        }),
+        request::LsResponse::File(file) => LsResponse::File(LsFileResponse {
             size: file.size,
             path: file.path,
             owner: file.owner,
@@ -51,9 +50,8 @@ pub(crate) async fn ls_agent_handler(
             gid: file.gid,
             permissions: file.permissions,
             executable: file.executable,
-        })
-        .into_response(),
-    })
+        }),
+    }))
 }
 
 /// Route: `POST /api/v1/agents/{agent}/find/{*path}` searches below one filesystem root and

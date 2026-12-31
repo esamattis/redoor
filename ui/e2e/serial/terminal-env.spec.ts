@@ -1,10 +1,12 @@
 // Serial: adds and removes a local device in the shared device list.
 import { expect, test } from "../fixtures";
 import type { APIRequestContext } from "../fixtures";
-import type { AgentInfoResponse } from "#bindings/AgentInfoResponse";
-import type { AgentListResponse } from "#bindings/AgentListResponse";
-import type { CreateLocalAgentResponse } from "#bindings/CreateLocalAgentResponse";
-import type { ManagedLocalAgentConfigurationResponse } from "#bindings/ManagedLocalAgentConfigurationResponse";
+import type {
+    AgentInfoResponse,
+    AgentListResponse,
+    CreateLocalAgentResponse,
+    ManagedLocalAgentConfigurationResponse,
+} from "#bindings";
 import { WEB_BASE_URL } from "../helpers";
 
 const ENV_LOCAL_AGENT = `playwright-terminal-env-${process.pid}`;

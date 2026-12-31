@@ -1,4 +1,4 @@
-import type { LanguageServerActivity } from "#bindings/LanguageServerActivity";
+import type { LanguageServerActivity } from "#bindings";
 
 /**
  * How long a server must work before the editor shows it. Checks run after nearly every pause

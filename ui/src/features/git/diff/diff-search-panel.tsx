@@ -50,8 +50,7 @@ import {
     isAnchoredMatch,
 } from "./diff-search-highlighter.ts";
 import type { DiffSearchAnchor } from "./diff-search-highlighter.ts";
-import type { GitDiffMode } from "#bindings/GitDiffMode";
-import type { GitDiffResult } from "#bindings/GitDiffResult";
+import type { GitDiffMode, GitDiffResult } from "#bindings";
 
 /**
  * Where the search reads one file's patch. A commit's patches arrive with the commit and a

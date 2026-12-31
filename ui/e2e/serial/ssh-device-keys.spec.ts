@@ -7,12 +7,14 @@ import { $ } from "zx";
 import { z } from "zod";
 import { expect, test } from "../fixtures";
 import type { APIRequestContext, Page } from "../fixtures";
-import type { AgentInfoResponse } from "#bindings/AgentInfoResponse";
-import type { AgentListResponse } from "#bindings/AgentListResponse";
-import type { ManagedSshAgentConfigurationResponse } from "#bindings/ManagedSshAgentConfigurationResponse";
-import type { SshHostKeyResponse } from "#bindings/SshHostKeyResponse";
-import type { SshKeyRemovalResponse } from "#bindings/SshKeyRemovalResponse";
-import type { SshKeyStatusResponse } from "#bindings/SshKeyStatusResponse";
+import type {
+    AgentInfoResponse,
+    AgentListResponse,
+    ManagedSshAgentConfigurationResponse,
+    SshHostKeyResponse,
+    SshKeyRemovalResponse,
+    SshKeyStatusResponse,
+} from "#bindings";
 import { WEB_BASE_URL, SERVER_HOME } from "../helpers";
 
 // Only the password user is used here: the integration tests enroll keys for `redoor`, and

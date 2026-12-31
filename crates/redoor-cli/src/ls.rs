@@ -3,8 +3,7 @@
 use anyhow::Result;
 use clap::Args;
 use jiff::{Timestamp, tz::TimeZone};
-use redoor_protocol::api::files::{LsDirectoryResponse, LsEntry, LsFileResponse, MetadataResponse};
-use serde::{Deserialize, Serialize};
+use redoor_protocol::api::files::{LsEntry, LsResponse, MetadataResponse};
 
 use super::{client::RemoteClient, copy::Location, credentials::CredentialStore};
 
@@ -18,20 +17,12 @@ pub(crate) struct PathArgs {
     json: bool,
 }
 
-/// The ls endpoint answers with a directory listing or, for a file path, the file itself.
-#[derive(Serialize, Deserialize)]
-#[serde(untagged)]
-enum Listing {
-    Directory(LsDirectoryResponse),
-    File(LsFileResponse),
-}
-
 /// Lists a directory like `ls -l`, or describes a single file.
 pub(crate) async fn ls(store: CredentialStore, args: PathArgs) -> Result<()> {
     let endpoint = Location::remote(&args.path).await?;
     let client = RemoteClient::load(&store).await?;
     client.ensure_agent_running(endpoint.agent.as_str()).await?;
-    let listing: Listing = client
+    let listing: LsResponse = client
         .get_json(&client.agent_path(&endpoint, "ls")?)
         .await?;
     if args.json {
@@ -39,14 +30,14 @@ pub(crate) async fn ls(store: CredentialStore, args: PathArgs) -> Result<()> {
         return Ok(());
     }
     match listing {
-        Listing::Directory(directory) => {
+        LsResponse::Directory(directory) => {
             let mut entries = directory.files;
             entries.sort_by(|left, right| left.name.cmp(&right.name));
             for entry in &entries {
                 println!("{}", format_entry(entry));
             }
         }
-        Listing::File(file) => {
+        LsResponse::File(file) => {
             println!(
                 "{:<9} {:>12}  {}",
                 "file",

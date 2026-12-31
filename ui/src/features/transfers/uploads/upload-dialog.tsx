@@ -36,7 +36,6 @@ import type {
     UploadSource,
 } from "./upload-plan.ts";
 import { describeDestinationEntries } from "#ui/features/transfers/destination-plan.ts";
-import { isLsDirectoryResponse } from "#ui/api/ls-response.ts";
 import { browserListingQueryOptions } from "#ui/features/files/file-queries.ts";
 import { vaultStatusQueryOptions } from "#ui/features/vault/vault-queries.ts";
 import { useUploads } from "./use-uploads.ts";
@@ -516,7 +515,7 @@ export function UploadDialog(props: {
     });
 
     const destination =
-        listing.data !== undefined && isLsDirectoryResponse(listing.data)
+        listing.data !== undefined && listing.data.type === "directory"
             ? describeDestinationEntries(listing.data.files)
             : null;
 

@@ -1,7 +1,6 @@
 import * as React from "react";
 import { KeyRound, LoaderCircle, Server, TerminalSquare } from "lucide-react";
-import type { CreateLocalAgentRequest } from "#bindings/CreateLocalAgentRequest";
-import type { CreateSshAgentRequest } from "#bindings/CreateSshAgentRequest";
+import type { CreateLocalAgentRequest, CreateSshAgentRequest } from "#bindings";
 import { Button } from "#ui/components/button.tsx";
 import { Checkbox } from "#ui/components/checkbox.tsx";
 import { Password } from "#ui/components/password.tsx";

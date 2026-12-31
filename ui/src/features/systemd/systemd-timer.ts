@@ -1,4 +1,4 @@
-import type { SystemdUnitSummary } from "#bindings/SystemdUnitSummary";
+import type { SystemdUnitSummary } from "#bindings";
 import { formatElapsed } from "#ui/features/agents/agent-time.ts";
 
 /**

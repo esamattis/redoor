@@ -1,7 +1,6 @@
 import { useMatch } from "@tanstack/react-router";
 
 import { AgentUnavailableError } from "#ui/features/agents/agent-unavailable.ts";
-import { isLsDirectoryResponse } from "#ui/api/ls-response.ts";
 
 /**
  * What the shell needs to know about the filesystem location on screen. The browser route's
@@ -74,7 +73,7 @@ export function useBrowserLocation(): BrowserLocation | null {
                 agentId: data.agentId,
                 path: data.path,
                 entry: lsResult
-                    ? isLsDirectoryResponse(lsResult)
+                    ? lsResult.type === "directory"
                         ? "directory"
                         : "file"
                     : null,

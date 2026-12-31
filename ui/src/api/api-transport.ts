@@ -1,6 +1,5 @@
 import { z } from "zod";
-import type { ErrorResponse } from "#bindings/ErrorResponse";
-import type { ApiErrorCode } from "#bindings/ApiErrorCode";
+import type { ApiErrorCode, ErrorResponse } from "#bindings";
 
 /** Every error code the server sends; the check below keeps it complete. */
 const API_ERROR_CODES = [

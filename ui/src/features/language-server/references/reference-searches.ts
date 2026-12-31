@@ -1,4 +1,4 @@
-import type { ContentGrepResponse } from "#bindings/ContentGrepResponse";
+import type { ContentGrepResponse } from "#bindings";
 import type { ResultPlace } from "#ui/features/search/use-restored-results.ts";
 import { HistoryEntryStore } from "#ui/state/history-entry-state.ts";
 import type { ReferenceAnswer, ReferenceRequest } from "./references.ts";

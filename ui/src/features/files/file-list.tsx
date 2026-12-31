@@ -13,9 +13,7 @@ import {
     Files,
     Search,
 } from "lucide-react";
-import type { LsEntry } from "#bindings/LsEntry";
-import type { MountPoint } from "#bindings/MountPoint";
-import type { GitDirectoryEntryState } from "#bindings/GitDirectoryEntryState";
+import type { GitDirectoryEntryState, LsEntry, MountPoint } from "#bindings";
 import type { Agent } from "#ui/api/api-client.ts";
 import { Button } from "#ui/components/button.tsx";
 import { Checkbox } from "#ui/components/checkbox.tsx";

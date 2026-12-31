@@ -1,5 +1,7 @@
-import type { ManagedLocalAgentConfigurationResponse } from "#bindings/ManagedLocalAgentConfigurationResponse";
-import type { ManagedSshAgentConfigurationResponse } from "#bindings/ManagedSshAgentConfigurationResponse";
+import type {
+    ManagedLocalAgentConfigurationResponse,
+    ManagedSshAgentConfigurationResponse,
+} from "#bindings";
 
 /** Distinguishes the two TOML-backed agent kinds the shared form can persist. */
 export type ManagedAgentKind = "local" | "ssh";

@@ -2,7 +2,7 @@ import * as React from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, useRouter } from "@tanstack/react-router";
 
-import type { CurrentUserResponse } from "#bindings/CurrentUserResponse";
+import type { CurrentUserResponse } from "#bindings";
 import { ApiError } from "#ui/api/api-transport.ts";
 import { currentUserQueryOptions } from "./account-queries.ts";
 

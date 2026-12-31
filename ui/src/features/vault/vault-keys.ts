@@ -7,17 +7,19 @@
  * Raw vault key bytes only appear where a flow needs to wrap the key again (creation, adding
  * a slot, rotation); callers wipe them as soon as the flow ends.
  */
-import type { CreateVaultRequest } from "#bindings/CreateVaultRequest";
-import type { VaultFileHeader } from "#bindings/VaultFileHeader";
-import type { VaultObjectKind } from "#bindings/VaultObjectKind";
-import type { SshKeyVaultSeal } from "#bindings/SshKeyVaultSeal";
-import type { VaultKdfParams } from "#bindings/VaultKdfParams";
-import type { VaultKeyEntry } from "#bindings/VaultKeyEntry";
-import type { VaultSlot } from "#bindings/VaultSlot";
-import type { VaultSlotInput } from "#bindings/VaultSlotInput";
-import type { VaultUnlockMaterialResponse } from "#bindings/VaultUnlockMaterialResponse";
-import type { RotateVaultRequest } from "#bindings/RotateVaultRequest";
-import type { DestroyVaultKeyRequest } from "#bindings/DestroyVaultKeyRequest";
+import type {
+    CreateVaultRequest,
+    DestroyVaultKeyRequest,
+    RotateVaultRequest,
+    SshKeyVaultSeal,
+    VaultFileHeader,
+    VaultKdfParams,
+    VaultKeyEntry,
+    VaultObjectKind,
+    VaultSlot,
+    VaultSlotInput,
+    VaultUnlockMaterialResponse,
+} from "#bindings";
 import type { VaultWriteKeys } from "#ui/api/api-client.ts";
 import {
     authVerifier,

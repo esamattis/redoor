@@ -2,11 +2,10 @@
 
 use crate::identity::ServerBuildMode;
 use serde::{Deserialize, Serialize};
-use ts_rs::TS;
+use specta::Type;
 
 /// Server identity and authenticated agent bootstrap settings shown on the UI home page.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct ServerInfoResponse {
     /// Filesystem and service namespace selected by `REDOOR_APP_NAME`.
     pub app_name: String,
@@ -50,15 +49,13 @@ pub struct ServerInfoResponse {
 }
 
 /// Confirms a server or agent accepted a restart request before its connection closes.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct RestartResponse {
     pub restarting: bool,
 }
 
 /// Selects the release `POST /api/v1/server/upgrade` installs over the server binary.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, Type)]
 pub struct ServerUpgradeRequest {
     /// Release tag such as `v1.3.1`; the latest published release when absent.
     #[serde(default)]
@@ -66,8 +63,7 @@ pub struct ServerUpgradeRequest {
 }
 
 /// Reports a finished install; the server restarts itself right after answering.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct ServerUpgradeResponse {
     /// Output of `install.sh`, naming the release and where it was installed.
     pub output: String,
@@ -76,8 +72,7 @@ pub struct ServerUpgradeResponse {
 }
 
 /// One local process that ran the replaced binary.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct UpgradeProcessReport {
     /// Process ID, which an in-place restart keeps.
     pub pid: u32,
@@ -88,8 +83,7 @@ pub struct UpgradeProcessReport {
 }
 
 /// What an upgrade did with one process running the replaced binary.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum UpgradeProcessOutcome {
     /// It runs the new binary.

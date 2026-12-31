@@ -5,9 +5,11 @@ import {
 } from "@tanstack/react-query";
 import type { Mutation } from "@tanstack/react-query";
 
-import type { LanguageServerInfo } from "#bindings/LanguageServerInfo";
-import type { LanguageServerList } from "#bindings/LanguageServerList";
-import type { LanguageServerTimeouts } from "#bindings/LanguageServerTimeouts";
+import type {
+    LanguageServerInfo,
+    LanguageServerList,
+    LanguageServerTimeouts,
+} from "#bindings";
 import type { Agent } from "#ui/api/api-client.ts";
 import { startRequest } from "#ui/features/language-server/config/config.ts";
 import { invalidateLanguageServers } from "./queries.ts";

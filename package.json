@@ -11,7 +11,7 @@
         }
     },
     "imports": {
-        "#bindings/*": "./bindings/*.ts",
+        "#bindings": "./bindings.ts",
         "#error-utils": "./error-utils.ts",
         "#test-ports": "./test-ports.ts",
         "#ui/*": "./ui/src/*"

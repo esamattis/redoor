@@ -1,6 +1,8 @@
-import type { SystemdPathStatusResponse } from "#bindings/SystemdPathStatusResponse";
-import type { SystemdScope } from "#bindings/SystemdScope";
-import type { SystemdSupport } from "#bindings/SystemdSupport";
+import type {
+    SystemdPathStatusResponse,
+    SystemdScope,
+    SystemdSupport,
+} from "#bindings";
 import { isSystemdUnitPath } from "#ui/features/highlighting/systemd-language.ts";
 
 /**

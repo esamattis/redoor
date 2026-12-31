@@ -6,7 +6,7 @@
 //! of its own, made after the file is on screen, so opening a file never waits for Git.
 
 use serde::{Deserialize, Serialize};
-use ts_rs::TS;
+use specta::Type;
 
 /// Most JSON-encoded bytes the index and HEAD texts may take together. Each side is already
 /// limited to the editor's 2 MiB, but escaping can grow control characters sixfold, and the
@@ -14,10 +14,8 @@ use ts_rs::TS;
 pub const MAX_GIT_FILE_BASES_ENCODED_BYTES: usize = 8 * 1024 * 1024;
 
 /// The texts a file's lines are compared with, or why the file has none.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(tag = "status", rename_all = "snake_case")]
-#[ts(tag = "status", rename_all = "snake_case")]
 pub enum GitFileBasesResponse {
     /// The file is not in a Git worktree. Not an error, because the editor may ask about a
     /// file whose repository went away since the page was loaded.
@@ -44,10 +42,8 @@ pub enum GitFileBasesResponse {
 
 /// The committed side of the comparison. Usually nothing is staged, so the committed text
 /// equals the staged one and is not sent a second time.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(tag = "type", rename_all = "snake_case")]
-#[ts(tag = "type", rename_all = "snake_case")]
 pub enum GitHeadBase {
     /// HEAD holds exactly the staged version (or neither has the file), so nothing is staged.
     SameAsIndex,

@@ -4,9 +4,11 @@ import type { QueryKey, UseQueryResult } from "@tanstack/react-query";
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
 import { FolderOpen } from "lucide-react";
 
-import type { ContentGrepResponse } from "#bindings/ContentGrepResponse";
-import type { FileSearchResponse } from "#bindings/FileSearchResponse";
-import type { GitContextResponse } from "#bindings/GitContextResponse";
+import type {
+    ContentGrepResponse,
+    FileSearchResponse,
+    GitContextResponse,
+} from "#bindings";
 import type { Agent } from "#ui/api/api-client.ts";
 import { getImmediateParentPath } from "#ui/utils/path.ts";
 import { Dialog } from "#ui/components/dialog.tsx";

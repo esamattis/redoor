@@ -53,13 +53,15 @@ import {
 import { cn } from "#ui/utils/cn.ts";
 import { countPatchLines } from "#ui/features/git/diff/diff-parse.ts";
 import { getErrorMessage } from "#ui/utils/error.ts";
-import type { GitCommitDiffResponse } from "#bindings/GitCommitDiffResponse";
-import type { GitCommitFileChange } from "#bindings/GitCommitFileChange";
-import type { GitCommitRange } from "#bindings/GitCommitRange";
-import type { GitCommitSummary } from "#bindings/GitCommitSummary";
-import type { GitRevisionEntry } from "#bindings/GitRevisionEntry";
-import type { GitTreeEntry } from "#bindings/GitTreeEntry";
-import type { LsEntry } from "#bindings/LsEntry";
+import type {
+    GitCommitDiffResponse,
+    GitCommitFileChange,
+    GitCommitRange,
+    GitCommitSummary,
+    GitRevisionEntry,
+    GitTreeEntry,
+    LsEntry,
+} from "#bindings";
 
 /**
  * Marks the page as a read-only view of history, directly below the breadcrumbs, so it is

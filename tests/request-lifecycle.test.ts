@@ -1,12 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
 
-import type { ContentGrepResponse } from "#bindings/ContentGrepResponse";
-import type { FileSearchResponse } from "#bindings/FileSearchResponse";
-import type { GitDirectoryEntriesResponse } from "#bindings/GitDirectoryEntriesResponse";
-import type { GitFileBasesResponse } from "#bindings/GitFileBasesResponse";
-import type { GitStatusResponse } from "#bindings/GitStatusResponse";
-import type { GitWorktreeStatusResponse } from "#bindings/GitWorktreeStatusResponse";
-import type { MetadataResponse } from "#bindings/MetadataResponse";
+import type { ContentGrepResponse, FileSearchResponse, GitDirectoryEntriesResponse, GitFileBasesResponse, GitStatusResponse, GitWorktreeStatusResponse, MetadataResponse } from "#bindings";
 import type { Agent, ApiClient } from "#ui/api/api-client.ts";
 import { FakeAgent } from './fake-agent';
 import type { StreamFrame } from './fake-agent';

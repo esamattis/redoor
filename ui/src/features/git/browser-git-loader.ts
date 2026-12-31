@@ -9,7 +9,7 @@ import {
     refreshCachedGitDiffs,
 } from "./git-queries.ts";
 import type { QueryContext } from "#ui/api/query-cache.ts";
-import type { GitContextResponse } from "#bindings/GitContextResponse";
+import type { GitContextResponse } from "#bindings";
 
 /**
  * Loads what the worktree Git view is about to show: a list when a Git tab is open,

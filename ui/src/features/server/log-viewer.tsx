@@ -4,10 +4,12 @@ import { z } from "zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 
-import type { Level } from "#bindings/Level";
-import type { LogEntry } from "#bindings/LogEntry";
-import type { LogEvent } from "#bindings/LogEvent";
-import type { LoggingLevelResponse } from "#bindings/LoggingLevelResponse";
+import type {
+    Level,
+    LogEntry,
+    LogEvent,
+    LoggingLevelResponse,
+} from "#bindings";
 import { Button } from "#ui/components/button.tsx";
 import { Checkbox } from "#ui/components/checkbox.tsx";
 import { CopyableCodeRow } from "#ui/components/copyable-code-row.tsx";

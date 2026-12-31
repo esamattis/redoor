@@ -8,9 +8,11 @@ import type {
 import type { EditorView, ViewUpdate } from "@codemirror/view";
 import { MutationObserver } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
-import type { DeleteEditorBufferResponse } from "#bindings/DeleteEditorBufferResponse";
-import type { PutEditorBufferRequest } from "#bindings/PutEditorBufferRequest";
-import type { PutEditorBufferResponse } from "#bindings/PutEditorBufferResponse";
+import type {
+    DeleteEditorBufferResponse,
+    PutEditorBufferRequest,
+    PutEditorBufferResponse,
+} from "#bindings";
 import type { ApiClient } from "#ui/api/api-client.ts";
 import { HistoryEntryStore } from "#ui/state/history-entry-state.ts";
 import { ExternalStore } from "#ui/utils/external-store.ts";

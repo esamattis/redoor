@@ -1,4 +1,4 @@
-import type { SystemdScope } from "#bindings/SystemdScope";
+import type { SystemdScope } from "#bindings";
 
 /** The device sub-pages a device link can open, besides the file browser. */
 type DevicePage =

@@ -9,10 +9,12 @@ import {
     ShieldCheck,
 } from "lucide-react";
 
-import type { EnrollSshKeyRequest } from "#bindings/EnrollSshKeyRequest";
-import type { ManualSshKeyResponse } from "#bindings/ManualSshKeyResponse";
-import type { PrepareManualSshKeyRequest } from "#bindings/PrepareManualSshKeyRequest";
-import type { SshHostKeyResponse } from "#bindings/SshHostKeyResponse";
+import type {
+    EnrollSshKeyRequest,
+    ManualSshKeyResponse,
+    PrepareManualSshKeyRequest,
+    SshHostKeyResponse,
+} from "#bindings";
 import type { ApiClient } from "#ui/api/api-client.ts";
 import { Button } from "#ui/components/button.tsx";
 import { CopyableCodeRow } from "#ui/components/copyable-code-row.tsx";

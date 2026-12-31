@@ -14,8 +14,7 @@ import {
     Upload,
 } from "lucide-react";
 
-import type { VaultSummary } from "#bindings/VaultSummary";
-import type { VaultSlotSummary } from "#bindings/VaultSlotSummary";
+import type { VaultSlotSummary, VaultSummary } from "#bindings";
 import { Button } from "#ui/components/button.tsx";
 import { DetailCard } from "#ui/components/detail-card.tsx";
 import { IconButton } from "#ui/components/icon-button.tsx";

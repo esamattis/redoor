@@ -1,4 +1,4 @@
-import type { AgentInfoResponse } from "#bindings/AgentInfoResponse";
+import type { AgentInfoResponse } from "#bindings";
 
 /** Builds a complete inventory entry so tests only spell out the fields they vary. */
 export function agentInfo(
