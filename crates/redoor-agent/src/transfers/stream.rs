@@ -150,6 +150,15 @@ impl StreamWriter {
         true
     }
 
+    /// Sends what one read of a process's stderr returned, marked so the server can tell it
+    /// from stdout.
+    ///
+    /// The bytes become a single frame, so they must fit into one.
+    pub(crate) async fn send_stderr(&mut self, data: impl Into<Bytes>) -> bool {
+        self.send_chunk(StreamChunk::stderr(self.request_id, data))
+            .await
+    }
+
     /// Sends one empty, non-final frame.
     ///
     /// A command that validates its input before it streams sends this once validation

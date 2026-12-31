@@ -419,11 +419,7 @@ mod tests {
 
     /// One agent frame of the stream.
     fn frame(request_id: RequestId, data: &[u8], is_last: bool) -> StreamChunk {
-        StreamChunk {
-            request_id,
-            is_last,
-            data: bytes::Bytes::copy_from_slice(data),
-        }
+        StreamChunk::data(request_id, data.to_vec(), is_last)
     }
 
     /// Dropping an unfinished stream cancels its agent worker; a finished one does not.

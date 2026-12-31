@@ -27,7 +27,7 @@ import { approveAgent } from "./agent-approval-utils";
 import { ApiClient } from "#ui/api/api-client.ts";
 
 /** Subprotocol of the agent websocket that this helper speaks. */
-export const AGENT_PROTOCOL = "redoor.v8";
+export const AGENT_PROTOCOL = "redoor.v9";
 
 /** Path of the single agent websocket endpoint. */
 export const AGENT_WS_PATH = "/api/v1/agent/ws";
@@ -37,6 +37,9 @@ const STREAM_HEADER_SIZE = 9;
 
 /** Flag bit marking the final frame of a successful stream; failures are reported by the result. */
 const FLAG_FIN = 0x01;
+
+/** Flag bit marking process output that came from stderr; without it the frame is stdout. */
+const FLAG_STDERR = 0x02;
 
 /**
  * One HMAC of the mutual token proof, in the encoding of `redoor_protocol::wire::agent_auth`:
@@ -607,7 +610,7 @@ export class FakeAgent {
     sendStreamFrame(
         stream: number,
         data: Buffer,
-        flags: { last?: boolean } = {},
+        flags: { last?: boolean; stderr?: boolean } = {},
     ): void {
         this.control.send(encodeStreamFrame(stream, data, flags));
     }
@@ -640,12 +643,16 @@ export type StreamFrame = {
 export function encodeStreamFrame(
     stream: number,
     data: Buffer,
-    flags: { last?: boolean } = {},
+    flags: { last?: boolean; stderr?: boolean } = {},
 ): Buffer {
     const header = Buffer.alloc(STREAM_HEADER_SIZE);
 
     header.writeBigUInt64LE(BigInt(stream), 0);
-    header.writeUInt8(flags.last === true ? FLAG_FIN : 0, 8);
+    header.writeUInt8(
+        (flags.last === true ? FLAG_FIN : 0) |
+            (flags.stderr === true ? FLAG_STDERR : 0),
+        8,
+    );
 
     return Buffer.concat([header, data]);
 }

@@ -5,6 +5,9 @@
 //! terminals, language servers and log streams get their own ids from the same
 //! per-connection id space.
 //!
+//! Process output is the only stream with two sources: its stderr frames carry the `STDERR`
+//! flag, so both pipes share one ordered stream of raw bytes.
+//!
 //! A stream that completes ends with a `FIN` frame. A request stream that fails simply stops:
 //! its result, which always follows the stream's data, carries the error.
 
@@ -36,6 +39,8 @@ pub const SMALL_PAYLOAD_COPY_BYTES: usize = 32 * 1024;
 
 /// Flag bit marking the final frame of a completed stream.
 const FLAG_FIN: u8 = 0x01;
+/// Flag bit marking process output that came from stderr; without it the frame is stdout.
+const FLAG_STDERR: u8 = 0x02;
 
 /// Non-terminal frames a receiver initially allows in flight per request or log stream.
 ///
@@ -67,6 +72,8 @@ pub struct StreamChunk {
     pub request_id: RequestId,
     /// FIN: the stream completed and no frame of it follows.
     pub is_last: bool,
+    /// STDERR: the payload is what a process wrote to stderr. Only execution output sets it.
+    pub is_stderr: bool,
     /// Payload bytes; shared rather than owned so frames move between the socket, queues and
     /// HTTP bodies without copying.
     pub data: Bytes,
@@ -81,7 +88,19 @@ impl StreamChunk {
         Self {
             request_id,
             is_last,
+            is_stderr: false,
             data: data.into(),
+        }
+    }
+
+    /// A non-final data frame of what a process wrote to stderr.
+    ///
+    /// Separate from [`StreamChunk::data`] so the streams without a second pipe need not
+    /// mention it.
+    pub fn stderr(request_id: RequestId, data: impl Into<Bytes>) -> Self {
+        Self {
+            is_stderr: true,
+            ..Self::data(request_id, data, false)
         }
     }
 
@@ -97,7 +116,9 @@ impl StreamChunk {
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut bytes = Vec::with_capacity(HEADER_SIZE + self.data.len());
         bytes.extend_from_slice(&self.request_id.to_le_bytes());
-        bytes.push(if self.is_last { FLAG_FIN } else { 0 });
+        let fin = if self.is_last { FLAG_FIN } else { 0 };
+        let stderr = if self.is_stderr { FLAG_STDERR } else { 0 };
+        bytes.push(fin | stderr);
         bytes.extend_from_slice(&self.data);
         bytes
     }
@@ -123,7 +144,7 @@ impl StreamChunk {
             bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
         ]);
         let flags = bytes[8];
-        if flags & !FLAG_FIN != 0 {
+        if flags & !(FLAG_FIN | FLAG_STDERR) != 0 {
             bail!("Unknown frame flags: 0x{flags:02x}");
         }
         let payload = &bytes[HEADER_SIZE..];
@@ -135,6 +156,7 @@ impl StreamChunk {
         Ok(Self {
             request_id,
             is_last: flags & FLAG_FIN != 0,
+            is_stderr: flags & FLAG_STDERR != 0,
             data,
         })
     }
@@ -167,11 +189,12 @@ impl StreamChunk {
 mod tests {
     use super::*;
 
-    /// Verifies data and FIN frames survive the round trip.
+    /// Verifies data, stderr and FIN frames survive the round trip.
     #[test]
     fn frames_round_trip() {
         for frame in [
             StreamChunk::data(RequestId::new(123), vec![1, 2, 3], false),
+            StreamChunk::stderr(RequestId::new(123), vec![0, 0xff]),
             StreamChunk::data(RequestId::new(u64::MAX), Vec::new(), true),
             StreamChunk::data(
                 RequestId::new(7),
@@ -193,6 +216,9 @@ mod tests {
         let bytes = StreamChunk::data(RequestId::new(0x0102), vec![9], true).to_bytes();
         // Little-endian stream id, then FIN, then the payload.
         assert_eq!(bytes, vec![0x02, 0x01, 0, 0, 0, 0, 0, 0, 0x01, 9]);
+        let bytes = StreamChunk::stderr(RequestId::new(1), vec![9]).to_bytes();
+        // Stderr has its own bit, so it can never read as the end of the stream.
+        assert_eq!(bytes, vec![1, 0, 0, 0, 0, 0, 0, 0, 0x02, 9]);
     }
 
     /// Verifies malformed frames are rejected instead of misread.
@@ -202,7 +228,7 @@ mod tests {
         assert!(StreamChunk::from_bytes(Bytes::from_static(&[0; 8])).is_err());
         // An unknown flag bit means a corrupt sender; failures travel in results instead.
         let mut bytes = vec![0; HEADER_SIZE];
-        bytes[8] = 0x02;
+        bytes[8] = 0x04;
         assert!(StreamChunk::from_bytes(Bytes::from(bytes)).is_err());
         // Oversized payloads would defeat the per-frame memory bound.
         assert!(

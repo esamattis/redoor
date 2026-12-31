@@ -31,7 +31,7 @@ use super::{
         RunCommandArgs, RunMode, SearchContentsArgs, SearchPathsArgs, TransferArgs, WriteFileArgs,
         parse, search_seconds,
     },
-    command_output::{self, LineAssembler},
+    command_output,
     error::McpError,
     generated_schema,
     operations::{Operation, OperationRecord, OperationRegistry, Pipe, SpoolState},
@@ -542,10 +542,9 @@ async fn run_command(
 
 /// Drains output under backpressure even after the retention quota is exhausted.
 ///
-/// The agent's NDJSON lines are decoded here, so the spools hold each pipe's raw bytes and
-/// readers never parse or base64-decode. The agent sends the exit status as its result after
-/// the output, so the output is read to its end first and the status is then taken from the
-/// terminal lane.
+/// The frames carry each pipe's raw bytes, which go to its spool as they are. The agent
+/// sends the exit status as its result after the output, so the output is read to its end
+/// first and the status is then taken from the terminal lane.
 async fn drain_execution(
     operations: OperationRegistry,
     record: Operation,
@@ -553,8 +552,6 @@ async fn drain_execution(
     mut terminal: tokio::sync::watch::Receiver<Option<ExecEvent>>,
     limit: usize,
 ) {
-    let mut lines = LineAssembler::default();
-    let mut ended = false;
     // Once the operation is failed its spools are final: startup only distrusts the rings of
     // active work, so a failed record must never see another in-place ring write. Output is
     // still drained afterwards, only no longer retained.
@@ -573,13 +570,14 @@ async fn drain_execution(
         if !retaining {
             continue;
         }
-        ended |= chunk.is_last;
-        let decoded = match lines.push(&chunk.data) {
-            Ok(decoded) => decoded,
-            Err(error) => return fail_output(&operations, &record, output, error).await,
+        let data = Vec::from(chunk.data);
+        let (stdout, stderr) = if chunk.is_stderr {
+            (Vec::new(), data)
+        } else {
+            (data, Vec::new())
         };
         if operations
-            .append_output(&record, decoded.stdout, decoded.stderr, limit)
+            .append_output(&record, stdout, stderr, limit)
             .await
             .is_err()
         {
@@ -588,9 +586,6 @@ async fn drain_execution(
                 .lock_and_change(|record| record.state = "failed".to_string())
                 .await;
         }
-    }
-    if ended && let Err(error) = lines.finish() {
-        return fail_output(&operations, &record, output, error).await;
     }
     let event = loop {
         let current = terminal.borrow_and_update().clone();
@@ -612,30 +607,6 @@ async fn drain_execution(
             if current.terminal.is_none() {
                 current.state = "unknown".to_string();
             }
-        })
-        .await;
-}
-
-/// Ends an execution whose output stream broke the line protocol.
-///
-/// Dropping the still armed stream cancels the agent's process, since output that can no
-/// longer be decoded must not keep running unobserved.
-async fn fail_output(
-    operations: &OperationRegistry,
-    record: &Operation,
-    output: OutputStream,
-    error: String,
-) {
-    drop(output);
-    redoor_core::log!(
-        redoor_protocol::wire::log::Level::Error,
-        "Failing MCP command with invalid output: {error}"
-    );
-    let _ = operations
-        .update(record, |current| {
-            current.state = "failed".to_string();
-            current.remote_id = None;
-            current.terminal = Some(json!({"reason":"invalid_output","error":error}));
         })
         .await;
 }

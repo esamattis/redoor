@@ -6,13 +6,19 @@ use crate::transfers::stream::StreamWriter;
 use redoor_protocol::{
     ids::RequestId,
     wire::{
-        exec::{ExecEvent, ExecOutput, ExecRequest},
+        exec::{ExecEvent, ExecRequest},
         request,
     },
 };
 use std::{os::unix::process::ExitStatusExt, process::Stdio};
 use tokio::io::AsyncReadExt;
 use tokio_util::sync::CancellationToken;
+
+/// Largest single pipe read, each of which becomes one stream frame.
+///
+/// The server turns every frame into one NDJSON record and `redoor remote exec` refuses
+/// records over 64 KiB, so this must stay well below the frame size.
+const MAX_READ: usize = 8192;
 
 /// Owns the process group so disconnect, timeout and dropped tasks also stop descendants.
 struct ProcessGroup(i32);
@@ -27,24 +33,12 @@ impl Drop for ProcessGroup {
     }
 }
 
-/// Holds stream ordering while each event remains small enough for one bounded HTTP record.
+/// Keeps both pipes on one stream, so their reads reach the server in the order they were made.
 struct ExecWorker {
     stream: StreamWriter,
 }
 
 impl ExecWorker {
-    /// Sends one read as its own NDJSON line rather than collecting process output.
-    ///
-    /// The line is encoded straight from the borrowed read buffer into one exactly sized
-    /// allocation, which then moves into the stream frame without another copy.
-    async fn send(&mut self, event: ExecOutput<'_>) -> anyhow::Result<()> {
-        anyhow::ensure!(
-            self.stream.send(event.ndjson_line(), false).await,
-            "Execution output connection closed"
-        );
-        Ok(())
-    }
-
     /// Reads both pipes fairly and waits for their EOF before reporting exit, retaining trailing bytes.
     async fn output(&mut self, child: &mut tokio::process::Child) -> anyhow::Result<ExecEvent> {
         let mut stdout = child
@@ -55,30 +49,27 @@ impl ExecWorker {
             .stderr
             .take()
             .ok_or_else(|| anyhow::anyhow!("Missing stderr pipe"))?;
-        let mut out = [0u8; ExecOutput::MAX_READ];
-        let mut err = [0u8; ExecOutput::MAX_READ];
+        let mut out = [0u8; MAX_READ];
+        let mut err = [0u8; MAX_READ];
         let (mut out_open, mut err_open) = (true, true);
         while out_open || err_open {
             let event = tokio::select! {
                 count = stdout.read(&mut out), if out_open => (true, count?),
                 count = stderr.read(&mut err), if err_open => (false, count?),
             };
-            match event {
-                (true, 0) => out_open = false,
-                (false, 0) => err_open = false,
-                (true, count) => {
-                    self.send(ExecOutput::Stdout {
-                        data: &out[..count],
-                    })
-                    .await?
+            let sent = match event {
+                (true, 0) => {
+                    out_open = false;
+                    continue;
                 }
-                (false, count) => {
-                    self.send(ExecOutput::Stderr {
-                        data: &err[..count],
-                    })
-                    .await?
+                (false, 0) => {
+                    err_open = false;
+                    continue;
                 }
-            }
+                (true, count) => self.stream.send(out[..count].to_vec(), false).await,
+                (false, count) => self.stream.send_stderr(err[..count].to_vec()).await,
+            };
+            anyhow::ensure!(sent, "Execution output connection closed");
         }
         let status = child.wait().await?;
         Ok(ExecEvent::Exit {
@@ -136,7 +127,7 @@ impl ExecWorker {
     }
 }
 
-/// Runs one process, streams its output events and returns the exit event as the result.
+/// Runs one process, streams its raw output and returns the exit event as the result.
 ///
 /// The output stream ends with `FIN` once the process is done, and the exit status follows it
 /// as the command's result on the same lane, so the server has all output when it learns the
@@ -210,26 +201,24 @@ mod tests {
     /// Verifies output, then FIN, with the real exit status carried by the result.
     #[tokio::test]
     async fn output_ends_with_fin_and_the_result_carries_the_exit_status() {
-        let (frames, reply) = run_recorded(shell("printf hi; exit 37"), false).await;
+        let (frames, reply) =
+            run_recorded(shell(r"printf 'hi\377'; printf err >&2; exit 37"), false).await;
 
         let last = frames.last().and_then(OutboundFrame::as_stream).unwrap();
-        // FIN is the last frame of the stream, after every output event.
+        // FIN is the last frame of the stream, after all output.
         assert!(last.is_last && last.data.is_empty());
-        let output: Vec<u8> = frames[..frames.len() - 1]
-            .iter()
-            .filter_map(OutboundFrame::as_stream)
-            .flat_map(|chunk| chunk.data.clone())
-            .collect();
-        let stdout: Vec<u8> = std::str::from_utf8(&output)
-            .unwrap()
-            .lines()
-            .flat_map(|line| match serde_json::from_str(line).unwrap() {
-                ExecEvent::Stdout { data } => data,
-                _ => Vec::new(),
-            })
-            .collect();
-        // The output events precede FIN on the same lane and decode back to the raw bytes.
-        assert_eq!(stdout, b"hi");
+        let pipe = |is_stderr: bool| -> Vec<u8> {
+            frames
+                .iter()
+                .filter_map(OutboundFrame::as_stream)
+                .filter(|chunk| chunk.is_stderr == is_stderr)
+                .flat_map(|chunk| chunk.data.clone())
+                .collect()
+        };
+        // The frames carry the raw bytes, including ones that are not UTF-8.
+        assert_eq!(pipe(false), b"hi\xff");
+        // Stderr is marked, so it never mixes with stdout.
+        assert_eq!(pipe(true), b"err");
         // The nonzero status reaches the server as the result, not as stream data.
         assert!(matches!(
             exit_event(reply),

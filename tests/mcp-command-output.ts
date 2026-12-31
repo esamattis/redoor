@@ -1,13 +1,19 @@
-import { expect, it } from "vitest";
+import { expect, it, onTestFinished } from "vitest";
 
+import { FakeAgent } from "./fake-agent";
 import { createMcpTestClient } from './mcp-client';
 import type { JsonObject } from './mcp-client';
 
 /** The live MCP fixture the command output tests run against. */
 type McpCommandOutputFixture = {
     endpoint: string;
-    /** Creates a fresh operator token, since paging spends the per-token request budget. */
-    createToken: () => Promise<string>;
+    /** Port a fake agent connects to. */
+    serverPort: number;
+    /**
+     * Creates a fresh operator token, since paging spends the per-token request budget. It
+     * reaches the fixture's own devices unless `devices` names others.
+     */
+    createToken: (devices?: string[]) => Promise<string>;
     device: string;
     cwd: string;
 };
@@ -180,4 +186,47 @@ err line
             binary: true,
         });
     }, 30_000);
+
+    it("joins characters split between output frames on each pipe", async () => {
+        const agentName = "mcp-split-output";
+
+        // A fake agent decides where the frames are cut, which a real pipe does not allow.
+        const fake = await FakeAgent.connect({
+            serverPort: options.serverPort,
+            agentName,
+        });
+
+        onTestFinished(() => fake.close());
+
+        const client = createMcpTestClient({
+            endpoint: options.endpoint,
+            token: await options.createToken([agentName]),
+        });
+
+        const result = client.callTool("run_command", {
+            device_id: agentName,
+            argv: ["split"],
+            cwd: "/tmp",
+        });
+
+        const { id } = await fake.nextCommand("Exec");
+        const stdout = Buffer.from("a€");
+        const stderr = Buffer.from("é!");
+
+        // The stderr frames arrive in the middle of the stdout character.
+        fake.sendStreamFrame(id, stdout.subarray(0, 2));
+        fake.sendStreamFrame(id, stderr.subarray(0, 1), { stderr: true });
+        fake.sendStreamFrame(id, stdout.subarray(2));
+        fake.sendStreamFrame(id, stderr.subarray(1), { stderr: true });
+        fake.sendStreamFrame(id, Buffer.alloc(0), { last: true });
+        fake.respond(id, { type: "exit", code: 0, signal: null });
+
+        // Each pipe is joined on its own before decoding, so no character is damaged.
+        expect((await result).result.structuredContent).toMatchObject({
+            state: "completed",
+            stdout: "a€",
+            stderr: "é!",
+            binary: false,
+        });
+    });
 }

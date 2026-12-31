@@ -87,7 +87,6 @@ fn server_termination() -> Value {
         json!({
             "reason": one_of(json!([
                 "admission_failed",
-                "invalid_output",
                 "server_restarted_before_terminal_acknowledgement"
             ])),
             "error": text(),

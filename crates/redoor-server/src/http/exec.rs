@@ -12,7 +12,10 @@ use axum::{
 use redoor_protocol::{
     api::exec::CancelExecutionResponse,
     ids::RequestId,
-    wire::exec::{ExecEvent, ExecRequest},
+    wire::{
+        exec::{ExecEvent, ExecRequest},
+        stream::StreamChunk,
+    },
 };
 
 /// Cancels process output through its own resource while file-transfer history stays file-only.
@@ -50,14 +53,28 @@ pub(crate) async fn exec_handler(
         .unwrap())
 }
 
-/// Serializes one terminal event as an NDJSON line.
+/// Serializes one event as an NDJSON line.
 fn ndjson_line(event: &ExecEvent) -> bytes::Bytes {
     let mut data = serde_json::to_vec(event).expect("execution events always serialize");
     data.push(b'\n');
     bytes::Bytes::from(data)
 }
 
-/// Streams the output events, then the exit event from the terminal lane.
+/// Wraps the raw process output of one frame in the event HTTP consumers read; `None` for a
+/// frame without output, such as the empty `FIN`.
+fn output_event(chunk: StreamChunk) -> Option<ExecEvent> {
+    if chunk.data.is_empty() {
+        return None;
+    }
+    let data = chunk.data.into();
+    Some(if chunk.is_stderr {
+        ExecEvent::Stderr { data }
+    } else {
+        ExecEvent::Stdout { data }
+    })
+}
+
+/// Streams one output event per frame, then the exit event from the terminal lane.
 ///
 /// The agent sends the exit status as its result after the output, so the body reads the
 /// output to its end (`FIN`, or a cancel that stopped it) without losing trailing events and
@@ -69,7 +86,11 @@ fn execution_body(
     let stream = async_stream::stream! {
         while let Some(item) = output.recv().await {
             match item {
-                Ok(chunk) => yield Ok(chunk.data),
+                Ok(chunk) => {
+                    if let Some(event) = output_event(chunk) {
+                        yield Ok(ndjson_line(&event));
+                    }
+                }
                 Err(error) => {
                     yield Err(std::io::Error::other(error.0.message));
                     return;
@@ -101,7 +122,6 @@ fn execution_body(
 mod tests {
     use super::*;
     use crate::actors::router::{ConnectionStreams, spawn_router};
-    use redoor_protocol::wire::{exec::ExecEvent, stream::StreamChunk};
 
     /// A slow HTTP consumer can have buffered output when the exit status arrives.
     #[tokio::test]
@@ -112,13 +132,10 @@ mod tests {
         );
         let streams = ConnectionStreams::new(agent.clone());
         let receiver = streams.open_detached(RequestId::new(1));
-        let output = ExecEvent::Stdout {
-            data: b"trailing output".to_vec(),
-        };
-        let mut data = serde_json::to_vec(&output).unwrap();
-        data.push(b'\n');
-        streams.deliver(StreamChunk::data(RequestId::new(1), data, false));
-        streams.deliver(StreamChunk::data(RequestId::new(1), Vec::new(), true));
+        let id = RequestId::new(1);
+        streams.deliver(StreamChunk::data(id, vec![0xfb, 0xff, b'h', b'i'], false));
+        streams.deliver(StreamChunk::stderr(id, b"err".to_vec()));
+        streams.deliver(StreamChunk::data(id, Vec::new(), true));
         let (terminal, terminal_receiver) = tokio::sync::watch::channel(None);
         terminal.send_replace(Some(ExecEvent::TimedOut));
         let (router, task) = spawn_router();
@@ -126,15 +143,15 @@ mod tests {
         let bytes = axum::body::to_bytes(execution_body(output, terminal_receiver), 4096)
             .await
             .unwrap();
-        let events: Vec<ExecEvent> = std::str::from_utf8(&bytes)
-            .unwrap()
-            .lines()
-            .map(|line| serde_json::from_str(line).unwrap())
-            .collect();
-        // The status must not skip accepted stdout or be emitted twice.
-        assert_eq!(events.len(), 2);
-        assert!(matches!(&events[0], ExecEvent::Stdout { data } if data == b"trailing output"));
-        assert!(matches!(&events[1], ExecEvent::TimedOut));
+        // Clients parse exactly these records: raw bytes as base64 on the pipe they came from,
+        // nothing for the empty FIN, and the status once, after all accepted output.
+        assert_eq!(
+            std::str::from_utf8(&bytes).unwrap(),
+            r#"{"type":"stdout","data":"+/9oaQ=="}
+{"type":"stderr","data":"ZXJy"}
+{"type":"timed_out"}
+"#
+        );
         task.abort();
     }
 }

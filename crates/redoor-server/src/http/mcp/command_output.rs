@@ -1,83 +1,8 @@
-//! Turns agent exec output into spoolable bytes, and retained output into text a model can
-//! read directly: no NDJSON, no base64, no escaping in the text block.
+//! Turns retained command output into text a model can read directly, with no escaping in the
+//! text block.
 
 use super::operations::SpoolState;
-use redoor_protocol::wire::exec::{ExecEvent, ExecOutput};
 use serde_json::Value;
-
-/// Reassembles the agent's NDJSON exec lines across stream frames.
-///
-/// Frames are cut at arbitrary bytes, so a line can start in one frame and end in the next.
-/// Only the unfinished line is buffered, and an agent line is never longer than
-/// [`ExecOutput::MAX_LINE`], so the buffer stays small whatever the command prints.
-#[derive(Default)]
-pub(super) struct LineAssembler {
-    partial: Vec<u8>,
-}
-
-/// Decoded bytes of one frame, split by pipe so each pipe goes to its own spool.
-#[derive(Default, Debug, PartialEq, Eq)]
-pub(super) struct DecodedOutput {
-    pub(super) stdout: Vec<u8>,
-    pub(super) stderr: Vec<u8>,
-}
-
-impl LineAssembler {
-    /// Decodes every line the frame completes and keeps its unfinished end for the next one.
-    pub(super) fn push(&mut self, frame: &[u8]) -> Result<DecodedOutput, String> {
-        let mut decoded = DecodedOutput::default();
-        let mut rest = frame;
-        while let Some(newline) = rest.iter().position(|byte| *byte == b'\n') {
-            let line = &rest[..newline];
-            rest = &rest[newline + 1..];
-            if self.partial.is_empty() {
-                decode_line(line, &mut decoded)?;
-            } else {
-                self.extend(line)?;
-                let line = std::mem::take(&mut self.partial);
-                decode_line(&line, &mut decoded)?;
-            }
-        }
-        self.extend(rest)?;
-        Ok(decoded)
-    }
-
-    /// Rejects output that ended in the middle of a line, which the agent never sends.
-    pub(super) fn finish(&self) -> Result<(), String> {
-        if self.partial.is_empty() {
-            Ok(())
-        } else {
-            Err("execution output ended in the middle of a line".into())
-        }
-    }
-
-    /// Buffers part of an unfinished line, refusing more than any agent line can hold.
-    fn extend(&mut self, bytes: &[u8]) -> Result<(), String> {
-        if self.partial.len() + bytes.len() > ExecOutput::MAX_LINE {
-            return Err(format!(
-                "execution output line exceeds {} bytes",
-                ExecOutput::MAX_LINE
-            ));
-        }
-        self.partial.extend_from_slice(bytes);
-        Ok(())
-    }
-}
-
-/// Parses one exec line and appends its bytes to the pipe it came from.
-fn decode_line(line: &[u8], decoded: &mut DecodedOutput) -> Result<(), String> {
-    if line.is_empty() {
-        return Ok(());
-    }
-    match serde_json::from_slice::<ExecEvent>(line) {
-        Ok(ExecEvent::Stdout { data }) => decoded.stdout.extend_from_slice(&data),
-        Ok(ExecEvent::Stderr { data }) => decoded.stderr.extend_from_slice(&data),
-        // The status arrives on the terminal lane; the output stream never carries it.
-        Ok(_) => {}
-        Err(error) => return Err(format!("malformed execution output line: {error}")),
-    }
-    Ok(())
-}
 
 /// One pipe's page of retained output as text.
 #[derive(Debug, PartialEq, Eq)]
@@ -288,64 +213,6 @@ fn status_line(state: &str, termination: &Value) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use base64::{Engine, engine::general_purpose::STANDARD};
-
-    /// Builds the exact line an agent sends for one read.
-    fn line(pipe: &str, data: &[u8]) -> Vec<u8> {
-        format!(
-            "{{\"type\":\"{pipe}\",\"data\":\"{}\"}}\n",
-            STANDARD.encode(data)
-        )
-        .into_bytes()
-    }
-
-    /// Lines split at every possible frame boundary decode to the same bytes.
-    #[test]
-    fn reassembles_lines_across_frames() {
-        let mut stream = line("stdout", b"hello ");
-        stream.extend(line("stderr", b"oops"));
-        stream.extend(line("stdout", b"world"));
-        for cut in 0..=stream.len() {
-            let mut assembler = LineAssembler::default();
-            let mut decoded = DecodedOutput::default();
-            for frame in [&stream[..cut], &stream[cut..]] {
-                let part = assembler.push(frame).unwrap();
-                decoded.stdout.extend(part.stdout);
-                decoded.stderr.extend(part.stderr);
-            }
-            // Every split point yields the same per-pipe bytes, in order.
-            assert_eq!(decoded.stdout, b"hello world", "cut at {cut}");
-            assert_eq!(decoded.stderr, b"oops", "cut at {cut}");
-            // Nothing is left over once the stream ends on a line boundary.
-            assert!(assembler.finish().is_ok());
-        }
-    }
-
-    /// A line longer than any agent can send fails instead of growing the buffer.
-    #[test]
-    fn rejects_overlong_and_malformed_lines() {
-        let mut assembler = LineAssembler::default();
-        let error = assembler
-            .push(&vec![b'x'; ExecOutput::MAX_LINE + 1])
-            .unwrap_err();
-        // The cap bounds memory per operation regardless of what the stream contains.
-        assert!(error.contains("exceeds"), "{error}");
-        let mut assembler = LineAssembler::default();
-        // A full-size agent line still fits, so the cap never rejects real output.
-        let full = line("stdout", &[0xff; ExecOutput::MAX_READ]);
-        assert_eq!(full.len(), ExecOutput::MAX_LINE);
-        assert!(assembler.push(&full[..100]).is_ok());
-        assert_eq!(
-            assembler.push(&full[100..]).unwrap().stdout.len(),
-            ExecOutput::MAX_READ
-        );
-        // Garbage is a protocol error, not silently dropped output.
-        assert!(LineAssembler::default().push(b"not json\n").is_err());
-        let mut assembler = LineAssembler::default();
-        assembler.push(b"{\"type\"").unwrap();
-        // A stream ending mid-line lost output and must be reported.
-        assert!(assembler.finish().is_err());
-    }
 
     /// State of a pipe whose output fully fits.
     fn whole(len: u64) -> SpoolState {

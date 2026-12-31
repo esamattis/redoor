@@ -647,7 +647,9 @@ after
     // Runs before the quota test below, which exhausts the suite's global retention quota.
     registerMcpCommandOutputTests({
         endpoint,
-        createToken: () => createOperatorToken("output operator"),
+        serverPort: VITEST_SERVER_PORT,
+        createToken: (devices) =>
+            createOperatorToken("output operator", devices),
         device: testDeviceName,
         cwd: agentRoot,
     });

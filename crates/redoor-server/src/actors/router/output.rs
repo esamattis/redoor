@@ -386,11 +386,7 @@ mod tests {
 
         /// Delivers one agent frame through the connection reader's routing.
         fn deliver(&mut self, id: RequestId, is_last: bool, data: Vec<u8>) {
-            if let Some(violation) = self.streams.deliver(StreamChunk {
-                request_id: id,
-                is_last,
-                data: data.into(),
-            }) {
+            if let Some(violation) = self.streams.deliver(StreamChunk::data(id, data, is_last)) {
                 self.state.handle(RouterMsg::CreditViolated(violation));
             }
         }

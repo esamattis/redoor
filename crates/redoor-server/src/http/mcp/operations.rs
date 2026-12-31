@@ -541,7 +541,7 @@ impl OperationRegistry {
         self.persist().await
     }
 
-    /// Spools one batch of decoded output, keeping each pipe's head and newest tail within
+    /// Spools one batch of output, keeping each pipe's head and newest tail within
     /// the operation's `limit` and the global quota; bytes beyond them are only counted, so
     /// the caller keeps draining the agent stream after the quota is exhausted.
     ///

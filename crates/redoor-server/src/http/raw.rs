@@ -420,13 +420,7 @@ mod tests {
         // An uncredited agent's reader hands the frame over directly, without the router.
         let deliver = tokio::spawn({
             let streams = agent.streams.clone();
-            async move {
-                streams.deliver(StreamChunk {
-                    request_id,
-                    is_last: false,
-                    data: vec![b'a'].into(),
-                })
-            }
+            async move { streams.deliver(StreamChunk::data(request_id, vec![b'a'], false)) }
         });
         ensure_download_started(&mut body, &path)
             .await

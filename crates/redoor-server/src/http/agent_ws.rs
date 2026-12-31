@@ -263,13 +263,13 @@ mod tests {
         let mut headers = HeaderMap::new();
         headers.insert(
             header::SEC_WEBSOCKET_PROTOCOL,
-            HeaderValue::from_static("redoor.v7, redoor.v8"),
+            HeaderValue::from_static("redoor.v8, redoor.v9"),
         );
         // An agent may offer older protocols too; the server picks its own.
         assert!(offers_protocol(&headers));
         headers.insert(
             header::SEC_WEBSOCKET_PROTOCOL,
-            HeaderValue::from_static("redoor.v9"),
+            HeaderValue::from_static("redoor.v10"),
         );
         // A different version alone must be refused.
         assert!(!offers_protocol(&headers));

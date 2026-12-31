@@ -985,12 +985,11 @@ export type ErrorResponse = {
 };
 
 /**
- *  One execution event of the NDJSON output stream.
+ *  One execution event of the NDJSON body the server answers HTTP consumers with.
  * 
  *  Output bytes travel as standard padded base64 strings: like a byte array they are
  *  binary-safe and keep UTF-8 sequences split across reads intact, but they cost about 1.33×
- *  the output size instead of the ~3.5× of a JSON number array, and encode without a
- *  per-byte formatting loop.
+ *  the output size instead of the ~3.5× of a JSON number array.
  */
 export type ExecEvent = { type: "stdout"; data: string } | { type: "stderr"; data: string } | { type: "exit"; code: number | null; signal: number | null } | { type: "timed_out" } | { type: "canceled" } | { type: "error"; message: string };
 

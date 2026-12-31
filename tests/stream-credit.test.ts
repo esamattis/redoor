@@ -90,11 +90,12 @@ describe("per-stream credit on the multiplexed connection", () => {
 
         // Output streams start with the credit the command frame grants.
         expect(honest.credit).toBeGreaterThan(0);
-        fake.sendStreamFrame(honest.id, Buffer.from(`${stdout}\n`));
+        fake.sendStreamFrame(honest.id, Buffer.from("hi"));
         fake.sendStreamFrame(honest.id, Buffer.alloc(0), { last: true });
         fake.respond(honest.id, exit);
 
-        // Another stream of the same connection still completes normally after the violation.
+        // The raw output became the NDJSON record clients read, and
+        // another stream of the same connection still completes normally after the violation.
         expect(await honestResponse.text()).toBe(`${stdout}\n${JSON.stringify(exit)}\n`);
         // The violating stream's body aborts instead of ending like a short but complete output.
         // Reading it to the end also makes the abort deterministic: canceling the unread body
