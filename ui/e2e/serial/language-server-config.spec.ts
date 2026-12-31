@@ -6,7 +6,8 @@ import { fileURLToPath } from "node:url";
 
 import { ApiClient } from "#ui/api/api-client.ts";
 import type { Agent } from "#ui/api/api-client.ts";
-import { defaultUserState } from "#ui/state/user-state.ts";
+import { defaultUserState, userStateSchema } from "#ui/state/user-state.ts";
+import { premadeLanguageServer } from "#ui/state/language-server-schema.ts";
 import type { LanguageServerConfig } from "#ui/state/language-server-schema.ts";
 import { expect, test } from "../fixtures";
 import {
@@ -73,13 +74,14 @@ exec "${process.execPath}" "${FAKE_SERVER}" "$@"
         agent = found;
     });
 
-    test.afterAll(async () => {
-        if (agent !== undefined) {
-            for (const server of await listServers()) {
-                await agent.deleteLanguageServer(server.id);
-            }
+    test.afterEach(async () => {
+        // The agent runs only a few servers at once, which one test must not take from the next.
+        for (const server of await listServers()) {
+            await agent.deleteLanguageServer(server.id);
         }
+    });
 
+    test.afterAll(async () => {
         if (api !== undefined) {
             await api.updateUserState({ state: defaultUserState });
         }
@@ -241,6 +243,225 @@ ${FAKE_SERVER}`);
             })
             // The new run comes from the saved config and can be restarted again.
             .toBe(source);
+
+        const second = await liveRun();
+
+        if (second === undefined) {
+            throw new Error("The restarted server is gone");
+        }
+
+        /** What the server says about the documents it is sent. */
+        const closedFiles = async () =>
+            (await agent.languageServerLogs(second.id)).lines.filter(
+                (line) => line.text === "closed main.foo",
+            ).length;
+
+        await page.goto(
+            deviceBrowserUrl(ctx.agentName, path.join(source, "main.foo")),
+        );
+        await page
+            .getByRole("button", { name: "Nested language server: Running" })
+            .click();
+        const closedBefore = await closedFiles();
+        await page.getByRole("link", { name: "Logs and all servers" }).click();
+        await page
+            .getByRole("article", {
+                name: `Nested (${ctx.agentName}: ${source})`,
+            })
+            .getByRole("button", { name: "Delete" })
+            .click();
+        // Without its configuration a new run would lack its command and settings.
+        await expect(
+            page
+                .getByRole("article", { name: `Nested in ${root}` })
+                .first()
+                .getByRole("button", { name: "Restart" }),
+        ).toBeDisabled();
+        await page.goBack();
+        await expect(
+            page.getByRole("button", {
+                name: "Language server: Not configured",
+            }),
+        ).toBeVisible();
+        // The file must not go on being sent to a server the editor says it does not have.
+        await expect.poll(closedFiles).toBe(closedBefore + 1);
+    });
+
+    test("edits saved configs without losing another one", async ({ page }) => {
+        const rust = premadeLanguageServer("rust_analyzer");
+        const gopls = premadeLanguageServer("gopls");
+
+        if (rust === null || gopls === null) {
+            throw new Error("Missing premade language server configs");
+        }
+
+        const scoped = path.join(ctx.testDirPath, "scoped");
+        const forDevice = {
+            ...rust,
+            agentId: ctx.agentId,
+            env: { LEVEL: "device" },
+        };
+        const forDirectory = {
+            ...rust,
+            agentId: ctx.agentId,
+            path: scoped,
+            env: { LEVEL: "directory" },
+        };
+        await api.updateUserState({
+            state: {
+                ...defaultUserState,
+                languageServers: [
+                    forDevice,
+                    forDirectory,
+                    { ...gopls, env: { LEVEL: "account" } },
+                ],
+            },
+        });
+
+        /** The saved configs of a server as scope and environment. */
+        const saved = async (id: string) =>
+            userStateSchema
+                .parse((await api.getUserState()).state)
+                .languageServers.filter((config) => config.id === id)
+                .map((config) => [config.agentId, config.path, config.env]);
+
+        await page.goto(
+            `${API_BASE_URL}/agents/${ctx.agentName}/language-servers`,
+        );
+        const device = page.getByRole("article", {
+            name: `rust-analyzer (Device: ${ctx.agentName})`,
+        });
+        await expect(device).toBeVisible();
+        // Configuring the default for a device that has an override would replace that.
+        await expect(
+            page.getByRole("article", {
+                name: "rust-analyzer (Built-in default)",
+            }),
+        ).toBeHidden();
+
+        await page
+            .getByRole("article", {
+                name: `rust-analyzer (${ctx.agentName}: ${scoped})`,
+            })
+            .getByRole("button", { name: "Edit" })
+            .click();
+        const rustDialog = page.getByRole("dialog", {
+            name: "rust-analyzer language server",
+        });
+        await rustDialog.getByLabel("Applies to").selectOption("Entire device");
+        await rustDialog
+            .getByRole("button", { name: "Save", exact: true })
+            .click();
+        await expect(rustDialog.getByRole("alert")).toContainText(
+            "already has a saved configuration for this scope",
+        );
+        await rustDialog
+            .getByLabel("Applies to")
+            .selectOption("Directory prefix");
+        await rustDialog.getByLabel("Environment").fill("LEVEL=edited");
+        await rustDialog
+            .getByRole("button", { name: "Save", exact: true })
+            .click();
+        await expect(rustDialog).toBeHidden();
+        // The refused save left the device's config alone, and the corrected one was saved.
+        await expect
+            .poll(() => saved("rust_analyzer"))
+            .toEqual([
+                [ctx.agentId, null, { LEVEL: "device" }],
+                [ctx.agentId, scoped, { LEVEL: "edited" }],
+            ]);
+
+        await page
+            .getByRole("article", { name: "gopls (Account-wide)" })
+            .getByRole("button", { name: "Edit" })
+            .click();
+        const goDialog = page.getByRole("dialog", {
+            name: "gopls language server",
+        });
+        await goDialog.getByLabel("Applies to").selectOption("Entire device");
+        await goDialog
+            .getByRole("button", { name: "Save", exact: true })
+            .click();
+        await expect(goDialog).toBeHidden();
+        // The device's own page is where it was opened, so that device is meant.
+        await expect
+            .poll(() => saved("gopls"))
+            .toEqual([[ctx.agentId, null, { LEVEL: "account" }]]);
+    });
+
+    test("keeps the server of a reference that is opened in the background", async ({
+        page,
+    }) => {
+        const root = path.join(ctx.testDirPath, "references");
+        const library = path.join(ctx.testDirPath, "library", "library.foo");
+        await fs.mkdir(root, { recursive: true });
+        await fs.mkdir(path.dirname(library), { recursive: true });
+        await fs.writeFile(
+            path.join(root, "main.foo"),
+            `sharedThing();
+// sharedThing used in ${library}:1
+`,
+        );
+        await fs.writeFile(library, "sharedThing();");
+        await api.updateUserState({
+            state: {
+                ...defaultUserState,
+                languageServers: [
+                    {
+                        id: "finder",
+                        name: "Finder",
+                        group: null,
+                        agentId: ctx.agentId,
+                        path: root,
+                        command: [process.execPath, FAKE_SERVER],
+                        languages: { foo: "foo" },
+                        rootMarkers: [],
+                        settingsSections: [],
+                        watchFiles: false,
+                        suggest: true,
+                        env: {},
+                        settings: null,
+                    },
+                ],
+            },
+        });
+
+        await page.goto(
+            deviceBrowserUrl(ctx.agentName, path.join(root, "main.foo")),
+        );
+        await page
+            .getByRole("region", { name: "Language server" })
+            .getByRole("button", { name: "Start", exact: true })
+            .click();
+        const running = page.getByRole("button", {
+            name: "Finder language server: Running",
+        });
+        await expect(running).toBeVisible();
+        const menu = await openMenuOn(
+            page,
+            page.getByLabel("File editor", { exact: true }),
+            "sharedThing",
+        );
+        await menu.getByRole("button", { name: "Show references" }).click();
+        const references = page.getByRole("dialog", {
+            name: "References to sharedThing",
+        });
+        await references
+            .getByRole("button", {
+                name: "Open library.foo at line 1 in the background",
+            })
+            .click();
+        await references
+            .getByRole("button", { name: "Close references" })
+            .click();
+        await page
+            .getByRole("navigation", { name: "Application" })
+            .getByRole("list", { name: "Open files" })
+            .getByRole("link", { name: "library.foo", exact: true })
+            .click();
+        await expect(page).toHaveURL(/library\.foo/);
+        // No configuration covers the file, so only the server that found it knows it.
+        await expect(running).toBeVisible();
     });
 
     test("starts servers with the limits chosen in Preferences", async ({
@@ -396,6 +617,9 @@ ${FAKE_SERVER}`);
 
         await button("Alpha: Running, Linter: Running").click();
         const alpha = page.getByRole("group", { name: "Alpha" });
+        await expect(
+            alpha.getByRole("button", { name: "Use Beta instead" }),
+        ).toBeVisible();
         // A server that is not installed cannot take over.
         await expect(alpha.getByText("Use Missing instead")).toBeHidden();
         await alpha.getByRole("button", { name: "Use Beta instead" }).click();

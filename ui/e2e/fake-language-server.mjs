@@ -235,7 +235,12 @@ function receive({ id, method, params }) {
             },
         });
     } else if (method === "textDocument/didClose") {
-        documents.delete(fileURLToPath(params.textDocument.uri));
+        const closed = fileURLToPath(params.textDocument.uri);
+        documents.delete(closed);
+        send({
+            method: "window/logMessage",
+            params: { type: 3, message: `closed ${closed.split("/").at(-1)}` },
+        });
     }
 }
 

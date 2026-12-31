@@ -409,7 +409,11 @@ export function libraryThing() {
                 },
             }),
         );
-        const refused = page.waitForResponse("**/language-servers/discover");
+        // The menu needs both answers to know that the agent is too old.
+        const refused = Promise.all([
+            page.waitForResponse("**/language-servers/discover"),
+            page.waitForResponse("**/language-servers"),
+        ]);
         await page.goto(
             deviceBrowserUrl(ctx.agentName, path.join(appRoot, "main.ts")),
         );
@@ -420,7 +424,7 @@ export function libraryThing() {
         // Every opened file would nag about something the user did not ask for.
         await expect(page.getByRole("alert")).toBeHidden();
         await expect(
-            statusButton(page, /^TypeScript language server/),
+            page.getByRole("button", { name: /language server/i }),
         ).toBeHidden();
 
         await page.getByRole("link", { name: "Language servers" }).click();
