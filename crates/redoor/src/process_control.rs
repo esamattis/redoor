@@ -154,6 +154,19 @@ fn bind_to_parent_lifetime_macos(parent: Pid) {
     }
 }
 
+/// Ends this process the way Linux does when the parent dies: with a SIGTERM, whose handler
+/// ends the agent's language servers first. They lead sessions of their own, so an immediate
+/// exit would leave them running.
+///
+/// The process still ends when the handler is stuck, which takes longer than the 3 seconds
+/// the agent gives its cleanup.
+#[cfg(target_os = "macos")]
+fn end_without_parent() -> ! {
+    let _ = kill(Pid::this(), Signal::SIGTERM);
+    std::thread::sleep(Duration::from_secs(5));
+    std::process::exit(1)
+}
+
 /// Blocks on macOS until the registered parent exits, then terminates this process.
 ///
 /// This runs on an OS thread because a Tokio task can be cancelled or starved during
@@ -175,16 +188,16 @@ fn watch_parent_exit(queue: nix::sys::event::Kqueue) -> ! {
             // kevent is not restarted by SA_RESTART; Tokio's SIGCHLD handler would otherwise
             // tear down the whole process the first time a child exits.
             Ok(0) | Err(Errno::EINTR) => {}
-            Err(Errno::ESRCH) => std::process::exit(1),
+            Err(Errno::ESRCH) => end_without_parent(),
             Ok(_) => {
                 let event = events[0];
                 if event.fflags().contains(FilterFlag::NOTE_EXIT)
                     || event.flags().contains(EvFlags::EV_ERROR)
                 {
-                    std::process::exit(1);
+                    end_without_parent();
                 }
             }
-            Err(_) => std::process::exit(1),
+            Err(_) => end_without_parent(),
         }
     }
 }
