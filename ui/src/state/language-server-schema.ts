@@ -297,22 +297,7 @@ export function premadeLanguageServer(id: string): LanguageServerConfig | null {
     return PREMADE_LANGUAGE_SERVERS.find((entry) => entry.id === id) ?? null;
 }
 
-/**
- * TEMPORARY MIGRATION: Converts pre-generic `languageServers` entries (`{ agentId, configRoot,
- * kind, suggest, command, env, settings }`) into the generic path-prefix-scoped format.
- * Can be removed once users have saved their state with the generic format.
- */
-const legacyLanguageServerConfigSchema = z.object({
-    agentId: z.string().min(1),
-    configRoot: z.string().min(1),
-    kind: z.enum(["typescript", "rust_analyzer"]),
-    suggest: z.boolean().catch(true),
-    command: z.array(z.string().min(1)).min(1).nullable().catch(null),
-    env: z.record(z.string(), z.string()).catch({}),
-    settings: languageServerSettingsSchema.nullable().catch(null),
-});
-
-/** Parses `languageServers`, migrating legacy entries and skipping malformed ones individually. */
+/** Parses `languageServers`, skipping malformed entries individually. */
 export const languageServerListSchema = z
     .array(z.unknown())
     .catch([])
@@ -334,25 +319,6 @@ export const languageServerListSchema = z
                             ? premadeLanguageServer(data.id)?.group
                             : data.group,
                 });
-                continue;
-            }
-
-            const legacy = legacyLanguageServerConfigSchema.safeParse(entry);
-
-            if (legacy.success) {
-                const premade = premadeLanguageServer(legacy.data.kind);
-
-                if (premade !== null) {
-                    result.push({
-                        ...premade,
-                        agentId: legacy.data.agentId,
-                        path: normalizeScopePath(legacy.data.configRoot),
-                        suggest: legacy.data.suggest,
-                        command: legacy.data.command ?? premade.command,
-                        env: legacy.data.env,
-                        settings: legacy.data.settings,
-                    });
-                }
             }
         }
 

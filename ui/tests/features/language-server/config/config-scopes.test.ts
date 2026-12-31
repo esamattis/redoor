@@ -14,7 +14,7 @@ import {
 } from "#ui/state/language-server-schema.ts";
 import { userStateSchema } from "#ui/state/user-state.ts";
 
-test("language server configs resolve by pure path-prefix precedence and migrate legacy entries", () => {
+test("language server configs resolve by pure path-prefix precedence", () => {
     // Documents from before language servers must load.
     expect(userStateSchema.parse({}).languageServers).toEqual([]);
     // Null is a choice of its own (never), so only a missing or unusable limit is replaced.
@@ -28,34 +28,15 @@ test("language server configs resolve by pure path-prefix precedence and migrate
         languageServerDetachedMinutes: 10,
     });
 
-    // Legacy entries are migrated to path-prefix scoped generic configs.
-    const migrated = userStateSchema.parse({
-        languageServers: [
-            {
-                agentId: "a",
-                configRoot: "/app/",
-                kind: "typescript",
-                suggest: false,
-                command: null,
-                env: { FOO: "bar" },
-                settings: { a: 1 },
-            },
-            // Malformed entries are skipped individually instead of dropping the whole list.
-            { invalid: true },
-        ],
-    }).languageServers;
-
-    expect(migrated).toHaveLength(1);
-    expect(migrated[0]).toMatchObject({
-        id: "typescript",
-        name: "TypeScript",
-        agentId: "a",
-        path: "/app",
-        command: ["./node_modules/.bin/tsc", "--lsp", "--stdio"],
-        suggest: false,
-        env: { FOO: "bar" },
-        settings: { a: 1 },
-    });
+    // Malformed entries are skipped individually instead of dropping the whole list.
+    expect(
+        userStateSchema.parse({
+            languageServers: [
+                { invalid: true },
+                premadeLanguageServer("typescript"),
+            ],
+        }).languageServers,
+    ).toMatchObject([{ id: "typescript" }]);
 
     const ts = premadeLanguageServer("typescript");
 
