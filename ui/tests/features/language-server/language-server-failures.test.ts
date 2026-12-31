@@ -3,7 +3,15 @@
 import { currentCompletions, startCompletion } from "@codemirror/autocomplete";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import { answer, fail, setupTwo } from "../../helpers/language-server-page.ts";
+import { languageServerActions } from "#ui/features/language-server/editor/editor-actions.ts";
+import {
+    answer,
+    fail,
+    settle,
+    setup,
+    setupTwo,
+    target,
+} from "../../helpers/language-server-page.ts";
 
 beforeEach(() => {
     vi.useFakeTimers();
@@ -32,4 +40,19 @@ test("a server that fails to complete leaves the others' completions", async () 
     // The failure is not lost to whoever looks for it.
     expect(warn).toHaveBeenCalledOnce();
     warn.mockRestore();
+});
+
+test("a search for references ends with the server that was asked", async () => {
+    const { servers, show, accept, references } = await setup();
+    const view = show("a.ts", "word");
+    servers.attach(target, "1");
+    const socket = await accept({ referencesProvider: true });
+    view.state.facet(languageServerActions)?.showReferences(view, 0);
+    await settle();
+    expect(references.get("entry")?.status.type).toBe("searching");
+
+    socket.event({ type: "stopped", reason: "failed", message: "exit 1" });
+    await settle();
+    // The list covers the page, so it must not wait for an answer that cannot come.
+    expect(references.get("entry")?.status.type).toBe("failed");
 });

@@ -83,6 +83,8 @@ export class ProjectWorkspace extends Workspace {
     >(LSPPlugin);
     /** Kept after a document closes, so a reopened one never goes back to an old version. */
     private readonly versions = new Map<string, number>();
+    /** Aborted when the connection is over, after which no answer comes any more. */
+    private readonly closing = new AbortController();
 
     /** `readDocument` gives the text of buffers, whichever is on screen. */
     constructor(
@@ -90,6 +92,39 @@ export class ProjectWorkspace extends Workspace {
         private readonly readDocument: DocumentReader,
     ) {
         super(client);
+    }
+
+    /** The client calls this when it lets go of the connection, which it never takes up again. */
+    override disconnected() {
+        this.closing.abort();
+    }
+
+    /**
+     * Waits for an answer as long as one can come: resolves to null once the connection is
+     * over. The library only gives up on such a request when its long timeout has passed.
+     */
+    async whileConnected<Answer>(
+        request: Promise<Answer>,
+    ): Promise<{ answer: Answer } | null> {
+        const { signal } = this.closing;
+        let stopWaiting = () => {};
+
+        const closed = new Promise<null>((resolve) => {
+            stopWaiting = () => resolve(null);
+        });
+
+        signal.addEventListener("abort", stopWaiting, { once: true });
+
+        try {
+            return signal.aborted
+                ? null
+                : await Promise.race([
+                      request.then((answer) => ({ answer })),
+                      closed,
+                  ]);
+        } finally {
+            signal.removeEventListener("abort", stopWaiting);
+        }
     }
 
     /** Finds a document by path, because servers escape URIs in their own ways. */

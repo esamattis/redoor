@@ -705,7 +705,7 @@ ${item.value}
     /**
      * Asks the server something about a position of the shown file. Resolves to null when the
      * text changed or the view left the file or the server meanwhile, as the answer is then
-     * about something else. An aborted signal tells the server to stop looking.
+     * about something else, and at once when the connection ends. An aborted signal tells the server to stop looking.
      */
     private async ask<Answer>(
         view: EditorView,
@@ -746,12 +746,15 @@ ${item.value}
         );
 
         try {
-            const answer = question.schema.parse(
-                await this.client.request<unknown, unknown>(
-                    question.method,
-                    params,
-                ),
+            const reply = await this.workspace.whileConnected(
+                this.client.request<unknown, unknown>(question.method, params),
             );
+
+            if (reply === null) {
+                return null;
+            }
+
+            const answer = question.schema.parse(reply.answer);
 
             return isCurrent() ? { type: "answer", answer } : null;
         } catch (error) {
@@ -814,7 +817,11 @@ ${item.value}
         }
 
         try {
-            return await serverCompletionSource(ownContext);
+            const reply = await this.workspace.whileConnected(
+                Promise.resolve(serverCompletionSource(ownContext)),
+            );
+
+            return reply === null ? null : reply.answer;
         } catch (error) {
             console.warn("A language server failed to complete", error);
 
