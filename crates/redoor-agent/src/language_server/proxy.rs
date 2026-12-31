@@ -651,13 +651,15 @@ fn call(id: &str, method: &str, params: &str) -> Bytes {
     format!(r#"{{"jsonrpc":"2.0",{id}"method":{method}{params}}}"#).into()
 }
 
-/// `textDocument/publishDiagnostics` for the window, from an answered question.
+/// `textDocument/publishDiagnostics` for the window, from an answered question. `pulled` is
+/// redoor's own addition: it lets the window keep what the server pushed beside the answer,
+/// since rust-analyzer leaves the problems `cargo check` found out of its answers.
 pub(crate) fn publish_diagnostics(query: &DiagnosticsQuery, items: &str) -> Bytes {
     let uri = Value::from(query.uri.as_str());
     let version = query.version;
     to_line(
         format!(
-            r#"{{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{{"uri":{uri},"version":{version},"diagnostics":{items}}}}}"#
+            r#"{{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{{"uri":{uri},"version":{version},"pulled":true,"diagnostics":{items}}}}}"#
         )
         .as_bytes(),
     )
@@ -1044,7 +1046,7 @@ mod tests {
         // The version lets the editor drop diagnostics of an older text.
         assert_eq!(
             published["params"],
-            json!({"uri": query.uri, "version": 3, "diagnostics": [{"message": "bad"}]})
+            json!({"uri": query.uri, "version": 3, "pulled": true, "diagnostics": [{"message": "bad"}]})
         );
     }
 }

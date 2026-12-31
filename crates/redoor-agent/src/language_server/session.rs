@@ -1420,7 +1420,7 @@ mod tests {
         assert_eq!(published["method"], "textDocument/publishDiagnostics");
         assert_eq!(
             published["params"],
-            json!({"uri": uri, "version": 1, "diagnostics": [1]})
+            json!({"uri": uri, "version": 1, "pulled": true, "diagnostics": [1]})
         );
         // Files changed on disk, so the server asks its client to ask again.
         peer.send(json!({"id": 9, "method": "workspace/diagnostic/refresh"}))

@@ -25,6 +25,8 @@ export type Range = z.infer<typeof rangeSchema>;
 export const publishDiagnosticsSchema = z.object({
     uri: z.string(),
     version: z.number().nullish(),
+    /** Set by the agent on an answer it asked for, as opposed to a report the server pushed. */
+    pulled: z.boolean().optional().catch(undefined),
     diagnostics: z.array(
         z.object({
             range: rangeSchema,
@@ -71,32 +73,71 @@ export function mapDiagnostics(
     });
 }
 
+/** The latest report of one kind, moved along with the edits made since. */
+type Report = { items: Diagnostic[]; version: number };
+
+const NO_REPORT: Report = { items: [], version: Number.NEGATIVE_INFINITY };
+
+/** Tells whether two problems would look the same to the user. */
+function isSameDiagnostic(a: Diagnostic, b: Diagnostic) {
+    return (
+        a.from === b.from &&
+        a.to === b.to &&
+        a.severity === b.severity &&
+        a.message === b.message &&
+        a.source === b.source
+    );
+}
+
 /**
  * The problems a server reported for one open document, always placed in the text the server
  * was sent last. Servers check in the background, so reports often describe an earlier
  * version, and rust-analyzer does not repeat problems that stayed the same. Each report is
  * therefore moved forward through the edits made since instead of being dropped.
+ *
+ * A server can both push reports and answer the agent's questions, and neither contains the
+ * other: rust-analyzer pushes what `cargo check` found but leaves it out of its answers. Each
+ * kind of report therefore only replaces the previous one of its own kind.
  */
 export class DocumentDiagnostics {
-    /** Current problems, for a view that starts showing the document. */
-    items: Diagnostic[] = [];
+    private pushed = NO_REPORT;
+    private pulled = NO_REPORT;
     /** The edits that led away from earlier versions, oldest first. */
     private history: { version: number; doc: Text; changes: ChangeDesc }[] = [];
-    private reportedVersion = Number.NEGATIVE_INFINITY;
 
     /** Reports about versions before `firstVersion` belong to an earlier opening. */
     constructor(private readonly firstVersion: number) {}
+
+    /** Current problems, for a view that starts showing the document. */
+    get items(): Diagnostic[] {
+        return [
+            ...this.pulled.items,
+            // A server that reports a problem both ways means it only once.
+            ...this.pushed.items.filter(
+                (item) =>
+                    !this.pulled.items.some((other) =>
+                        isSameDiagnostic(item, other),
+                    ),
+            ),
+        ];
+    }
 
     /** Records the edit that replaced `version`, whose text was `doc`. */
     advance(version: number, doc: Text, changes: ChangeDesc) {
         this.history = [...this.history, { version, doc, changes }].slice(
             -MAX_HISTORY,
         );
-        this.items = mapDiagnostics(this.items, changes);
+
+        for (const kind of ["pushed", "pulled"] as const) {
+            this[kind] = {
+                ...this[kind],
+                items: mapDiagnostics(this[kind].items, changes),
+            };
+        }
     }
 
     /**
-     * Takes a report and tells whether it was used. An older report than the last one is
+     * Takes a report and tells whether it was used. One older than the last of its kind is
      * refused, since reports of different checks can overtake each other.
      */
     receive(
@@ -104,12 +145,12 @@ export class DocumentDiagnostics {
         current: { version: number; doc: Text },
     ): boolean {
         const version = report.version ?? current.version;
+        const kind = report.pulled === true ? "pulled" : "pushed";
 
-        if (version < this.reportedVersion || version < this.firstVersion) {
+        if (version < this[kind].version || version < this.firstVersion) {
             return false;
         }
 
-        this.reportedVersion = version;
         const start = this.history.findIndex(
             (entry) => entry.version === version,
         );
@@ -117,7 +158,7 @@ export class DocumentDiagnostics {
         // A version too old for the history is placed in the current text as well as possible.
         const doc = edits[0]?.doc ?? current.doc;
 
-        this.items = edits.reduce(
+        const items = edits.reduce(
             (items, edit) => mapDiagnostics(items, edit.changes),
             report.diagnostics.map((item): Diagnostic => {
                 const from = offsetAt(doc, item.range.start);
@@ -131,6 +172,8 @@ export class DocumentDiagnostics {
                 };
             }),
         );
+
+        this[kind] = { items, version };
 
         return true;
     }
