@@ -465,10 +465,11 @@ describe("Approving agents", () => {
             decisions: [],
         });
         for (const decide of [
-            otherApi.approveAgent(pending.id),
-            otherApi.denyAgent(pending.id),
+            () => otherApi.approveAgent(pending.id),
+            () => otherApi.denyAgent(pending.id),
         ]) {
-            await expect(decide).rejects.toMatchObject({ status: 404 });
+            // Started here, because a refusal that arrives before it is awaited is unhandled.
+            await expect(decide()).rejects.toMatchObject({ status: 404 });
         }
 
         await api.approveAgent(pending.id);
