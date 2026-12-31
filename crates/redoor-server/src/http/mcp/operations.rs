@@ -6,7 +6,7 @@
 
 use anyhow::{Context, Result};
 use jiff::Timestamp;
-use redoor_core::log;
+use redoor_core::{log, log_failure};
 use redoor_protocol::wire::log::Level;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -14,7 +14,10 @@ use std::{
     collections::{HashMap, HashSet},
     ops::Range,
     path::{Path, PathBuf},
-    sync::{Arc, Weak},
+    sync::{
+        Arc, Weak,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
 use tokio::{
@@ -23,6 +26,11 @@ use tokio::{
 };
 use uuid::Uuid;
 
+/// How long the metadata may lag behind spooled output.
+///
+/// The metadata document covers every operation, so replacing it for each frame of output would
+/// cost far more than the output itself. A crash loses at most the output of this period.
+const OUTPUT_SAVE_DELAY: Duration = Duration::from_secs(1);
 /// Default retained output per operation, keeping one chatty command from filling the store.
 const DEFAULT_JOB_QUOTA: usize = 1024 * 1024;
 /// Default retained output across all operations, bounding total disk use.
@@ -403,6 +411,8 @@ pub(super) struct OperationRegistry {
     spool_usage: Arc<Mutex<u64>>,
     /// Serializes metadata replacement so an older snapshot never overwrites a newer one.
     persist_lock: Arc<Mutex<()>>,
+    /// Whether a delayed save of the metadata is waiting to run.
+    save_scheduled: Arc<AtomicBool>,
     per_job_quota: usize,
     global_quota: usize,
     expiry: Duration,
@@ -474,6 +484,7 @@ impl OperationRegistry {
             metadata_path: Arc::new(metadata_path),
             spool_usage: Arc::new(Mutex::new(usage)),
             persist_lock: Arc::default(),
+            save_scheduled: Arc::default(),
             per_job_quota: environment_usize("REDOOR_MCP_OPERATION_JOB_QUOTA", DEFAULT_JOB_QUOTA),
             global_quota: environment_usize(
                 "REDOOR_MCP_OPERATION_GLOBAL_QUOTA",
@@ -548,7 +559,8 @@ impl OperationRegistry {
     /// The quota is reserved before writing, so an interrupted write can only over-count it
     /// (startup recounts from disk). The write and the publication of the new sizes run in
     /// their own task: a foreground request whose future is dropped cannot stop them halfway
-    /// and leave the record describing bytes that never reached disk.
+    /// and leave the record describing bytes that never reached disk. The new sizes become
+    /// durable within [`OUTPUT_SAVE_DELAY`], or earlier with the next state change.
     pub(super) async fn append_output(
         &self,
         operation: &Operation,
@@ -618,7 +630,7 @@ impl OperationRegistry {
         })
         .await
         .context("spooling MCP command output")?;
-        self.persist().await?;
+        self.schedule_persist();
         match written {
             Some(error) => Err(error).context("writing MCP output spool"),
             None => Ok(()),
@@ -746,6 +758,27 @@ impl OperationRegistry {
             }
         }
         Ok(())
+    }
+
+    /// Saves the metadata after [`OUTPUT_SAVE_DELAY`], together with all output spooled until
+    /// then. A stale document is safe: a spool's head only grows, so recovery trims it to the
+    /// recorded size, and it drops the ring of interrupted work anyway.
+    fn schedule_persist(&self) {
+        if self.save_scheduled.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let registry = self.clone();
+        redoor_core::logging::spawn_in_user_scope(async move {
+            tokio::time::sleep(OUTPUT_SAVE_DELAY).await;
+            // Cleared before the snapshot, so output that misses it schedules the next save.
+            registry.save_scheduled.store(false, Ordering::Release);
+            if let Err(error) = registry.persist().await {
+                log_failure!(
+                    Level::Error,
+                    "Failed to save MCP operation metadata: {error:#}"
+                );
+            }
+        });
     }
 
     /// Replaces the metadata document atomically while output bytes remain separate.
@@ -1138,6 +1171,7 @@ mod tests {
             .append_output(&record, b"kept".to_vec(), Vec::new(), 512)
             .await
             .unwrap();
+        registry.persist().await.unwrap();
         let live = record.id();
         let orphan = Uuid::new_v4();
         let orphans = [
@@ -1204,6 +1238,7 @@ mod tests {
                 .await
                 .unwrap();
         }
+        registry.persist().await.unwrap();
         let longer_id = longer.id();
         let missing_id = missing.id();
         // A write that landed after the last persist leaves extra bytes on disk.
@@ -1281,6 +1316,7 @@ mod tests {
                 .await
                 .unwrap();
         }
+        registry.persist().await.unwrap();
         let interrupted_id = interrupted.id();
         let finished_id = finished.id();
         // Simulate the first in-place overwrite of the full ring reaching disk, followed by a
@@ -1323,6 +1359,59 @@ mod tests {
         assert_eq!(bytes, b"abcdijkl");
         // Usage counts the trimmed interrupted spool and the intact finished one.
         assert_eq!(*recovered.spool_usage.lock().await, 12);
+        redoor_core::safe_fs::safe_rm_all(&directory).await.unwrap();
+    }
+
+    /// Output becomes durable without a state change and without a save per append, and a
+    /// crash before the save recovers the output saved earlier.
+    #[tokio::test(start_paused = true)]
+    async fn appended_output_is_saved_after_a_delay() {
+        /// Bytes of stdout the metadata on disk accounts for.
+        async fn saved_total(registry: &OperationRegistry) -> u64 {
+            let document = PersistedOperations::load(&registry.metadata_path)
+                .await
+                .unwrap();
+            document.records[0].stdout.total
+        }
+
+        let directory = test_directory("delayed-save");
+        let registry = OperationRegistry::in_directory(directory.clone())
+            .await
+            .unwrap();
+        let record = registry
+            .create(Uuid::new_v4(), vec![], "command")
+            .await
+            .unwrap();
+        // The second round proves that a finished save lets later output schedule another one.
+        for round in 1..=2 {
+            for _ in 0..3 {
+                registry
+                    .append_output(&record, b"abcd".to_vec(), Vec::new(), 512)
+                    .await
+                    .unwrap();
+            }
+            // The paused clock has not reached the delay, so no append paid for a save.
+            assert_eq!(saved_total(&registry).await, (round - 1) * 12);
+            // One save covers every append of the round.
+            while saved_total(&registry).await != round * 12 {
+                tokio::time::sleep(OUTPUT_SAVE_DELAY).await;
+            }
+        }
+        registry
+            .append_output(&record, b"lost".to_vec(), Vec::new(), 512)
+            .await
+            .unwrap();
+        // Opening the directory again before the next save is what a crash leaves behind.
+        let recovered = OperationRegistry::in_directory(directory.clone())
+            .await
+            .unwrap();
+        let record = recovered.get(record.id()).await.unwrap().unwrap();
+        let (_, bytes) = recovered
+            .read_output(&record, Pipe::Stdout, 0, 64)
+            .await
+            .unwrap();
+        // The unsaved bytes are cut off, and everything saved before them is intact.
+        assert_eq!(bytes, b"abcd".repeat(6));
         redoor_core::safe_fs::safe_rm_all(&directory).await.unwrap();
     }
 
