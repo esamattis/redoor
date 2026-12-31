@@ -267,6 +267,7 @@ export function fakeServerRequest(
         watch_files: false,
         watch_extensions: [],
         timeouts: { idle_minutes: 60, detached_minutes: 10 },
+        stops: [],
         ...options,
     };
 }

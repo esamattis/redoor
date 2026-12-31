@@ -337,6 +337,7 @@ mod tests {
                 watch_files: false,
                 watch_extensions: vec![],
                 timeouts: Default::default(),
+                stops: vec![],
             })
         };
         let server = crate::ids::LanguageServerId::new();

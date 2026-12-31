@@ -372,5 +372,6 @@ export function startRequest(
         watch_files: config.watchFiles,
         watch_extensions: watchExtensions,
         timeouts,
+        stops: [],
     };
 }

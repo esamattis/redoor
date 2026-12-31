@@ -20,7 +20,10 @@ export type StartRun = {
     projectRoot: string;
     /** Set to restart: this run is stopped first, or only replaced if it stopped already. */
     replaces: string | null;
-    /** Live runs of the same group for the same file, which end first: only one may run. */
+    /**
+     * Live runs of the same group for the same file, since only one may run. The agent ends
+     * them once it knows that the new server can be started.
+     */
     stops: readonly string[];
 };
 
@@ -49,11 +52,10 @@ export function useLanguageServerActions(
         ...NOW_OR_NEVER,
         mutationKey: startKey,
         mutationFn: async (run: StartRun) => {
-            for (const id of run.stops) {
-                await agent.deleteLanguageServer(id);
-            }
-
-            const request = startRequest(run.config, run.projectRoot, timeouts);
+            const request = {
+                ...startRequest(run.config, run.projectRoot, timeouts),
+                stops: [...run.stops],
+            };
 
             return run.replaces === null
                 ? agent.startLanguageServer(request)

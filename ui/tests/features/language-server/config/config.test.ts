@@ -190,6 +190,7 @@ test("builds discovery specs and start requests from a generic config", () => {
             "json",
         ],
         timeouts,
+        stops: [],
     });
 });
 

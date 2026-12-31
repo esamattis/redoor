@@ -144,6 +144,10 @@ pub struct StartLanguageServerRequest {
     /// When the server is stopped by itself.
     #[serde(default)]
     pub timeouts: LanguageServerTimeouts,
+    /// Runs that do the same job and make place for this one. They end only once the new
+    /// server's program is known to exist, so a failed switch does not cost a loaded project.
+    #[serde(default)]
+    pub stops: Vec<LanguageServerId>,
 }
 
 /// Where a language server is in its life.

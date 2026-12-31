@@ -107,7 +107,8 @@ impl LanguageServers {
             return Ok(server.info());
         }
         let start = self.prepare(request).await?;
-        self.replace(starting, live, start).await
+        let previous = self.replaceable(live, &start)?;
+        self.replace(starting, previous, start).await
     }
 
     /// Live runs of the project a request is about: at most one, plus one that is ending.
@@ -122,6 +123,29 @@ impl LanguageServers {
             })
             .cloned()
             .collect()
+    }
+
+    /// Every run a start puts an end to: the project's own `live` ones and those it names.
+    /// Refused when the new server's program is missing while one of them still works.
+    fn replaceable(
+        &self,
+        mut live: Vec<ServerHandle>,
+        start: &PreparedStart,
+    ) -> Result<Vec<ServerHandle>, CommandError> {
+        for id in &start.request.stops {
+            if live.iter().all(|server| server.info().id != *id) {
+                live.extend(self.get(*id).filter(|server| !server.is_stopped()));
+            }
+        }
+        if let Some(problem) = &start.problem
+            && let Some(server) = live.iter().find(|server| !server.is_stopping())
+        {
+            return Err(CommandError::new(
+                CommandErrorKind::Conflict,
+                format!("{problem}; {} keeps running", server.info().name),
+            ));
+        }
+        Ok(live)
     }
 
     /// Finds out everything a start needs, without changing anything.
@@ -246,15 +270,8 @@ impl LanguageServers {
         // does not cost its loaded project.
         let start = self.prepare(request).await?;
         let live = self.live(&start.request);
-        if !live.is_empty()
-            && let Some(problem) = &start.problem
-        {
-            return Err(CommandError::new(
-                CommandErrorKind::Conflict,
-                format!("{problem}; the server keeps running"),
-            ));
-        }
-        self.replace(starting, live, start).await
+        let previous = self.replaceable(live, &start)?;
+        self.replace(starting, previous, start).await
     }
 
     /// Stops a live run, keeping its entry, or forgets a stopped one. Returns whether the run
@@ -492,6 +509,7 @@ mod tests {
             watch_files: false,
             watch_extensions: vec![],
             timeouts: Default::default(),
+            stops: vec![],
         }
     }
 
@@ -615,6 +633,32 @@ mod tests {
         // The first run is lost to its caller within a moment.
         assert_ne!(second.id, first.id);
         assert!(handle.is_stopped());
+        servers.kill_all();
+    }
+
+    /// Switching to another server of a group ends the previous one, but not for nothing.
+    #[tokio::test]
+    async fn rivals_end_only_for_a_server_that_exists() {
+        let servers = registry();
+        let directory = redoor_core::test_support::TempDir::create();
+        let root = directory.path();
+        let running = servers
+            .start(request(root, &["sleep", "300"]))
+            .await
+            .unwrap();
+        let mut rival = request(root, &["./missing"]);
+        rival.config_id = "rival".into();
+        rival.stops = vec![running.id];
+        let error = servers.start(rival.clone()).await.unwrap_err();
+        // The project it has loaded would be lost although nothing takes its place.
+        assert_eq!(error.kind, CommandErrorKind::Conflict);
+        assert!(!servers.get(running.id).unwrap().is_stopped());
+
+        rival.command = vec!["sleep".into(), "300".into()];
+        let started = servers.start(rival).await.unwrap();
+        // Two servers of a group must not work on one project.
+        assert!(servers.get(running.id).unwrap().is_stopped());
+        assert!(!servers.get(started.id).unwrap().is_stopped());
         servers.kill_all();
     }
 
