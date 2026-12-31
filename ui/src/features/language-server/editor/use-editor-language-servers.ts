@@ -313,9 +313,13 @@ export function useEditorLanguageServers(props: {
         });
     });
 
+    // Nothing is looked up for a file without any configuration, which is an answer too: its
+    // last one may just have been deleted, and the file must let go of that server.
+    const hasNoServers = props.enabled && !shouldList;
+
     // A failed or unfinished lookup says nothing, so the file then keeps what it has.
     const usedServers =
-        isKnown && !discovery.isError
+        hasNoServers || (isKnown && !discovery.isError)
             ? JSON.stringify(
                   projects.map((project) => [project.key, project.languageId]),
               )
