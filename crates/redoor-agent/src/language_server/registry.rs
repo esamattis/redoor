@@ -6,7 +6,7 @@
 
 use super::discovery::{self, LoginPath};
 use super::logs::ServerLogs;
-use super::process::{self, is_executable, signal_trees};
+use super::process::{self, signal_trees};
 use super::session::{ServerHandle, SessionConfig, failed_to_start, spawn_session};
 use super::usage::list_processes;
 use nix::sys::signal::Signal;
@@ -133,8 +133,10 @@ impl LanguageServers {
             Some(path) => OsString::from(path),
             None => self.login_path.get().await,
         };
+        let (command, problem) = self.command(&request, &path).await?;
         Ok(PreparedStart {
-            command: self.command(&request, &path).await?,
+            command,
+            problem,
             path,
             request,
         })
@@ -194,12 +196,13 @@ impl LanguageServers {
         Ok(info)
     }
 
-    /// Resolves the program in `request.command` for `request.project_root` and `path`.
+    /// Resolves the program in `request.command` for `request.project_root` and `path`. A
+    /// program that is not found is returned as it was configured, with the reason.
     async fn command(
         &self,
         request: &StartLanguageServerRequest,
         path: &OsString,
-    ) -> Result<Vec<String>, CommandError> {
+    ) -> Result<(Vec<String>, Option<String>), CommandError> {
         let root = Path::new(&request.project_root);
         let mut command = request.command.clone();
         // Built-in TypeScript hook: verify version >= 7 and prefer the native binary.
@@ -209,20 +212,20 @@ impl LanguageServers {
                 .program
                 .map_err(|problem| CommandError::new(CommandErrorKind::Conflict, problem))?;
             command[0] = program.to_string_lossy().into_owned();
-            return Ok(command);
+            return Ok((command, None));
         }
         // Resolved here, because a spawn would look in the agent's own `PATH` and directory.
-        // A name that is not found is kept and fails with the system's error when spawned.
         let resolved = discovery::resolve_installation(&request.config_id, &command, root, path)
             .await
-            .program
-            .ok();
-        if let Some(resolved) = resolved {
-            command[0] = resolved.to_string_lossy().into_owned();
-        } else if command[0].contains('/') {
-            command[0] = root.join(&command[0]).to_string_lossy().into_owned();
-        }
-        Ok(command)
+            .program;
+        let problem = match resolved {
+            Ok(resolved) => {
+                command[0] = resolved.to_string_lossy().into_owned();
+                None
+            }
+            Err(problem) => Some(problem),
+        };
+        Ok((command, problem))
     }
 
     /// Replaces the project's server with a new run. `id` names the run the caller saw, which
@@ -243,11 +246,12 @@ impl LanguageServers {
         // does not cost its loaded project.
         let start = self.prepare(request).await?;
         let live = self.live(&start.request);
-        let program = &start.command[0];
-        if !live.is_empty() && !is_executable(Path::new(program)).await {
+        if !live.is_empty()
+            && let Some(problem) = &start.problem
+        {
             return Err(CommandError::new(
                 CommandErrorKind::Conflict,
-                format!("{program} was not found or is not executable; the server keeps running"),
+                format!("{problem}; the server keeps running"),
             ));
         }
         self.replace(starting, live, start).await
@@ -319,6 +323,9 @@ impl LanguageServers {
 struct PreparedStart {
     request: StartLanguageServerRequest,
     command: Vec<String>,
+    /// Why the program cannot be started. It is never handed to the system then, which would
+    /// search a relative entry of `PATH` in the project and run whatever has that name.
+    problem: Option<String>,
     path: OsString,
 }
 
@@ -329,6 +336,7 @@ impl PreparedStart {
         let Self {
             request,
             command,
+            problem,
             path,
         } = self;
         let logs = ServerLogs::default();
@@ -338,7 +346,10 @@ impl PreparedStart {
             let names: Vec<_> = request.env.keys().map(String::as_str).collect();
             logs.redoor(format!("Extra environment: {}", names.join(", ")));
         }
-        let started = process::spawn(&command, &request.project_root, &path, &request.env);
+        let started = match problem {
+            Some(problem) => Err(std::io::Error::other(problem)),
+            None => process::spawn(&command, &request.project_root, &path, &request.env),
+        };
         let now = UnixTimestampMillis::now();
         let info = LanguageServerInfo {
             id: LanguageServerId::new(),
@@ -674,6 +685,28 @@ mod tests {
         assert!(!servers.logs(newest.id, None).unwrap().lines.is_empty());
         assert!(servers.stop(newest.id).await);
         assert!(!servers.stop(newest.id).await);
+    }
+
+    /// A `PATH` with an empty or relative entry must not make the project's files commands.
+    #[tokio::test]
+    async fn programs_are_not_looked_up_in_the_project() {
+        use std::os::unix::fs::PermissionsExt;
+        let servers = registry();
+        let directory = redoor_core::test_support::TempDir::create();
+        let root = directory.path();
+        let program = root.join("some-server");
+        std::fs::write(&program, "#!/bin/sh\ntouch executed\n").unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut start = request(root, &["some-server"]);
+        start.env.insert("PATH".into(), "/usr/bin:/bin::.".into());
+        let info = servers.start(start).await.unwrap();
+        // The repository decides what its files do, the user which programs run.
+        assert!(matches!(
+            &info.status,
+            LanguageServerStatus::Stopped { message, .. }
+                if message.contains("some-server was not found in PATH")
+        ));
+        assert!(!root.join("executed").exists());
     }
 
     /// Requests are checked before anything runs, and secrets stay out of the log.
