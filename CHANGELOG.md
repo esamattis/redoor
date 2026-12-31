@@ -15,6 +15,10 @@
 - New commands `redoor agent fingerprint` and `redoor agent forget-server`.
 - Standalone agents now log a warning when they reach a server on another machine without TLS.
 
+### Fixes
+
+- Starting or stopping a managed device through MCP while the device is being edited no longer makes the edit fail halfway, with the new settings saved but the device still running the old ones.
+
 ## v2.22.0
 
 _2026-12-28_

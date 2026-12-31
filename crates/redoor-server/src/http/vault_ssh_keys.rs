@@ -60,7 +60,7 @@ pub(crate) async fn rewrap_handler(
     AxumState(state): AxumState<ServerState>,
     Json(request): Json<RewrapSshKeyRequest>,
 ) -> Result<Json<SshKeyStatusResponse>, ApiError> {
-    let operation = state.ssh_key_operations.begin(&agent.id)?;
+    let operation = state.ssh_key_operations.try_lock(&agent.id)?;
     let rewrap_state = state.clone();
     let rewrap_agent = agent.clone();
     complete_operation(async move {

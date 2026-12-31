@@ -54,30 +54,32 @@ impl VaultStore {
         }
     }
 
-    /// Returns the per-user mutex for `owner`.
-    fn user_lock(&self, owner: &str) -> Arc<tokio::sync::Mutex<()>> {
-        let mut locks = self
+    /// Waits until no other request uses `owner`'s vault.
+    async fn lock<'a>(&'a self, owner: &'a str) -> LockedVault<'a> {
+        let lock = self
             .locks
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        locks
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
             .entry(owner.to_string())
-            .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(())))
-            .clone()
+            .or_default()
+            .clone();
+        LockedVault {
+            store: self,
+            owner,
+            _guard: lock.lock_owned().await,
+        }
     }
 
     /// The vault without wrapped keys, or `None` before one is created.
     pub(crate) async fn summary(&self, owner: &str) -> Result<Option<VaultSummary>, ApiError> {
-        let lock = self.user_lock(owner);
-        let _guard = lock.lock().await;
-        Ok(self.load(owner).await?.as_ref().map(summarize))
+        let vault = self.lock(owner).await;
+        Ok(vault.load().await?.as_ref().map(summarize))
     }
 
     /// The whole document, which is the backup format.
     pub(crate) async fn document(&self, owner: &str) -> Result<VaultDocument, ApiError> {
-        let lock = self.user_lock(owner);
-        let _guard = lock.lock().await;
-        self.load(owner).await?.ok_or_else(vault_not_found)
+        let vault = self.lock(owner).await;
+        vault.load().await?.ok_or_else(vault_not_found)
     }
 
     /// The slot and chain wraps the browser needs to unlock.
@@ -106,9 +108,8 @@ impl VaultStore {
         validate::label(&request.label)?;
         validate::verifier(&request.auth_verifier)?;
         validate::slots(&request.slots)?;
-        let lock = self.user_lock(owner);
-        let _guard = lock.lock().await;
-        if self.load(owner).await?.is_some() {
+        let vault = self.lock(owner).await;
+        if vault.load().await?.is_some() {
             return Err(ApiError::coded(
                 StatusCode::CONFLICT,
                 ApiErrorCode::VaultExists,
@@ -136,7 +137,7 @@ impl VaultStore {
                 .map(|slot| stored_slot(slot, &now, None))
                 .collect(),
         };
-        self.save(owner, &document).await?;
+        vault.save(&document).await?;
         Ok(summarize(&document))
     }
 
@@ -319,15 +320,14 @@ impl VaultStore {
     ) -> Result<VaultSummary, ApiError> {
         validate::document(&request.backup)?;
         check_proof(&request.backup.auth_verifier, &request.backup_auth_proof)?;
-        let lock = self.user_lock(owner);
-        let _guard = lock.lock().await;
-        if let Some(installed) = self.load(owner).await? {
+        let vault = self.lock(owner).await;
+        if let Some(installed) = vault.load().await? {
             let Some(proof) = request.current_auth_proof.as_deref() else {
                 return Err(proof_invalid());
             };
             check_proof(&installed.auth_verifier, proof)?;
         }
-        self.save(owner, &request.backup).await?;
+        vault.save(&request.backup).await?;
         Ok(summarize(&request.backup))
     }
 
@@ -338,9 +338,8 @@ impl VaultStore {
         owner: &str,
         slot_id: &str,
     ) -> Result<bool, ApiError> {
-        let lock = self.user_lock(owner);
-        let _guard = lock.lock().await;
-        let mut document = self.load(owner).await?.ok_or_else(vault_not_found)?;
+        let vault = self.lock(owner).await;
+        let mut document = vault.load().await?.ok_or_else(vault_not_found)?;
         let today = Timestamp::now().to_zoned(jiff::tz::TimeZone::UTC).date();
         let slot = find_slot(&mut document, slot_id)?;
         let used_today = slot
@@ -352,7 +351,7 @@ impl VaultStore {
             return Ok(false);
         }
         slot.last_used_at = Some(now());
-        self.save(owner, &document).await?;
+        vault.save(&document).await?;
         Ok(true)
     }
 
@@ -363,9 +362,8 @@ impl VaultStore {
         owner: &str,
         header: &VaultFileHeader,
     ) -> Result<VaultFileKeyStatus, ApiError> {
-        let lock = self.user_lock(owner);
-        let _guard = lock.lock().await;
-        Ok(match self.load(owner).await? {
+        let vault = self.lock(owner).await;
+        Ok(match vault.load().await? {
             None => VaultFileKeyStatus::NoVault,
             Some(document) => key_status(&document, header),
         })
@@ -410,13 +408,12 @@ impl VaultStore {
         auth_proof: &str,
         apply: impl FnOnce(&mut VaultDocument) -> Result<(), ApiError>,
     ) -> Result<VaultSummary, ApiError> {
-        let lock = self.user_lock(owner);
-        let _guard = lock.lock().await;
-        let mut document = self.load(owner).await?.ok_or_else(vault_not_found)?;
+        let vault = self.lock(owner).await;
+        let mut document = vault.load().await?.ok_or_else(vault_not_found)?;
         check_proof(&document.auth_verifier, auth_proof)?;
         apply(&mut document)?;
         validate::document(&document)?;
-        self.save(owner, &document).await?;
+        vault.save(&document).await?;
         Ok(summarize(&document))
     }
 
@@ -426,10 +423,22 @@ impl VaultStore {
             .map(|directory| directory.join(VAULT_FILE))
             .map_err(storage_error)
     }
+}
 
+/// One user's vault while no other request can use it; the only way to read or write its
+/// file, so a change is always based on the document it replaces.
+///
+/// Its methods must never call [`VaultStore`], which would wait for this lock.
+struct LockedVault<'a> {
+    store: &'a VaultStore,
+    owner: &'a str,
+    _guard: tokio::sync::OwnedMutexGuard<()>,
+}
+
+impl LockedVault<'_> {
     /// Reads the document; a missing file means no vault.
-    async fn load(&self, owner: &str) -> Result<Option<VaultDocument>, ApiError> {
-        let path = self.path(owner)?;
+    async fn load(&self) -> Result<Option<VaultDocument>, ApiError> {
+        let path = self.store.path(self.owner)?;
         let contents = match tokio::fs::read(&path).await {
             Ok(contents) => contents,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -453,8 +462,8 @@ impl VaultStore {
 
     /// Writes the document with mode 0600 through a sibling, so a crash never leaves a
     /// truncated vault behind: losing `vault.json` loses every file.
-    async fn save(&self, owner: &str, document: &VaultDocument) -> Result<(), ApiError> {
-        let directory = prepare_user_directory(&self.paths, owner)
+    async fn save(&self, document: &VaultDocument) -> Result<(), ApiError> {
+        let directory = prepare_user_directory(&self.store.paths, self.owner)
             .await
             .map_err(storage_error)?;
         let contents =

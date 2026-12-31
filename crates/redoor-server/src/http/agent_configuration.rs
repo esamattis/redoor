@@ -1,7 +1,6 @@
 //! REST endpoints that create, edit and remove server-managed local and SSH agents in each
 //! user's `agents.json`.
 
-use crate::actors::router::{RouterMsg, UnregisterManagedAgentRequest};
 use crate::workspaces::AgentKey;
 use axum::{Extension, Json, extract::State as AxumState, http::StatusCode};
 use redoor_protocol::api::agents::{
@@ -143,26 +142,18 @@ async fn create_ssh_agent(
     config.id = Some(agent_id);
     let agent_config = AgentConfig::SshBacked(config.clone());
     let name = agent_config.effective_name();
-    let _edit_guard = state.config_edit_lock.lock().await;
+    let edit = state.lock_devices().await;
 
-    let registered_id = with_name_reserved(state, &agent_key, &name, async {
-        state
-            .user_agents
-            .append_ssh(owner, config.clone())
-            .await
-            .map_err(internal_error)?;
-        state
-            .launcher
-            .register(
-                owner,
-                agent_config,
-                &state.watchdog_registry,
-                &state.router_ref,
-            )
-            .await
-            .map_err(internal_error)
-    })
-    .await?;
+    let registered_id = edit
+        .with_name_reserved(&agent_key, &name, async {
+            state
+                .user_agents
+                .append(&edit.control, owner, agent_config.clone())
+                .await
+                .map_err(internal_error)?;
+            edit.register_runtime(owner, agent_config).await
+        })
+        .await?;
 
     Ok(stopped_agent_response(
         registered_id,
@@ -191,10 +182,10 @@ async fn update_ssh_agent(
 ) -> Result<AgentInfoResponse, ApiError> {
     let clear_password = request.clear_password.unwrap_or(false);
     let mut config = validate_update_request(request)?;
-    let _operation = state.ssh_key_operations.begin(&agent_id.id)?;
+    let operation = state.ssh_key_operations.try_lock(&agent_id.id)?;
     // A pending manual SSH key setup was generated for the old settings.
-    state.manual_ssh_keys.discard(&agent_id.id);
-    let _edit_guard = state.config_edit_lock.lock().await;
+    state.manual_ssh_keys.discard(&operation);
+    let edit = state.lock_devices().await;
     let existing_config = find_ssh_agent(state, agent_id).await?;
     config.id = existing_config.id.clone();
     // Edited on its own endpoint, so the form never sends it.
@@ -235,14 +226,14 @@ async fn update_ssh_agent(
     } else {
         None
     };
-    with_name_reserved(state, agent_id, &name, async {
-        stop_for_configuration_change(state, agent_id).await?;
+    edit.with_name_reserved(agent_id, &name, async {
+        edit.stop_for_configuration_change(agent_id).await?;
         state
             .user_agents
-            .edit_ssh(agent_id.owner(), &agent_id.id, Some(config.clone()))
+            .edit(&edit.control, agent_id, Some(agent_config.clone()))
             .await
             .map_err(internal_error)?;
-        replace_runtime_agent(state, agent_id, agent_config, stop).await
+        edit.replace_runtime(agent_id, agent_config, stop).await
     })
     .await?;
     // Deleted only after the config stopped pointing at them: the key is not installed for
@@ -283,26 +274,18 @@ async fn create_local_agent(
     config.id = Some(agent_id);
     let agent_config = AgentConfig::Local(config.clone());
     let name = agent_config.effective_name();
-    let _edit_guard = state.config_edit_lock.lock().await;
+    let edit = state.lock_devices().await;
 
-    let registered_id = with_name_reserved(state, &agent_key, &name, async {
-        state
-            .user_agents
-            .append_local(owner, config.clone())
-            .await
-            .map_err(internal_error)?;
-        state
-            .launcher
-            .register(
-                owner,
-                agent_config,
-                &state.watchdog_registry,
-                &state.router_ref,
-            )
-            .await
-            .map_err(internal_error)
-    })
-    .await?;
+    let registered_id = edit
+        .with_name_reserved(&agent_key, &name, async {
+            state
+                .user_agents
+                .append(&edit.control, owner, agent_config.clone())
+                .await
+                .map_err(internal_error)?;
+            edit.register_runtime(owner, agent_config).await
+        })
+        .await?;
 
     Ok(stopped_agent_response(
         registered_id,
@@ -322,21 +305,21 @@ async fn update_local_agent(
     request: UpdateLocalAgentRequest,
 ) -> Result<AgentInfoResponse, ApiError> {
     let mut config = validate_local_update_request(request)?;
-    let _edit_guard = state.config_edit_lock.lock().await;
+    let edit = state.lock_devices().await;
     let existing_config = find_local_agent(state, agent_id).await?;
     config.id = existing_config.id;
     // Edited on its own endpoint, so the form never sends it.
     config.terminal_env = existing_config.terminal_env;
     let agent_config = AgentConfig::Local(config.clone());
     let name = agent_config.effective_name();
-    with_name_reserved(state, agent_id, &name, async {
-        stop_for_configuration_change(state, agent_id).await?;
+    edit.with_name_reserved(agent_id, &name, async {
+        edit.stop_for_configuration_change(agent_id).await?;
         state
             .user_agents
-            .edit_local(agent_id.owner(), &agent_id.id, Some(config.clone()))
+            .edit(&edit.control, agent_id, Some(agent_config.clone()))
             .await
             .map_err(internal_error)?;
-        replace_runtime_agent(state, agent_id, agent_config, None).await
+        edit.replace_runtime(agent_id, agent_config, None).await
     })
     .await?;
     Ok(stopped_agent_response(
@@ -358,10 +341,10 @@ async fn delete_managed_agent(
     expected_kind: ManagedAgentKind,
     current_file_key: Option<&str>,
 ) -> Result<(), ApiError> {
-    let _operation = state.ssh_key_operations.begin(&agent_id.id)?;
+    let operation = state.ssh_key_operations.try_lock(&agent_id.id)?;
     // A deleted device's pending manual SSH key setup can never be confirmed.
-    state.manual_ssh_keys.discard(&agent_id.id);
-    let _edit_guard = state.config_edit_lock.lock().await;
+    state.manual_ssh_keys.discard(&operation);
+    let edit = state.lock_devices().await;
     let configured = find_configured_agent(state, agent_id).await?;
     if let Some(config) = &configured {
         if !expected_kind.matches_config(config) {
@@ -407,28 +390,18 @@ async fn delete_managed_agent(
         }
         None => None,
     };
-    stop_for_configuration_change(state, agent_id).await?;
-    match &configured {
-        Some(AgentConfig::SshBacked(_)) => {
-            state
-                .user_agents
-                .edit_ssh(agent_id.owner(), &agent_id.id, None)
-                .await
-                .map_err(internal_error)?;
-        }
-        Some(AgentConfig::Local(_)) => {
-            state
-                .user_agents
-                .edit_local(agent_id.owner(), &agent_id.id, None)
-                .await
-                .map_err(internal_error)?;
-        }
-        None => {}
+    edit.stop_for_configuration_change(agent_id).await?;
+    if configured.is_some() {
+        state
+            .user_agents
+            .edit(&edit.control, agent_id, None)
+            .await
+            .map_err(internal_error)?;
     }
-    let runtime_result = unregister_runtime_agent(state, agent_id, cleanup).await;
+    let runtime_result = edit.unregister_runtime(agent_id, cleanup).await;
     // Remote cleanup must follow route ownership, lifecycle checks and persistence, so a
     // rejected deletion or failed write cannot revoke a device that still exists.
-    drop(_edit_guard);
+    drop(edit);
     // Like the "Remove key" action, and after the lock, because reaching the device
     // includes network round trips and the lock blocks every device start. Best effort:
     // the device may be gone for good, and its private key is deleted with it either way,
@@ -487,86 +460,6 @@ impl ManagedAgentKind {
     }
 }
 
-/// Swaps the dormant supervisor and inventory row for ones built from the new entry;
-/// `cleanup` runs on the device in the background once the old supervisor is gone.
-///
-/// The id stays the same, so a retry after a partial failure simply runs this again: removing
-/// an already removed supervisor and row is a no-op.
-pub(super) async fn replace_runtime_agent(
-    state: &ServerState,
-    agent_id: &AgentKey,
-    config: AgentConfig,
-    cleanup: Option<crate::watchdog::RemoteJob>,
-) -> Result<(), ApiError> {
-    unregister_runtime_agent(state, agent_id, cleanup).await?;
-    state
-        .launcher
-        .register(
-            agent_id.owner(),
-            config,
-            &state.watchdog_registry,
-            &state.router_ref,
-        )
-        .await
-        .map_err(internal_error)?;
-    Ok(())
-}
-
-/// Removes the dormant supervisor and retained router inventory together. A replaced or
-/// removed supervisor no longer runs the device, so its held SSH key is dropped too.
-/// `cleanup`, for a deleted device, removes its daemon and namespace in the background.
-async fn unregister_runtime_agent(
-    state: &ServerState,
-    agent_id: &AgentKey,
-    cleanup: Option<crate::watchdog::RemoteJob>,
-) -> Result<(), ApiError> {
-    state
-        .watchdog_registry
-        .remove_stopped(&agent_id.watchdog_key(), cleanup)?;
-    state.held_ssh_keys.release(&agent_id.id);
-    state
-        .launcher
-        .forget_daemon_key(agent_id)
-        .await
-        .map_err(internal_error)?;
-    state
-        .router_ref
-        .request(|reply| {
-            RouterMsg::UnregisterManagedAgent(UnregisterManagedAgentRequest {
-                agent_id: agent_id.clone(),
-                reply,
-            })
-        })
-        .await
-        .map_err(|error| {
-            ApiError::internal(format!("Failed to unregister managed inventory: {error}"))
-        })
-}
-
-/// Settles any delayed start before persistence while the shared edit lock blocks new starts.
-///
-/// The device's held SSH key is dropped first: an edited, deleted or rekeyed device must be
-/// unlocked again by the next browser Start. A connected daemon ends through its connection.
-pub(super) async fn stop_for_configuration_change(
-    state: &ServerState,
-    agent_id: &AgentKey,
-) -> Result<(), ApiError> {
-    state.held_ssh_keys.release(&agent_id.id);
-    let Some(handle) = state.watchdog_registry.lookup(&agent_id.watchdog_key()) else {
-        // A retry after persist+remove must not 404 just because the supervisor is already gone.
-        return Ok(());
-    };
-    match tokio::time::timeout(std::time::Duration::from_secs(10), handle.shutdown(None)).await {
-        Ok(Ok(())) => Ok(()),
-        // A dead supervisor channel means the previous attempt already tore the task down.
-        Ok(Err(_)) => Ok(()),
-        Err(_) => Err(ApiError::status(
-            StatusCode::GATEWAY_TIMEOUT,
-            format!("Timed out stopping managed agent: {agent_id}"),
-        )),
-    }
-}
-
 /// Reloads the source of truth so edits include values unavailable in public inventory.
 pub(super) async fn find_ssh_agent(
     state: &ServerState,
@@ -610,44 +503,8 @@ pub(crate) async fn find_configured_agent(
         .find(|config| config.id() == Some(&agent_id.id)))
 }
 
-/// Runs a create or rename while the router holds `name` for `agent_id`.
-///
-/// The edit stops the agent and rewrites the config before the inventory row carries the
-/// new name; the reservation keeps a standalone agent from taking the name in that window,
-/// so a name in a request always points to exactly one device. The reservation is dropped
-/// afterwards either way: on success the managed row holds the name itself.
-pub(super) async fn with_name_reserved<T>(
-    state: &ServerState,
-    agent_id: &AgentKey,
-    name: &str,
-    operation: impl std::future::Future<Output = Result<T, ApiError>>,
-) -> Result<T, ApiError> {
-    let reserved = state
-        .router_ref
-        .request(|reply| RouterMsg::ReserveName {
-            agent_id: agent_id.clone(),
-            name: name.to_string(),
-            reply,
-        })
-        .await?;
-    if let Err(holder) = reserved {
-        return Err(ApiError::conflict(format!(
-            "Device name '{name}' is already used by device '{holder}'"
-        )));
-    }
-    let result = operation.await;
-    // Best effort: a stopped router has no reservations left to release.
-    let _ = state
-        .router_ref
-        .send_async(RouterMsg::ReleaseName {
-            agent_id: agent_id.clone(),
-        })
-        .await;
-    result
-}
-
 /// Maps unexpected persistence/runtime failures to one consistent REST error shape.
-fn internal_error(error: impl std::fmt::Display) -> ApiError {
+pub(super) fn internal_error(error: impl std::fmt::Display) -> ApiError {
     ApiError::internal(error.to_string())
 }
 

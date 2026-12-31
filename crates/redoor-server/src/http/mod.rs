@@ -15,6 +15,7 @@ mod auth_me;
 mod cli_logins;
 pub(crate) mod client_address;
 mod copy;
+mod device_edit;
 mod diffs;
 mod editor_buffers;
 pub(crate) mod error;

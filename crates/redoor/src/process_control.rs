@@ -321,15 +321,84 @@ pub(crate) struct RelayPidMetadata {
     pub(crate) log: String,
 }
 
-impl PidFile {
-    /// Wraps a PID file this process has just locked and written, so dropping it releases
-    /// the claim like any other role's.
-    pub(crate) fn claimed(path: PathBuf, pid: u32, lock: fs::File) -> Self {
-        Self {
-            path,
+/// A PID file this process has locked, so no process of its role runs.
+///
+/// Only [`PidFileState::try_lock`] and [`RunningPidFile::wait_for_exit_and_lock`] create one, so the
+/// record can be neither written nor deleted while another process owns the file.
+pub(crate) struct LockedPidFile {
+    path: PathBuf,
+    file: fs::File,
+}
+
+impl LockedPidFile {
+    /// Replaces the contents with one pretty JSON record, so both tools and humans can read
+    /// it, and keeps the lock until the returned claim is dropped. `pid` is this process's.
+    pub(crate) async fn claim(mut self, pid: u32, record: &impl Serialize) -> Result<PidFile> {
+        let json = serde_json::to_vec_pretty(record).context("Failed to encode PID file")?;
+        self.file.set_len(0).await?;
+        self.file.write_all(&json).await?;
+        self.file.write_all(b"\n").await?;
+        self.file.flush().await?;
+        Ok(PidFile {
+            path: self.path,
             pid,
-            _lock: lock,
+            _lock: self.file,
+        })
+    }
+
+    /// Deletes a stale file and releases the lock. Best effort: a file left behind does not
+    /// count as a running process.
+    async fn remove(self) {
+        let _ = fs::remove_file(&self.path).await;
+    }
+}
+
+/// A PID file another process has locked, which means that process runs.
+pub(crate) struct RunningPidFile {
+    path: PathBuf,
+    file: fs::File,
+}
+
+impl RunningPidFile {
+    /// Polls the lock, so a stop confirms the process's exit rather than only the signal.
+    async fn wait_for_exit_and_lock(self, description: &str, pid: u32) -> Result<LockedPidFile> {
+        let stopped = tokio::time::timeout(Duration::from_secs(10), async {
+            let mut interval = tokio::time::interval(Duration::from_millis(25));
+            while !try_lock(&self.file)? {
+                interval.tick().await;
+            }
+            anyhow::Ok(())
+        })
+        .await;
+        match stopped {
+            Ok(result) => result?,
+            Err(_) => bail!("Timed out waiting for {description} process {pid} to stop"),
         }
+        Ok(LockedPidFile {
+            path: self.path,
+            file: self.file,
+        })
+    }
+}
+
+/// Who holds the lock of a PID file, which alone says whether its process runs.
+pub(crate) enum PidFileState {
+    /// Nobody did; this process does now.
+    Free(LockedPidFile),
+    /// The running process of the role.
+    Running(RunningPidFile),
+}
+
+impl PidFileState {
+    /// Opens or creates the file and tries to lock it. Its mere existence means nothing.
+    pub(crate) async fn try_lock(path: &Path) -> Result<Self> {
+        let file = open_pid_file(path).await?;
+        let path = path.to_path_buf();
+        Ok(if try_lock(&file)? {
+            Self::Free(LockedPidFile { path, file })
+        } else {
+            Self::Running(RunningPidFile { path, file })
+        })
     }
 }
 
@@ -369,8 +438,7 @@ pub(crate) async fn acquire_relay(metadata: RelayPidMetadata, paths: &AppPaths) 
             .await
             .with_context(|| format!("Failed to create PID directory '{}'", parent.display()))?;
     }
-    let mut file = open_pid_file(&path).await?;
-    if !try_lock(&file)? {
+    let PidFileState::Free(file) = PidFileState::try_lock(&path).await? else {
         let pid = read_relay_metadata(&path)
             .await
             .map_or(0, |record| record.process.pid);
@@ -379,20 +447,14 @@ pub(crate) async fn acquire_relay(metadata: RelayPidMetadata, paths: &AppPaths) 
             metadata.id,
             metadata.id
         );
-    }
-    write_pid_record(&mut file, &metadata).await?;
-    Ok(PidFile {
-        path,
-        pid: metadata.process.pid,
-        _lock: file,
-    })
+    };
+    file.claim(metadata.process.pid, &metadata).await
 }
 
 /// Claims an explicit PID path so every process role uses the same duplicate-start check.
 async fn claim_pid_file(slot: ProcessSlot, path: PathBuf) -> Result<PidFile> {
     let metadata = ProcessPidMetadata::current();
-    let mut file = open_pid_file(&path).await?;
-    if !try_lock(&file)? {
+    let PidFileState::Free(file) = PidFileState::try_lock(&path).await? else {
         let pid = ProcessPidMetadata::read(&path)
             .await
             .map_or(0, |record| record.pid);
@@ -401,24 +463,8 @@ async fn claim_pid_file(slot: ProcessSlot, path: PathBuf) -> Result<PidFile> {
             slot.file_stem(),
             slot.command_path()
         );
-    }
-    write_pid_record(&mut file, &metadata).await?;
-    Ok(PidFile {
-        path,
-        pid: metadata.pid,
-        _lock: file,
-    })
-}
-
-/// Replaces the locked file's contents with one pretty JSON record so both tools and humans
-/// can read it; called only while holding the lock, so no reader sees a competing writer.
-pub(crate) async fn write_pid_record(file: &mut fs::File, record: &impl Serialize) -> Result<()> {
-    let json = serde_json::to_vec_pretty(record).context("Failed to encode PID file")?;
-    file.set_len(0).await?;
-    file.write_all(&json).await?;
-    file.write_all(b"\n").await?;
-    file.flush().await?;
-    Ok(())
+    };
+    file.claim(metadata.pid, &metadata).await
 }
 
 /// Reports whether the lock owner is alive without changing process state.
@@ -427,9 +473,8 @@ pub(crate) async fn status(slot: ProcessSlot, paths: &AppPaths) -> Result<()> {
     if !fs::try_exists(&path).await? {
         bail!("{} is not running", slot.file_stem());
     }
-    let file = open_pid_file(&path).await?;
-    if try_lock(&file)? {
-        let _ = fs::remove_file(&path).await;
+    if let PidFileState::Free(stale) = PidFileState::try_lock(&path).await? {
+        stale.remove().await;
         bail!("{} is not running", slot.file_stem());
     }
     let Some(metadata) = ProcessPidMetadata::read(&path).await else {
@@ -455,11 +500,13 @@ pub(crate) async fn stop(slot: ProcessSlot, paths: &AppPaths) -> Result<()> {
     if !fs::try_exists(&path).await? {
         bail!("{} is not running", slot.file_stem());
     }
-    let file = open_pid_file(&path).await?;
-    if try_lock(&file)? {
-        let _ = fs::remove_file(&path).await;
-        bail!("{} is not running", slot.file_stem());
-    }
+    let running = match PidFileState::try_lock(&path).await? {
+        PidFileState::Running(running) => running,
+        PidFileState::Free(stale) => {
+            stale.remove().await;
+            bail!("{} is not running", slot.file_stem());
+        }
+    };
     let Some(pid) = ProcessPidMetadata::read(&path)
         .await
         .map(|record| record.pid)
@@ -469,12 +516,14 @@ pub(crate) async fn stop(slot: ProcessSlot, paths: &AppPaths) -> Result<()> {
 
     kill(Pid::from_raw(pid as i32), Signal::SIGTERM)
         .with_context(|| format!("Failed to stop {} process {pid}", slot.file_stem()))?;
-    wait_for_unlock(&file, slot.file_stem(), pid).await?;
+    let stopped = running
+        .wait_for_exit_and_lock(slot.file_stem(), pid)
+        .await?;
     if ProcessPidMetadata::read(&path)
         .await
         .is_some_and(|record| record.pid == pid)
     {
-        let _ = fs::remove_file(path).await;
+        stopped.remove().await;
     }
     println!("Stopped {} process {pid}", slot.file_stem());
     Ok(())
@@ -486,23 +535,25 @@ pub(crate) async fn stop_relay(id: &str, paths: &AppPaths) -> Result<()> {
     if !fs::try_exists(&path).await? {
         bail!("relay '{id}' is not running");
     }
-    let file = open_pid_file(&path).await?;
-    if try_lock(&file)? {
-        let _ = fs::remove_file(&path).await;
-        bail!("relay '{id}' is not running");
-    }
+    let running = match PidFileState::try_lock(&path).await? {
+        PidFileState::Running(running) => running,
+        PidFileState::Free(stale) => {
+            stale.remove().await;
+            bail!("relay '{id}' is not running");
+        }
+    };
     let metadata = read_relay_metadata(&path)
         .await
         .with_context(|| format!("relay '{id}' PID file is invalid"))?;
     let pid = metadata.process.pid;
     kill(Pid::from_raw(pid as i32), Signal::SIGTERM)
         .with_context(|| format!("Failed to stop relay '{id}' process {pid}"))?;
-    wait_for_unlock(&file, "relay", pid).await?;
+    let stopped = running.wait_for_exit_and_lock("relay", pid).await?;
     if read_relay_metadata(&path)
         .await
         .is_some_and(|record| record.process.pid == pid)
     {
-        let _ = fs::remove_file(path).await;
+        stopped.remove().await;
     }
     println!("Stopped relay '{id}' process {pid}");
     Ok(())
@@ -526,8 +577,7 @@ async fn ensure_not_running(slot: ProcessSlot, paths: &AppPaths) -> Result<()> {
     if !fs::try_exists(&path).await? {
         return Ok(());
     }
-    let file = open_pid_file(&path).await?;
-    if !try_lock(&file)? {
+    if let PidFileState::Running(_) = PidFileState::try_lock(&path).await? {
         let pid = ProcessPidMetadata::read(&path)
             .await
             .map_or(0, |record| record.pid);
@@ -546,8 +596,7 @@ async fn ensure_relay_not_running(id: &str, paths: &AppPaths) -> Result<()> {
     if !fs::try_exists(&path).await? {
         return Ok(());
     }
-    let file = open_pid_file(&path).await?;
-    if !try_lock(&file)? {
+    if let PidFileState::Running(_) = PidFileState::try_lock(&path).await? {
         let pid = read_relay_metadata(&path)
             .await
             .map_or(0, |record| record.process.pid);
@@ -611,41 +660,30 @@ pub(crate) async fn read_relay_metadata(path: &PathBuf) -> Option<RelayPidMetada
     serde_json::from_slice(&bytes).ok()
 }
 
-/// Opens a running relay and returns its locked descriptor and persisted metadata.
-async fn open_running_relay(id: &str, paths: &AppPaths) -> Result<(fs::File, RelayPidMetadata)> {
+/// Opens a running relay and returns its open PID file and persisted metadata.
+async fn open_running_relay(
+    id: &str,
+    paths: &AppPaths,
+) -> Result<(RunningPidFile, RelayPidMetadata)> {
     let path = relay_pid_path(id, paths)?;
     if !fs::try_exists(&path).await? {
         bail!("relay '{id}' is not running");
     }
-    let file = open_pid_file(&path).await?;
-    if try_lock(&file)? {
-        let _ = fs::remove_file(&path).await;
-        bail!("relay '{id}' is not running");
-    }
+    let running = match PidFileState::try_lock(&path).await? {
+        PidFileState::Running(running) => running,
+        PidFileState::Free(stale) => {
+            stale.remove().await;
+            bail!("relay '{id}' is not running");
+        }
+    };
     let metadata = read_relay_metadata(&path)
         .await
         .with_context(|| format!("relay '{id}' PID file is invalid"))?;
-    Ok((file, metadata))
-}
-
-/// Polls an advisory lock so stop confirms process exit rather than only signal delivery.
-async fn wait_for_unlock(file: &fs::File, description: &str, pid: u32) -> Result<()> {
-    let stopped = tokio::time::timeout(Duration::from_secs(10), async {
-        let mut interval = tokio::time::interval(Duration::from_millis(25));
-        while !try_lock(file)? {
-            interval.tick().await;
-        }
-        anyhow::Ok(())
-    })
-    .await;
-    match stopped {
-        Ok(result) => result,
-        Err(_) => bail!("Timed out waiting for {description} process {pid} to stop"),
-    }
+    Ok((running, metadata))
 }
 
 /// Opens or creates a PID file without using its mere existence as process state.
-pub(crate) async fn open_pid_file(path: &PathBuf) -> Result<fs::File> {
+pub(crate) async fn open_pid_file(path: &Path) -> Result<fs::File> {
     fs::OpenOptions::new()
         .read(true)
         .write(true)
@@ -657,7 +695,7 @@ pub(crate) async fn open_pid_file(path: &PathBuf) -> Result<fs::File> {
 }
 
 /// Attempts to own the process-lifetime lock without blocking the async runtime.
-pub(crate) fn try_lock(file: &fs::File) -> Result<bool> {
+fn try_lock(file: &fs::File) -> Result<bool> {
     use std::os::fd::AsRawFd;
 
     // SAFETY: `file` owns a valid descriptor for the duration of this non-blocking syscall.
@@ -686,18 +724,15 @@ mod tests {
             agent_app_name: "redoor-relay-production".to_string(),
             log: "/tmp/production.log".to_string(),
         };
-        let mut file = open_pid_file(&path).await.unwrap();
-        assert!(try_lock(&file).unwrap());
-        file.set_len(0).await.unwrap();
-        file.write_all(&serde_json::to_vec_pretty(&metadata).unwrap())
-            .await
-            .unwrap();
-        file.flush().await.unwrap();
-        let first = PidFile {
-            path: path.clone(),
-            pid: metadata.process.pid,
-            _lock: file,
+        let PidFileState::Free(file) = PidFileState::try_lock(&path).await.unwrap() else {
+            panic!("a new PID file must be free");
         };
+        let first = file.claim(metadata.process.pid, &metadata).await.unwrap();
+        // The claim must keep every other process of the role out.
+        assert!(matches!(
+            PidFileState::try_lock(&path).await.unwrap(),
+            PidFileState::Running(_)
+        ));
 
         let record = read_relay_metadata(&path)
             .await

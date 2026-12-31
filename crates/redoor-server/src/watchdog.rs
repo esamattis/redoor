@@ -349,6 +349,42 @@ enum SupervisorCommand {
     Stale(SocketId),
 }
 
+/// The one lock over managed devices' desired state and configuration.
+///
+/// The mutex is private, so [`Self::lock`] is the only way to a [`DeviceControl`].
+#[derive(Clone, Default)]
+pub struct DeviceControlLock(Arc<tokio::sync::Mutex<()>>);
+
+impl DeviceControlLock {
+    /// Waits until nobody else changes managed devices.
+    pub async fn lock(&self) -> DeviceControl {
+        DeviceControl {
+            _guard: self.0.clone().lock_owned().await,
+        }
+    }
+}
+
+/// Proves that its holder is the only one changing managed devices.
+///
+/// Everything that starts, stops, replaces or rekeys a device asks for it, because an edit
+/// stops the old supervisor, writes the config and registers a new supervisor in steps: a
+/// start in between would revive the outgoing one.
+pub struct DeviceControl {
+    _guard: tokio::sync::OwnedMutexGuard<()>,
+}
+
+impl DeviceControl {
+    /// A control of its own lock, for tests of one store alone.
+    #[cfg(test)]
+    pub(crate) fn for_test() -> Self {
+        Self {
+            _guard: Arc::new(tokio::sync::Mutex::new(()))
+                .try_lock_owned()
+                .expect("a new lock is free"),
+        }
+    }
+}
+
 /// Cloneable control handle for one configured supervisor.
 #[derive(Clone)]
 pub struct WatchdogHandle {
@@ -429,7 +465,7 @@ impl WatchdogHandle {
     ///
     /// An agent that is already desired-running still gets the Start: one that waits for its
     /// SSH key to be unlocked resumes with it, and every other state ignores it.
-    pub async fn start(&self) -> Result<(), WatchdogError> {
+    pub async fn start(&self, _control: &DeviceControl) -> Result<(), WatchdogError> {
         let permit = self.reserve().await?;
         self.record_requester();
         let should_publish = {
@@ -461,7 +497,11 @@ impl WatchdogHandle {
     /// supervisor then runs `stop` (status `Stopping`) and retries it on the backoff until
     /// it succeeds or the device is started again. Without `stop`, a connected daemon is
     /// still ended through its connection.
-    pub async fn shutdown(&self, stop: Option<RemoteJob>) -> Result<(), WatchdogError> {
+    pub async fn shutdown(
+        &self,
+        _control: &DeviceControl,
+        stop: Option<RemoteJob>,
+    ) -> Result<(), WatchdogError> {
         let (reply, response) = oneshot::channel();
         let permit = self.reserve().await?;
         {
@@ -530,7 +570,7 @@ impl WatchdogHandle {
     }
 
     /// Fences registrations from the old attempt until its work is canceled and a fresh cycle starts.
-    pub async fn retry_startup(&self) -> Result<(), WatchdogError> {
+    pub async fn retry_startup(&self, _control: &DeviceControl) -> Result<(), WatchdogError> {
         let (reply, response) = oneshot::channel();
         let permit = self.reserve().await?;
         self.record_requester();
@@ -847,6 +887,7 @@ impl WatchdogRegistry {
     /// block a delete; a daemon it misses ends at its orphan limit.
     pub fn remove_stopped(
         &self,
+        _control: &DeviceControl,
         key: &str,
         cleanup: Option<RemoteJob>,
     ) -> Result<(), WatchdogError> {
@@ -2023,12 +2064,12 @@ mod tests {
 
         // The first removal must drop the handle so replacement can register the same key.
         registry
-            .remove_stopped("removed", None)
+            .remove_stopped(&DeviceControl::for_test(), "removed", None)
             .expect("first remove");
         assert!(registry.lookup("removed").is_none());
         // A retry after a partial persist-then-remove must not fail just because the handle is gone.
         registry
-            .remove_stopped("removed", None)
+            .remove_stopped(&DeviceControl::for_test(), "removed", None)
             .expect("retry remove");
     }
 
@@ -2049,7 +2090,7 @@ mod tests {
         });
 
         registry
-            .remove_stopped("cleaned", Some(cleanup))
+            .remove_stopped(&DeviceControl::for_test(), "cleaned", Some(cleanup))
             .expect("remove");
         // The handle is gone at once, before the device answered.
         assert!(registry.lookup("cleaned").is_none());
@@ -2071,13 +2112,22 @@ mod tests {
         // The initial public state makes the dormant agent visible to clients.
         assert_eq!(handle.snapshot().status, AgentConnectionStatus::Stopped);
 
-        handle.start().await.expect("first start accepted");
-        handle.start().await.expect("duplicate start accepted");
+        handle
+            .start(&DeviceControl::for_test())
+            .await
+            .expect("first start accepted");
+        handle
+            .start(&DeviceControl::for_test())
+            .await
+            .expect("duplicate start accepted");
         wait_until(|| recorder.count() == 1).await;
         // Duplicate UI/direct-route requests must not create concurrent sessions.
         assert_eq!(recorder.count(), 1);
 
-        handle.shutdown(None).await.expect("shutdown acknowledged");
+        handle
+            .shutdown(&DeviceControl::for_test(), None)
+            .await
+            .expect("shutdown acknowledged");
         // Acknowledgement guarantees the supervisor has settled intentionally stopped.
         assert_eq!(handle.snapshot().status, AgentConnectionStatus::Stopped);
     }
@@ -2099,9 +2149,12 @@ mod tests {
         let _guard = supervise("attributed", spawn, &registry);
         let handle = registry.lookup("attributed").expect("managed handle");
 
-        redoor_core::logging::user_scope(Some(Arc::from("alice (password)")), handle.start())
-            .await
-            .expect("start accepted");
+        redoor_core::logging::user_scope(
+            Some(Arc::from("alice (password)")),
+            handle.start(&DeviceControl::for_test()),
+        )
+        .await
+        .expect("start accepted");
         // The spawn of the requested cycle runs as the user who pressed Start.
         assert_eq!(
             seen.recv().await.expect("spawned").as_deref(),
@@ -2109,7 +2162,10 @@ mod tests {
         );
         // The cycle took the user, so a later automatic cycle has none to log with.
         assert!(handle.take_requester().is_none());
-        handle.shutdown(None).await.expect("shutdown acknowledged");
+        handle
+            .shutdown(&DeviceControl::for_test(), None)
+            .await
+            .expect("shutdown acknowledged");
     }
 
     #[tokio::test]
@@ -2129,11 +2185,18 @@ mod tests {
             &registry,
         );
         let handle = registry.lookup("pending").expect("managed handle");
-        handle.start().await.expect("start accepted");
+        handle
+            .start(&DeviceControl::for_test())
+            .await
+            .expect("start accepted");
         wait_until(|| spawn_count.load(Ordering::SeqCst) == 1).await;
 
         let shutdown_handle = handle.clone();
-        let shutdown = tokio::spawn(async move { shutdown_handle.shutdown(None).await });
+        let shutdown = tokio::spawn(async move {
+            shutdown_handle
+                .shutdown(&DeviceControl::for_test(), None)
+                .await
+        });
         wait_until(|| !handle.snapshot().desired_running).await;
         // Once shutdown intent wins, a socket parsed earlier cannot register late.
         assert_eq!(
@@ -2170,7 +2233,10 @@ mod tests {
             &registry,
         );
         let handle = registry.lookup("retry-pending").expect("managed handle");
-        handle.start().await.expect("start accepted");
+        handle
+            .start(&DeviceControl::for_test())
+            .await
+            .expect("start accepted");
         wait_until(|| spawn_count.load(Ordering::SeqCst) == 1).await;
         publish_issue(
             &handle,
@@ -2184,7 +2250,7 @@ mod tests {
             .await
             .expect("old attempt should initially admit registration");
         handle
-            .retry_startup()
+            .retry_startup(&DeviceControl::for_test())
             .await
             .expect("retry should be acknowledged");
         wait_until(|| spawn_count.load(Ordering::SeqCst) == 2).await;
@@ -2209,7 +2275,10 @@ mod tests {
             ["attempt-2"]
         );
         assert_eq!(snapshot.status, AgentConnectionStatus::Starting);
-        handle.shutdown(None).await.expect("shutdown acknowledged");
+        handle
+            .shutdown(&DeviceControl::for_test(), None)
+            .await
+            .expect("shutdown acknowledged");
     }
 
     #[cfg(unix)]
@@ -2238,11 +2307,17 @@ mod tests {
             &registry,
         );
         let handle = registry.lookup("retry-child").expect("managed handle");
-        handle.start().await.expect("start accepted");
+        handle
+            .start(&DeviceControl::for_test())
+            .await
+            .expect("start accepted");
         wait_until(|| first_pid.load(Ordering::SeqCst) > 0).await;
         let pid = first_pid.load(Ordering::SeqCst);
 
-        handle.retry_startup().await.expect("retry acknowledged");
+        handle
+            .retry_startup(&DeviceControl::for_test())
+            .await
+            .expect("retry acknowledged");
         let status = Command::new("sh")
             .arg("-c")
             .arg(format!("kill -0 {pid}"))
@@ -2254,7 +2329,10 @@ mod tests {
         wait_until(|| spawn_count.load(Ordering::SeqCst) == 2).await;
         // Exactly one replacement proves retry did not change ordinary duplicate-start behavior.
         assert_eq!(spawn_count.load(Ordering::SeqCst), 2);
-        handle.shutdown(None).await.expect("shutdown acknowledged");
+        handle
+            .shutdown(&DeviceControl::for_test(), None)
+            .await
+            .expect("shutdown acknowledged");
     }
 
     #[tokio::test]
@@ -2276,7 +2354,10 @@ mod tests {
             &registry,
         );
         let handle = registry.lookup("broken").expect("managed handle");
-        handle.start().await.expect("start accepted");
+        handle
+            .start(&DeviceControl::for_test())
+            .await
+            .expect("start accepted");
         wait_until(|| handle.snapshot().connection_issue.is_some()).await;
 
         // Spawn failures remain actionable while retry intent stays active.
@@ -2285,7 +2366,10 @@ mod tests {
             Some("missing executable")
         );
         assert!(handle.snapshot().desired_running);
-        handle.shutdown(None).await.expect("backoff interrupted");
+        handle
+            .shutdown(&DeviceControl::for_test(), None)
+            .await
+            .expect("backoff interrupted");
         // Shutdown must win over a pending retry timer.
         assert_eq!(handle.snapshot().status, AgentConnectionStatus::Stopped);
         // Acknowledgement cancels the failed attempt instead of letting its backoff respawn it.
@@ -2335,7 +2419,10 @@ mod tests {
             &registry,
         );
         let handle = registry.lookup("locked").expect("managed handle");
-        handle.start().await.expect("start accepted");
+        handle
+            .start(&DeviceControl::for_test())
+            .await
+            .expect("start accepted");
         wait_until(|| handle.snapshot().connection_issue.is_some()).await;
 
         // The operator sees why the agent is not coming up ...
@@ -2354,11 +2441,17 @@ mod tests {
             .await
         );
 
-        handle.start().await.expect("start accepted");
+        handle
+            .start(&DeviceControl::for_test())
+            .await
+            .expect("start accepted");
         wait_until(|| spawn_count.load(Ordering::SeqCst) == 2).await;
         // The Start of an already desired-running agent wakes the waiting supervisor.
         assert_eq!(spawn_count.load(Ordering::SeqCst), 2);
-        handle.shutdown(None).await.expect("shutdown acknowledged");
+        handle
+            .shutdown(&DeviceControl::for_test(), None)
+            .await
+            .expect("shutdown acknowledged");
     }
 
     /// A live session is no proof the daemon will connect again; one without a connection
@@ -2370,7 +2463,10 @@ mod tests {
         let registry = WatchdogRegistry::new();
         let _guard = supervise("unconnected", recorder.spawn(), &registry);
         let handle = registry.lookup("unconnected").expect("managed handle");
-        handle.start().await.expect("start accepted");
+        handle
+            .start(&DeviceControl::for_test())
+            .await
+            .expect("start accepted");
         wait_until(|| recorder.count() == 1).await;
 
         // A daemon that never connects is replaced once the deadline passes.
@@ -2394,7 +2490,10 @@ mod tests {
         handle.mark_disconnected(socket);
         // After a clean close the daemon gets the deadline again to reconnect.
         assert!(advance_until(CONNECTION_DEADLINE * 2, || recorder.count() == 3).await);
-        handle.shutdown(None).await.expect("shutdown acknowledged");
+        handle
+            .shutdown(&DeviceControl::for_test(), None)
+            .await
+            .expect("shutdown acknowledged");
     }
 
     /// A daemon can register before its ensure step finishes (an SSH forward exists before
@@ -2421,7 +2520,10 @@ mod tests {
         let handle = registry
             .lookup("early-registration")
             .expect("managed handle");
-        handle.start().await.expect("start accepted");
+        handle
+            .start(&DeviceControl::for_test())
+            .await
+            .expect("start accepted");
         wait_until(|| spawn_count.load(Ordering::SeqCst) == 1).await;
 
         let socket = SocketId::new();
@@ -2436,7 +2538,10 @@ mod tests {
             })
             .await
         );
-        handle.shutdown(None).await.expect("shutdown acknowledged");
+        handle
+            .shutdown(&DeviceControl::for_test(), None)
+            .await
+            .expect("shutdown acknowledged");
     }
 
     /// A socket that registered and closed again before the ensure step finished is no
@@ -2463,7 +2568,10 @@ mod tests {
             &registry,
         );
         let handle = registry.lookup("early-disconnect").expect("managed handle");
-        handle.start().await.expect("start accepted");
+        handle
+            .start(&DeviceControl::for_test())
+            .await
+            .expect("start accepted");
         wait_until(|| spawn_count.load(Ordering::SeqCst) == 1).await;
 
         let socket = SocketId::new();
@@ -2487,7 +2595,10 @@ mod tests {
             })
             .await
         );
-        handle.shutdown(None).await.expect("shutdown acknowledged");
+        handle
+            .shutdown(&DeviceControl::for_test(), None)
+            .await
+            .expect("shutdown acknowledged");
     }
 
     /// A session ended by its dead daemon explains the exit with the end of the daemon's log,
@@ -2510,13 +2621,19 @@ mod tests {
         let _guard = supervise("log-diagnostic", spawn, &registry);
         let handle = registry.lookup("log-diagnostic").expect("managed handle");
 
-        handle.start().await.expect("start accepted");
+        handle
+            .start(&DeviceControl::for_test())
+            .await
+            .expect("start accepted");
         wait_until(|| handle.snapshot().connection_issue.is_some()).await;
         let issue = handle
             .snapshot()
             .connection_issue
             .expect("a dead daemon should publish its log");
-        handle.shutdown(None).await.expect("backoff interrupted");
+        handle
+            .shutdown(&DeviceControl::for_test(), None)
+            .await
+            .expect("backoff interrupted");
 
         // The browser-facing issue must expose the daemon's own error.
         assert!(issue.contains("invalid home: /missing"), "{issue}");
@@ -2543,7 +2660,10 @@ mod tests {
         let _guard = supervise("ssh-diagnostic", spawn, &registry);
         let handle = registry.lookup("ssh-diagnostic").expect("managed handle");
 
-        handle.start().await.expect("start accepted");
+        handle
+            .start(&DeviceControl::for_test())
+            .await
+            .expect("start accepted");
         wait_until(|| handle.snapshot().connection_issue.is_some()).await;
         let issue = handle
             .snapshot()
@@ -2554,7 +2674,10 @@ mod tests {
         assert!(issue.contains("SSH process exited with status code 255"));
         // OpenSSH's reason must reach the UI instead of collapsing into a bare exit status.
         assert!(issue.contains("remote port forwarding failed for listen path"));
-        handle.shutdown(None).await.expect("backoff interrupted");
+        handle
+            .shutdown(&DeviceControl::for_test(), None)
+            .await
+            .expect("backoff interrupted");
     }
 
     #[tokio::test]
@@ -2579,7 +2702,10 @@ mod tests {
             .expect("register"),
         );
         let handle = registry.lookup("generation").expect("managed handle");
-        handle.start().await.expect("start accepted");
+        handle
+            .start(&DeviceControl::for_test())
+            .await
+            .expect("start accepted");
         publish_issue(
             &handle,
             handle.snapshot().attempt_generation,
@@ -2625,7 +2751,10 @@ mod tests {
         }
         // Successful registration removes an earlier lifecycle diagnostic.
         assert_eq!(handle.snapshot().connection_issue, None);
-        handle.shutdown(None).await.expect("shutdown acknowledged");
+        handle
+            .shutdown(&DeviceControl::for_test(), None)
+            .await
+            .expect("shutdown acknowledged");
     }
 
     /// A stale socket only drops the session (the tunnel); the next cycle keeps the daemon,
@@ -2636,7 +2765,10 @@ mod tests {
         let registry = WatchdogRegistry::new();
         let _guard = supervise("stale-generation", recorder.spawn(), &registry);
         let handle = registry.lookup("stale-generation").expect("managed handle");
-        handle.start().await.expect("start accepted");
+        handle
+            .start(&DeviceControl::for_test())
+            .await
+            .expect("start accepted");
         wait_until(|| recorder.count() == 1).await;
         let old_socket = SocketId::new();
         let replacement_socket = SocketId::new();
@@ -2662,7 +2794,10 @@ mod tests {
         wait_until(|| recorder.count() == 2).await;
         // The new cycle rebuilds the tunnel to the same daemon instead of replacing it.
         assert!(!recorder.requests()[1].0);
-        handle.shutdown(None).await.expect("shutdown acknowledged");
+        handle
+            .shutdown(&DeviceControl::for_test(), None)
+            .await
+            .expect("shutdown acknowledged");
     }
 
     #[tokio::test]
@@ -2695,7 +2830,10 @@ mod tests {
             &registry,
         );
         let handle = registry.lookup("status").expect("managed handle");
-        handle.start().await.expect("start accepted");
+        handle
+            .start(&DeviceControl::for_test())
+            .await
+            .expect("start accepted");
         first_spawn.notified().await;
 
         // Progress published during the first cycle must stay visible until the next attempt.
@@ -2742,7 +2880,10 @@ mod tests {
             ["step-0"]
         );
         assert!(failed.error.contains("spawn failed"), "{}", failed.error);
-        handle.shutdown(None).await.expect("shutdown acknowledged");
+        handle
+            .shutdown(&DeviceControl::for_test(), None)
+            .await
+            .expect("shutdown acknowledged");
         let stopped = handle.snapshot();
         // A Disconnect keeps the interrupted attempt's steps and the failed attempt.
         assert_eq!(
@@ -2755,12 +2896,18 @@ mod tests {
         );
         assert_eq!(stopped.last_failed_attempt, Some(failed));
 
-        handle.start().await.expect("restart accepted");
+        handle
+            .start(&DeviceControl::for_test())
+            .await
+            .expect("restart accepted");
         wait_until(|| spawn_count.load(Ordering::SeqCst) == 3).await;
         assert!(connect(&handle, &SocketId::new()).await.is_some());
         // A connected device has nothing left to diagnose, so the failed attempt goes.
         wait_until(|| handle.snapshot().last_failed_attempt.is_none()).await;
-        handle.shutdown(None).await.expect("shutdown acknowledged");
+        handle
+            .shutdown(&DeviceControl::for_test(), None)
+            .await
+            .expect("shutdown acknowledged");
     }
 
     /// A Restart of a managed device replaces the daemon in a new cycle at once, and a
@@ -2777,14 +2924,20 @@ mod tests {
             handle.restart().await,
             Err(WatchdogError::NotRunning)
         ));
-        handle.start().await.expect("start accepted");
+        handle
+            .start(&DeviceControl::for_test())
+            .await
+            .expect("start accepted");
         wait_until(|| recorder.count() == 1).await;
         handle.restart().await.expect("restart accepted");
         wait_until(|| recorder.count() == 2).await;
 
         // Only the restarted cycle asks the ensure step to replace a matching daemon.
         assert_eq!(recorder.requests(), [(false, false), (true, false)]);
-        handle.shutdown(None).await.expect("shutdown acknowledged");
+        handle
+            .shutdown(&DeviceControl::for_test(), None)
+            .await
+            .expect("shutdown acknowledged");
     }
 
     /// The ensure step learns whether the server still has a socket, so a kept daemon is only
@@ -2795,7 +2948,10 @@ mod tests {
         let registry = WatchdogRegistry::new();
         let _guard = supervise("connected-flag", recorder.spawn(), &registry);
         let handle = registry.lookup("connected-flag").expect("managed handle");
-        handle.start().await.expect("start accepted");
+        handle
+            .start(&DeviceControl::for_test())
+            .await
+            .expect("start accepted");
         wait_until(|| recorder.count() == 1).await;
         let socket = SocketId::new();
         assert!(connect(&handle, &socket).await.is_some());
@@ -2809,7 +2965,10 @@ mod tests {
         assert_eq!(recorder.requests()[1], (true, true));
         // The device stays connected while its session is replaced.
         assert_eq!(handle.snapshot().status, AgentConnectionStatus::Connected);
-        handle.shutdown(None).await.expect("shutdown acknowledged");
+        handle
+            .shutdown(&DeviceControl::for_test(), None)
+            .await
+            .expect("shutdown acknowledged");
     }
 
     /// A server going away drops the sessions but leaves the devices' state alone: the
@@ -2820,7 +2979,10 @@ mod tests {
         let registry = WatchdogRegistry::new();
         let _guard = supervise("detached", recorder.spawn(), &registry);
         let handle = registry.lookup("detached").expect("managed handle");
-        handle.start().await.expect("start accepted");
+        handle
+            .start(&DeviceControl::for_test())
+            .await
+            .expect("start accepted");
         wait_until(|| recorder.count() == 1).await;
         let before = handle.snapshot();
 
@@ -2840,7 +3002,10 @@ mod tests {
         let registry = WatchdogRegistry::new();
         let _guard = supervise("stopping", recorder.spawn(), &registry);
         let handle = registry.lookup("stopping").expect("managed handle");
-        handle.start().await.expect("start accepted");
+        handle
+            .start(&DeviceControl::for_test())
+            .await
+            .expect("start accepted");
         wait_until(|| recorder.count() == 1).await;
         let attempts = Arc::new(AtomicUsize::new(0));
         let counted = attempts.clone();
@@ -2856,7 +3021,7 @@ mod tests {
         });
 
         handle
-            .shutdown(Some(stop))
+            .shutdown(&DeviceControl::for_test(), Some(stop))
             .await
             .expect("shutdown acknowledged");
         wait_until(|| handle.snapshot().connection_issue.is_some()).await;
@@ -2883,20 +3048,26 @@ mod tests {
         let registry = WatchdogRegistry::new();
         let _guard = supervise("restarted", recorder.spawn(), &registry);
         let handle = registry.lookup("restarted").expect("managed handle");
-        handle.start().await.expect("start accepted");
+        handle
+            .start(&DeviceControl::for_test())
+            .await
+            .expect("start accepted");
         wait_until(|| recorder.count() == 1).await;
         let starter = handle.clone();
         // Starting from within the job queues the start right before the job's success.
         let stop: RemoteJob = Arc::new(move || {
             let starter = starter.clone();
             Box::pin(async move {
-                starter.start().await.expect("start accepted");
+                starter
+                    .start(&DeviceControl::for_test())
+                    .await
+                    .expect("start accepted");
                 Ok(())
             })
         });
 
         handle
-            .shutdown(Some(stop))
+            .shutdown(&DeviceControl::for_test(), Some(stop))
             .await
             .expect("shutdown acknowledged");
 
@@ -2918,7 +3089,10 @@ mod tests {
             &registry,
         );
         let handle = registry.lookup("never-started").expect("managed handle");
-        handle.start().await.expect("start accepted");
+        handle
+            .start(&DeviceControl::for_test())
+            .await
+            .expect("start accepted");
         wait_until(|| handle.snapshot().connection_issue.is_some()).await;
         let ran = Arc::new(AtomicUsize::new(0));
         let counted = ran.clone();
@@ -2928,7 +3102,7 @@ mod tests {
         });
 
         handle
-            .shutdown(Some(stop))
+            .shutdown(&DeviceControl::for_test(), Some(stop))
             .await
             .expect("shutdown acknowledged");
 
@@ -2959,7 +3133,10 @@ mod tests {
             &registry,
         );
         let handle = registry.lookup("payload-sent").expect("managed handle");
-        handle.start().await.expect("start accepted");
+        handle
+            .start(&DeviceControl::for_test())
+            .await
+            .expect("start accepted");
         sent.await.expect("payload sent");
         let ran = Arc::new(tokio::sync::Notify::new());
         let notify = ran.clone();
@@ -2969,7 +3146,7 @@ mod tests {
         });
 
         handle
-            .shutdown(Some(stop))
+            .shutdown(&DeviceControl::for_test(), Some(stop))
             .await
             .expect("shutdown acknowledged");
 
@@ -2986,21 +3163,30 @@ mod tests {
         let registry = WatchdogRegistry::new();
         let _guard = supervise("restarting", recorder.spawn(), &registry);
         let handle = registry.lookup("restarting").expect("managed handle");
-        handle.start().await.expect("start accepted");
+        handle
+            .start(&DeviceControl::for_test())
+            .await
+            .expect("start accepted");
         wait_until(|| recorder.count() == 1).await;
         let stop: RemoteJob = Arc::new(|| Box::pin(std::future::pending()));
 
         handle
-            .shutdown(Some(stop))
+            .shutdown(&DeviceControl::for_test(), Some(stop))
             .await
             .expect("shutdown acknowledged");
         wait_until(|| handle.snapshot().status == AgentConnectionStatus::Stopping).await;
-        handle.start().await.expect("start accepted");
+        handle
+            .start(&DeviceControl::for_test())
+            .await
+            .expect("start accepted");
 
         // The start is not stuck behind a stop that never finishes.
         wait_until(|| recorder.count() == 2).await;
         assert!(handle.snapshot().desired_running);
-        handle.shutdown(None).await.expect("shutdown acknowledged");
+        handle
+            .shutdown(&DeviceControl::for_test(), None)
+            .await
+            .expect("shutdown acknowledged");
     }
 
     /// A `hello` after the report is checked at once: another build is superseded.
@@ -3022,7 +3208,10 @@ mod tests {
             &registry,
         );
         let handle = registry.lookup("checked").expect("managed handle");
-        handle.start().await.expect("start accepted");
+        handle
+            .start(&DeviceControl::for_test())
+            .await
+            .expect("start accepted");
         reported.notified().await;
         wait_until(|| handle.expected().is_some()).await;
 
@@ -3033,7 +3222,10 @@ mod tests {
         );
         // The reported daemon is accepted.
         assert!(connect(&handle, &SocketId::new()).await.is_some());
-        handle.shutdown(None).await.expect("shutdown acknowledged");
+        handle
+            .shutdown(&DeviceControl::for_test(), None)
+            .await
+            .expect("shutdown acknowledged");
     }
 
     /// A `hello` before the report is accepted provisionally and superseded when the report
@@ -3064,7 +3256,10 @@ mod tests {
             .expect("register"),
         );
         let handle = registry.lookup("provisional").expect("managed handle");
-        handle.start().await.expect("start accepted");
+        handle
+            .start(&DeviceControl::for_test())
+            .await
+            .expect("start accepted");
         let socket = SocketId::new();
 
         let verdict = handle.mark_connected(socket.clone(), other_hello()).await;
@@ -3075,7 +3270,10 @@ mod tests {
 
         // The report names another build, so the provisional connection is ended.
         assert_eq!(superseded.recv().await, Some(socket));
-        handle.shutdown(None).await.expect("shutdown acknowledged");
+        handle
+            .shutdown(&DeviceControl::for_test(), None)
+            .await
+            .expect("shutdown acknowledged");
     }
 
     /// A freshly started server starts no device, but adopts a daemon that reconnects on its
@@ -3106,8 +3304,11 @@ mod tests {
         // the daemon to reconnect, which would drop the connection and its open terminals.
         assert_eq!(recorder.requests(), vec![(false, true)]);
 
-        stopped.start().await.unwrap();
-        stopped.shutdown(None).await.unwrap();
+        stopped.start(&DeviceControl::for_test()).await.unwrap();
+        stopped
+            .shutdown(&DeviceControl::for_test(), None)
+            .await
+            .unwrap();
         // The user stopped this device, so its daemon is refused and exits.
         assert_eq!(
             stopped
@@ -3116,7 +3317,10 @@ mod tests {
             ConnectVerdict::Stopped
         );
         assert!(!stopped.snapshot().desired_running);
-        adopted.shutdown(None).await.unwrap();
+        adopted
+            .shutdown(&DeviceControl::for_test(), None)
+            .await
+            .unwrap();
     }
 
     /// The agent token and everything a `hello` announces are not enough to pose as a managed
@@ -3149,7 +3353,10 @@ mod tests {
         );
         // The device's own connection stays the current one.
         assert_eq!(handle.snapshot().socket_id, Some(own));
-        handle.shutdown(None).await.unwrap();
+        handle
+            .shutdown(&DeviceControl::for_test(), None)
+            .await
+            .unwrap();
     }
 
     /// A new device's daemon can connect before its report arrives. It then waits for the
@@ -3185,7 +3392,7 @@ mod tests {
             .expect("register"),
         );
         let handle = registry.lookup("dev_new").unwrap();
-        handle.start().await.unwrap();
+        handle.start(&DeviceControl::for_test()).await.unwrap();
         let stranger = ConnectingDaemon {
             public_key: IdentityKey::from_seed(&[2; 32]).public_key(),
             ..reported_hello()
@@ -3210,7 +3417,10 @@ mod tests {
             handle.mark_connected(SocketId::new(), stranger).await,
             ConnectVerdict::UnknownKey
         );
-        handle.shutdown(None).await.unwrap();
+        handle
+            .shutdown(&DeviceControl::for_test(), None)
+            .await
+            .unwrap();
     }
 
     /// A full supervisor mailbox makes lifecycle events wait instead of growing memory or
@@ -3254,7 +3464,7 @@ mod tests {
         }
         // Paused time auto-advances to the reserve deadline while nothing drains the mailbox.
         assert!(matches!(
-            handle.start().await,
+            handle.start(&DeviceControl::for_test()).await,
             Err(WatchdogError::Busy { key }) if key == "wedged"
         ));
     }

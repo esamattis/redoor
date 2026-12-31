@@ -341,3 +341,30 @@ export function createMcpTestClient(options: {
 
     return client;
 }
+
+type RawMcpRequest = {
+    jsonrpc: string;
+    id: string;
+    method: string;
+    params: JsonObject;
+};
+
+/** Constructs one valid request body so individual rejection tests alter only one condition. */
+export function requestBody(
+    method: string,
+    params: JsonObject = {},
+    protocolVersion: string = MCP_PROTOCOL_VERSION,
+): RawMcpRequest {
+    return {
+        jsonrpc: "2.0",
+        id: "raw-1",
+        method,
+        params: {
+            ...params,
+            _meta: {
+                "io.modelcontextprotocol/protocolVersion": protocolVersion,
+                "io.modelcontextprotocol/clientCapabilities": {},
+            },
+        },
+    };
+}

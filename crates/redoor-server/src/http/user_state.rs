@@ -59,7 +59,7 @@ pub(crate) async fn update_user_state_handler(
     };
     // Held across all steps, so no other update slips in after the revision was compared and
     // the cleanup sees the list this update wrote, not a later one.
-    let _buffers_guard = state.editor_buffer_lock.lock().await;
+    let edit = state.user_state_lock.lock().await;
     let written = async {
         let directory = prepare_user_directory(&state.runtime.paths, &user.name).await?;
         if let Some(expected) = &request.revision
@@ -67,8 +67,9 @@ pub(crate) async fn update_user_state_handler(
         {
             return Ok(None);
         }
-        let revision = write_user_state(&directory, &request.state).await?;
-        super::editor_buffers::delete_closed_buffers(&directory, &request.state).await?;
+        let revision = edit.write_user_state(&directory, &request.state).await?;
+        edit.delete_closed_buffers(&directory, &request.state)
+            .await?;
         anyhow::Ok(Some(revision))
     };
 
@@ -87,6 +88,47 @@ pub(crate) async fn update_user_state_handler(
         )
             .into_response(),
         Err(error) => state_io_error(error),
+    }
+}
+
+/// The one lock over users' UI state documents and editor buffers. They share it because the
+/// document's open files list decides which buffers may stay.
+#[derive(Clone, Default)]
+pub(crate) struct UserStateLock(std::sync::Arc<tokio::sync::Mutex<()>>);
+
+impl UserStateLock {
+    /// Waits until no other request changes a document or buffer.
+    pub(super) async fn lock(&self) -> UserStateEdit<'_> {
+        UserStateEdit {
+            _guard: self.0.lock().await,
+        }
+    }
+}
+
+/// Proves that no other request changes UI state documents or editor buffers, and holds every
+/// operation that does.
+pub(super) struct UserStateEdit<'a> {
+    _guard: tokio::sync::MutexGuard<'a, ()>,
+}
+
+impl UserStateEdit<'_> {
+    /// Writes through a temporary sibling so readers never observe a partial document.
+    /// Pretty-printed so the file is readable when opened from the UI's settings link. Returns
+    /// the revision of what was written.
+    async fn write_user_state(
+        &self,
+        directory: &Path,
+        state: &serde_json::Value,
+    ) -> anyhow::Result<String> {
+        let mut contents = serde_json::to_vec_pretty(state)?;
+        contents.push(b'\n');
+        write_private_file_atomically(
+            &directory.join(".state.json.tmp"),
+            &directory.join(USER_STATE_FILE),
+            &contents,
+        )
+        .await?;
+        Ok(revision(&contents))
     }
 }
 
@@ -128,21 +170,6 @@ async fn read_contents(path: &Path) -> anyhow::Result<Vec<u8>> {
             path.display()
         ))),
     }
-}
-
-/// Writes through a temporary sibling so readers never observe a partial document.
-/// Pretty-printed so the file is readable when opened from the UI's settings link. Returns
-/// the revision of what was written.
-async fn write_user_state(directory: &Path, state: &serde_json::Value) -> anyhow::Result<String> {
-    let mut contents = serde_json::to_vec_pretty(state)?;
-    contents.push(b'\n');
-    write_private_file_atomically(
-        &directory.join(".state.json.tmp"),
-        &directory.join(USER_STATE_FILE),
-        &contents,
-    )
-    .await?;
-    Ok(revision(&contents))
 }
 
 /// `<data_dir>/users/<name>`, the directory of one user's personal files (UI state,
@@ -321,7 +348,12 @@ mod tests {
             "theme": "dark",
             "languageServers": [{"id": "gopls", "command": ["gopls"]}]
         });
-        let written = write_user_state(directory.path(), &value).await.unwrap();
+        let written = UserStateLock::default()
+            .lock()
+            .await
+            .write_user_state(directory.path(), &value)
+            .await
+            .unwrap();
         let raw = tokio::fs::read_to_string(directory.path().join(USER_STATE_FILE))
             .await
             .unwrap();

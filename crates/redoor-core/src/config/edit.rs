@@ -23,7 +23,7 @@ pub async fn append_local_agent(path: &Path, config: &LocalAgentConfig) -> Resul
 
 /// Pushes one `[[agents]]` table without rewriting unrelated document formatting.
 async fn append_agent_table(path: &Path, table: Table) -> Result<()> {
-    let mut transaction = ConfigTransaction::begin(path).await?;
+    let mut transaction = ConfigTransaction::lock_and_read(path).await?;
     let document = &mut transaction.document;
 
     match document.get_mut("agents") {
@@ -50,7 +50,7 @@ pub async fn edit_ssh_agent(
     agent_id: &AgentId,
     replacement: Option<&SshBackedAgentConfig>,
 ) -> Result<()> {
-    let mut transaction = ConfigTransaction::begin(path).await?;
+    let mut transaction = ConfigTransaction::lock_and_read(path).await?;
     let agents = transaction
         .document
         .get_mut("agents")
@@ -75,7 +75,7 @@ pub async fn edit_local_agent(
     agent_id: &AgentId,
     replacement: Option<&LocalAgentConfig>,
 ) -> Result<()> {
-    let mut transaction = ConfigTransaction::begin(path).await?;
+    let mut transaction = ConfigTransaction::lock_and_read(path).await?;
     let agents = transaction
         .document
         .get_mut("agents")
@@ -103,7 +103,7 @@ pub async fn set_terminal_env(
     agent_id: &AgentId,
     env: &BTreeMap<String, String>,
 ) -> Result<()> {
-    let mut transaction = ConfigTransaction::begin(path).await?;
+    let mut transaction = ConfigTransaction::lock_and_read(path).await?;
     let entry = transaction
         .document
         .get_mut("agents")
@@ -149,7 +149,7 @@ pub async fn set_server_password(
     name: &str,
     password_hash: &str,
 ) -> std::result::Result<(), ServerPasswordEditError> {
-    let mut transaction = ConfigTransaction::begin(path).await?;
+    let mut transaction = ConfigTransaction::lock_and_read(path).await?;
     let changed = || ServerPasswordEditError::CredentialsChanged(name.to_string());
     let server = transaction
         .document
@@ -326,7 +326,7 @@ pub async fn assign_missing_device_ids(path: &Path, scope: DeviceIdScope<'_>) ->
     if unlocked_missing.is_empty() {
         return Ok(0);
     }
-    let mut transaction = match ConfigTransaction::begin(path).await {
+    let mut transaction = match ConfigTransaction::lock_and_read(path).await {
         Ok(transaction) => transaction,
         Err(error) => bail!(
             "{}",
@@ -468,7 +468,7 @@ struct ConfigTransaction {
 
 impl ConfigTransaction {
     /// Waits for the config lock, then reads the current document.
-    async fn begin(path: &Path) -> Result<Self> {
+    async fn lock_and_read(path: &Path) -> Result<Self> {
         let lock = Self::lock(path).await?;
         let document = read_document(path).await?;
         Ok(Self {

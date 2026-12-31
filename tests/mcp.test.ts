@@ -26,11 +26,16 @@ import {
     waitForPort,
     waitForValue,
 } from "./test-utils";
-import { MCP_PROTOCOL_VERSION, createMcpTestClient } from './mcp-client';
+import {
+    MCP_PROTOCOL_VERSION,
+    createMcpTestClient,
+    requestBody,
+} from "./mcp-client";
 import type { JsonObject } from './mcp-client';
 
 import { registerMcpArgumentTests } from "./mcp-arguments";
 import { registerMcpCommandOutputTests } from "./mcp-command-output";
+import { registerMcpLifecycleTests } from "./mcp-lifecycle";
 import { registerMcpStreamable2025Tests } from "./mcp-streamable-2025";
 import { registerMcpTransferRegressionTests } from "./mcp-transfer-regressions";
 
@@ -65,13 +70,6 @@ const agentRoot = join(temporaryDirectory, "agent-root");
 
 const secondAgentRoot = join(temporaryDirectory, "agent-root-two");
 
-type RawMcpRequest = {
-    jsonrpc: string;
-    id: string;
-    method: string;
-    params: JsonObject;
-};
-
 /** Creates a token through the REST API and returns its one-time secret and id. */
 async function createToken(options: {
     name: string;
@@ -98,9 +96,10 @@ async function createToken(options: {
  * requests per rolling minute: with a shared token, the number of operation polls earlier
  * tests needed, which grows on a loaded machine, decided whether later tests got a 429.
  */
-async function createOperatorToken(name: string): Promise<string> {
-    const devices = [testDeviceName, secondDeviceName, managedDeviceName];
-
+async function createOperatorToken(
+    name: string,
+    devices = [testDeviceName, secondDeviceName, managedDeviceName],
+): Promise<string> {
     return (
         await createToken({ name, permissions: ALL_PERMISSIONS, devices })
     ).token;
@@ -131,26 +130,6 @@ async function rawMcp(options: {
                 ? undefined
                 : JSON.stringify(options.body),
     });
-}
-
-/** Constructs one valid request body so individual rejection tests alter only one condition. */
-function requestBody(
-    method: string,
-    params: JsonObject = {},
-    protocolVersion: string = MCP_PROTOCOL_VERSION,
-): RawMcpRequest {
-    return {
-        jsonrpc: "2.0",
-        id: "raw-1",
-        method,
-        params: {
-            ...params,
-            _meta: {
-                "io.modelcontextprotocol/protocolVersion": protocolVersion,
-                "io.modelcontextprotocol/clientCapabilities": {},
-            },
-        },
-    };
 }
 
 beforeAll(async () => {
@@ -640,6 +619,13 @@ after
             mode: "permanent",
             recursive: true,
         });
+    });
+
+    registerMcpLifecycleTests({
+        endpoint,
+        api,
+        home: agentRoot,
+        createToken: (deviceId) => createOperatorToken("lifecycle", [deviceId]),
     });
 
     registerMcpTransferRegressionTests({

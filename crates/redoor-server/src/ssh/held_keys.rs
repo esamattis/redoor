@@ -19,6 +19,7 @@ use std::sync::{Arc, Mutex};
 use redoor_protocol::ids::AgentId;
 
 use super::keys::SshPrivateKey;
+use crate::watchdog::DeviceControl;
 
 /// The held keys by device. Cloned cheaply: every clone shares one map.
 #[derive(Clone, Default)]
@@ -38,7 +39,7 @@ impl HeldSshKeys {
     }
 
     /// Holds `key` for the device until it is released.
-    pub(crate) fn hold(&self, device: &AgentId, key: Arc<SshPrivateKey>) {
+    pub(crate) fn hold(&self, _control: &DeviceControl, device: &AgentId, key: Arc<SshPrivateKey>) {
         self.keys().insert(device.clone(), key);
     }
 
@@ -49,7 +50,7 @@ impl HeldSshKeys {
 
     /// Drops the held key of the device, because it stopped, its configuration changed or
     /// its key was removed.
-    pub(crate) fn release(&self, device: &AgentId) {
+    pub(crate) fn release(&self, _control: &DeviceControl, device: &AgentId) {
         self.keys().remove(device);
     }
 
@@ -67,14 +68,15 @@ mod tests {
     /// Releasing a device drops its key, but no other device's.
     #[test]
     fn release_drops_only_that_device() {
+        let control = DeviceControl::for_test();
         let held = HeldSshKeys::default();
         let device = AgentId::generate();
         let other = AgentId::generate();
         let key = Arc::new(SshPrivateKey::generate().unwrap());
-        held.hold(&device, key.clone());
-        held.hold(&other, key);
+        held.hold(&control, &device, key.clone());
+        held.hold(&control, &other, key);
 
-        held.release(&device);
+        held.release(&control, &device);
         // The stopped device's key is gone.
         assert!(held.get(&device).is_none());
         // The other device keeps running with its key.

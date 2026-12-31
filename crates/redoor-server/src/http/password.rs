@@ -50,7 +50,7 @@ pub(crate) async fn change_password_handler(
         ));
     }
     // Held like the other config edits, so this rewrite cannot interleave with a device edit.
-    let _config_edit = state.config_edit_lock.lock().await;
+    let _edit = state.lock_devices().await;
     let session = state
         .auth
         .change_password(

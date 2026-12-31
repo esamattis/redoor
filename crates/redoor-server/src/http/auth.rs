@@ -40,8 +40,10 @@ use uuid::Uuid;
 use super::client_address::ClientAddress;
 use super::state::ServerState;
 use password_logins::{Logins, PasswordLogins};
+use session_files::{SessionFiles, SessionFilesEdit};
 
 mod password_logins;
+mod session_files;
 
 /// Cookie carrying the browser session as `<id>.<secret>`: the stable session id and the
 /// secret that rotates while the user works (see [`SecretState`]).
@@ -95,7 +97,8 @@ pub(crate) struct AuthState {
     /// Serializes password changes, so two concurrent changes cannot both verify the old
     /// password and then both write the file.
     password_change_lock: Arc<tokio::sync::Mutex<()>>,
-    sessions_directory: PathBuf,
+    /// The durable sessions; a change needs [`SessionFiles::lock`].
+    sessions: SessionFiles,
     /// When true, Set-Cookie includes `Secure` so browsers only send the session over HTTPS.
     cookie_secure: bool,
     /// Counts failed logins of every method and failed current-password checks of the change
@@ -104,9 +107,6 @@ pub(crate) struct AuthState {
     pub(crate) login_limiter: Arc<LoginRateLimiter>,
     /// Present when OIDC sign-in is configured; governs the sessions it creates.
     oidc_sessions: Option<OidcSessionPolicy>,
-    /// Orders session renewals against logouts, so a renewal racing a logout cannot write
-    /// the just-deleted session file back.
-    session_file_lock: Arc<tokio::sync::Mutex<()>>,
     /// Uploads and downloads in progress per session id. A session with one keeps working
     /// past its idle expiry, because a user waiting for a long transfer is not idle and
     /// the browser cannot report activity for a native download.
@@ -708,27 +708,17 @@ impl AuthState {
             .await
             .map_err(|error| anyhow::anyhow!("password hashing task failed: {error}"))??;
 
-        // Keep independent application namespaces from sharing browser sessions on disk.
-        let sessions_directory = data_dir.join("sessions");
-        tokio::fs::create_dir_all(&sessions_directory).await?;
-
-        #[cfg(unix)]
-        {
-            ensure_private_directory(&sessions_directory).await?;
-        }
-
         let auth = Self {
             logins: Arc::new(logins),
             dummy_hash: Arc::from(dummy_hash),
             password_change_lock: Arc::default(),
-            sessions_directory,
+            sessions: SessionFiles::open(data_dir).await?,
             cookie_secure,
             login_limiter: Arc::new(LoginRateLimiter::new()),
             oidc_sessions: oidc.map(|config| OidcSessionPolicy {
                 fingerprint: oidc_fingerprint(config),
                 lifetime: config.session_lifetime,
             }),
-            session_file_lock: Arc::new(tokio::sync::Mutex::new(())),
             transfers: Arc::default(),
         };
 
@@ -739,20 +729,13 @@ impl AuthState {
         Ok(auth)
     }
 
-    /// Maps a validated UUID to its one-file-per-session storage path.
-    fn session_path(&self, session_id: &str) -> Option<PathBuf> {
-        Uuid::parse_str(session_id).ok().map(|_| {
-            self.sessions_directory
-                .join(format!("session_{session_id}.json"))
-        })
-    }
-
     /// Reads the session file on every request so logout and server restarts share one
     /// source of truth, and classifies the presented secret ([`SecretState`]).
     ///
     /// Most requests only read. Confirming a new secret, re-sending a lost rotation and
-    /// deleting a reused session change the file, so they run a second time under the session
-    /// file lock with a fresh read: another request may have rotated the session in between.
+    /// deleting an ended or reused session change the file, so they run a second time under
+    /// the session file lock with a fresh read: another request may have rotated or renewed
+    /// the session in between.
     pub(crate) async fn check_session(&self, headers: &HeaderMap) -> SessionCheck {
         let Some(cookie) = SessionCookie::from_headers(headers) else {
             return SessionCheck::Invalid;
@@ -760,24 +743,20 @@ impl AuthState {
         if let Some(check) = self.check_cookie(&cookie, None).await {
             return check;
         }
-        let guard = self.session_file_lock.lock().await;
-        self.check_cookie(&cookie, Some(&guard))
+        let edit = self.sessions.lock().await;
+        self.check_cookie(&cookie, Some(&edit))
             .await
             .unwrap_or(SessionCheck::Invalid)
     }
 
-    /// One pass of [`Self::check_session`]. Without `lock` it returns `None` as soon as the
-    /// outcome needs a write; with it, `lock` proves the caller holds the session file lock,
-    /// so writing is safe.
+    /// One pass of [`Self::check_session`]. Without `edit` it returns `None` as soon as
+    /// the outcome changes a file.
     async fn check_cookie(
         &self,
         cookie: &SessionCookie,
-        lock: Option<&tokio::sync::MutexGuard<'_, ()>>,
+        edit: Option<&SessionFilesEdit<'_>>,
     ) -> Option<SessionCheck> {
-        let Some(path) = self.session_path(&cookie.id) else {
-            return Some(SessionCheck::Invalid);
-        };
-        let Some(mut session) = read_session_file(&path).await else {
+        let Some(mut session) = self.sessions.read(&cookie.id).await else {
             return Some(SessionCheck::Invalid);
         };
         let now = jiff::Timestamp::now().as_second();
@@ -791,7 +770,7 @@ impl AuthState {
             StoredState::Live { expires_at } => expires_at,
             StoredState::Ended => {
                 // Remove ended files so disk does not retain stealable sessions.
-                let _ = tokio::fs::remove_file(path).await;
+                let _ = edit?.remove(&cookie.id).await;
                 return Some(SessionCheck::Invalid);
             }
         };
@@ -812,7 +791,7 @@ impl AuthState {
         if !needs_write {
             return Some(SessionCheck::Valid(session.user(), active, None));
         }
-        lock?;
+        let edit = edit?;
         let check = match secret {
             SecretState::Current | SecretState::Grace => {
                 // The browser has the new secret, so the plaintext can leave the disk.
@@ -827,7 +806,7 @@ impl AuthState {
             SecretState::Reused => {
                 // Deleting signs out both browsers. The answer stands even when it fails: the
                 // file is kept, so the next request with the stale secret detects it again.
-                if let Err(error) = remove_session_file(&path).await {
+                if let Err(error) = edit.remove(&session.session_id).await {
                     log_error!(error, "Failed to delete a reused session");
                 }
                 return Some(SessionCheck::Reused(session.reused(&presented, now)));
@@ -835,7 +814,7 @@ impl AuthState {
         };
         // The answer stands even when the write fails: a missed confirmation or recovery only
         // repeats on the next request.
-        if let Err(error) = self.write_session(&session).await {
+        if let Err(error) = edit.write(&session).await {
             log_error!(
                 error,
                 "Failed to update a session after checking its secret"
@@ -848,24 +827,29 @@ impl AuthState {
     /// the vault device prune task, which have no secret. Never renews; an expired session
     /// is only kept while a transfer of it is still running.
     pub(crate) async fn check_session_id(&self, session_id: &str) -> SessionStatus {
-        let Some(path) = self.session_path(session_id) else {
-            return SessionStatus::Ended;
-        };
-        let Some(session) = read_session_file(&path).await else {
-            return SessionStatus::Ended;
-        };
-        let now = jiff::Timestamp::now().as_second();
-        let logins = self.logins.current().await;
-        if session.session_id != session_id {
-            return SessionStatus::Ended;
+        match self.stored_state_of(session_id).await {
+            Some(StoredState::Live { .. }) => return SessionStatus::Live,
+            Some(StoredState::Ended) => {}
+            None => return SessionStatus::Ended,
         }
-        match self.stored_state(&session, &logins, now) {
-            StoredState::Live { .. } => SessionStatus::Live,
-            StoredState::Ended => {
-                let _ = tokio::fs::remove_file(path).await;
+        let edit = self.sessions.lock().await;
+        // Checked again, because a finishing transfer may have renewed the session meanwhile.
+        match self.stored_state_of(session_id).await {
+            Some(StoredState::Live { .. }) => SessionStatus::Live,
+            Some(StoredState::Ended) => {
+                let _ = edit.remove(session_id).await;
                 SessionStatus::Ended
             }
+            None => SessionStatus::Ended,
         }
+    }
+
+    /// Reads a session and whether it is still signed in; `None` when there is no such session.
+    async fn stored_state_of(&self, session_id: &str) -> Option<StoredState> {
+        let session = self.sessions.read(session_id).await?;
+        let logins = self.logins.current().await;
+        let now = jiff::Timestamp::now().as_second();
+        (session.session_id == session_id).then(|| self.stored_state(&session, &logins, now))
     }
 
     /// Where a stored session stands at `now`. Shared by the request check, the watches and
@@ -899,17 +883,8 @@ impl AuthState {
         let logins = self.logins.current().await;
         let now = jiff::Timestamp::now().as_second();
         let mut sessions = Vec::new();
-        let mut entries = tokio::fs::read_dir(&self.sessions_directory).await?;
-        while let Some(entry) = entries.next_entry().await? {
-            let path = entry.path();
-            let Some(session) = read_session_file(&path).await else {
-                continue;
-            };
+        for session in self.sessions.list().await? {
             if session.username != owner {
-                continue;
-            }
-            // A file whose name does not match its id is never let in, so it is not listed.
-            if self.session_path(&session.session_id).as_deref() != Some(path.as_path()) {
                 continue;
             }
             let StoredState::Live { expires_at } = self.stored_state(&session, &logins, now) else {
@@ -1032,12 +1007,9 @@ impl AuthState {
         session_id: &str,
         update: SessionUpdate<'_>,
     ) -> anyhow::Result<Option<UpdatedSession>> {
-        let Some(path) = self.session_path(session_id) else {
-            return Ok(None);
-        };
         let logins = self.logins.current().await;
-        let _guard = self.session_file_lock.lock().await;
-        let Some(mut session) = read_session_file(&path).await else {
+        let edit = self.sessions.lock().await;
+        let Some(mut session) = self.sessions.read(session_id).await else {
             return Ok(None);
         };
         let now = jiff::Timestamp::now().as_second();
@@ -1073,7 +1045,7 @@ impl AuthState {
             }
         }
         if changed {
-            self.write_session(&session).await?;
+            edit.write(&session).await?;
         }
         Ok(Some(UpdatedSession {
             expires_at: session.expires_at,
@@ -1192,31 +1164,11 @@ impl AuthState {
             previous: None,
             authenticated_at: grant.authenticated_at,
         };
-        self.write_session(&session).await?;
+        self.sessions.lock().await.write(&session).await?;
         Ok(NewSession {
             cookie: self.session_set_cookie(&session.session_id, &secret),
             user: grant.user,
         })
-    }
-
-    /// Writes through a temporary file so a crash cannot leave a partially valid JSON session.
-    async fn write_session(&self, session: &SessionFile) -> anyhow::Result<()> {
-        let session_id = &session.session_id;
-        let path = self
-            .session_path(session_id)
-            .ok_or_else(|| anyhow::anyhow!("session id is not a UUID"))?;
-        let temporary_path = self
-            .sessions_directory
-            .join(format!(".session_{session_id}.tmp"));
-        let contents = serde_json::to_vec(session)?;
-        write_private_file(&temporary_path, &contents).await?;
-        tokio::fs::rename(&temporary_path, &path).await?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            tokio::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).await?;
-        }
-        Ok(())
     }
 
     /// Builds the `Set-Cookie` value for a session so every issuer uses the same attributes,
@@ -1237,41 +1189,20 @@ impl AuthState {
         if self.cookie_secure { "; Secure" } else { "" }
     }
 
-    /// Deletes only a syntactically valid session identifier, preventing path traversal via
-    /// cookies. Holds the session file lock, so a renewal in flight cannot write it back.
+    /// Deletes one session, once no renewal is in flight that could write it back.
     pub(crate) async fn delete_session_id(&self, session_id: &str) -> anyhow::Result<()> {
-        let Some(path) = self.session_path(session_id) else {
-            return Ok(());
-        };
-        let _guard = self.session_file_lock.lock().await;
-        remove_session_file(&path).await
+        self.sessions.lock().await.remove(session_id).await
     }
 
     /// Removes sessions that no longer match the running config (a changed password, a
     /// removed user, OIDC turned off).
     async fn purge_stale_sessions(&self) -> anyhow::Result<()> {
         let logins = self.logins.current().await;
-        let mut entries = tokio::fs::read_dir(&self.sessions_directory).await?;
-        while let Some(entry) = entries.next_entry().await? {
-            let path = entry.path();
-            let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
-                continue;
-            };
-            if !name.starts_with("session_") || !name.ends_with(".json") {
-                continue;
-            }
-            let Ok(contents) = tokio::fs::read(&path).await else {
-                continue;
-            };
-            let Ok(session) = serde_json::from_slice::<SessionFile>(&contents) else {
-                let _ = tokio::fs::remove_file(&path).await;
-                continue;
-            };
-            if !self.is_current(&session, &logins) {
-                let _ = tokio::fs::remove_file(&path).await;
-            }
-        }
-        Ok(())
+        self.sessions
+            .lock()
+            .await
+            .retain(|session| self.is_current(session, &logins))
+            .await
     }
 
     /// Verifies a `[[server.users]]` login name and password.
@@ -1523,15 +1454,6 @@ pub(crate) struct NewSession {
     pub(crate) cookie: HeaderValue,
 }
 
-/// Removes a session file; one that is already gone counts as removed.
-async fn remove_session_file(path: &std::path::Path) -> anyhow::Result<()> {
-    match tokio::fs::remove_file(path).await {
-        Ok(()) => Ok(()),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(error) => Err(error.into()),
-    }
-}
-
 /// Whether a response already sets the session cookie, such as the new session of a password
 /// change or logout's clearing cookie. The access layer then leaves out its recovery cookie,
 /// because a stale secret arriving after either would sign the browser out.
@@ -1542,13 +1464,6 @@ pub(crate) fn sets_session_cookie(headers: &HeaderMap) -> bool {
         .iter()
         .filter_map(|value| value.to_str().ok())
         .any(|value| value.starts_with(&prefix))
-}
-
-/// Reads and parses a session file; `None` when it is missing or unreadable, which every
-/// caller treats as no session.
-async fn read_session_file(path: &std::path::Path) -> Option<SessionFile> {
-    let contents = tokio::fs::read(path).await.ok()?;
-    serde_json::from_slice(&contents).ok()
 }
 
 /// Keeps a browser session open while one upload or download of it runs.
@@ -1581,47 +1496,6 @@ impl Drop for SessionActivityGuard {
             auth.release_transfer(&session_id);
         });
     }
-}
-
-/// Writes bytes with mode 0600 so local users cannot steal bearer session IDs from disk.
-async fn write_private_file(path: &std::path::Path, contents: &[u8]) -> anyhow::Result<()> {
-    use tokio::io::AsyncWriteExt;
-
-    let mut options = tokio::fs::OpenOptions::new();
-    options.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    options.mode(0o600);
-    let mut file = options.open(path).await?;
-    file.write_all(contents).await?;
-    file.sync_all().await?;
-    Ok(())
-}
-
-/// Ensures the sessions directory is owned by this process user and mode 0700.
-#[cfg(unix)]
-async fn ensure_private_directory(path: &std::path::Path) -> anyhow::Result<()> {
-    use std::os::unix::fs::{MetadataExt, PermissionsExt};
-
-    tokio::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700)).await?;
-    let metadata = tokio::fs::metadata(path).await?;
-    let mode = metadata.mode() & 0o777;
-    if mode != 0o700 {
-        anyhow::bail!(
-            "session directory '{}' must be mode 0700, found {:o}",
-            path.display(),
-            mode
-        );
-    }
-    let uid = nix::unistd::Uid::current().as_raw();
-    if metadata.uid() != uid {
-        anyhow::bail!(
-            "session directory '{}' must be owned by uid {}, found {}",
-            path.display(),
-            uid,
-            metadata.uid()
-        );
-    }
-    Ok(())
 }
 
 /// Verifies a login name and password and persists a new server-side login session.

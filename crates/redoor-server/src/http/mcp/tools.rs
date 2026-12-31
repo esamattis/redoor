@@ -1,7 +1,6 @@
 //! Schema-driven MCP device tool catalog and authorized dispatch.
 
 use crate::actors::router::{CopyOperation, OutputStreamTracking, RouterMsg};
-use crate::watchdog::WatchdogHandle;
 use crate::workspaces::AgentKey;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use redoor_protocol::wire::request::{self, LsResponse};
@@ -22,8 +21,6 @@ use redoor_protocol::{
 };
 use serde::Serialize;
 use serde_json::{Map, Value, json};
-use std::sync::Arc;
-use tokio::sync::Mutex;
 use uuid::Uuid;
 
 use super::{
@@ -37,7 +34,7 @@ use super::{
     command_output::{self, LineAssembler},
     error::McpError,
     generated_schema,
-    operations::{OperationRecord, OperationRegistry, Pipe, SpoolState},
+    operations::{Operation, OperationRecord, OperationRegistry, Pipe, SpoolState},
     output_schema,
     results::{
         AdmittedState, CancelOperationResult, CreateDirectoryResult, DeletePathResult, Device,
@@ -490,28 +487,32 @@ async fn run_command(
         match OutputStream::open_execution(&state.router_ref, agent_id, request).await {
             Ok(value) => value,
             Err(error) => {
-                let mut current = record.lock().await;
-                current.state = "failed".to_string();
-                current.terminal =
-                    Some(json!({"reason":"admission_failed","error":error.to_string()}));
-                drop(current);
-                let _ = state.mcp.operations.update(&record).await;
+                let _ = state
+                    .mcp
+                    .operations
+                    .update(&record, |current| {
+                        current.state = "failed".to_string();
+                        current.terminal =
+                            Some(json!({"reason":"admission_failed","error":error.to_string()}));
+                    })
+                    .await;
                 return Err(op("Execution admission failed", id));
             }
         };
     let remote_id = output.request_id();
-    {
-        let mut record = record.lock().await;
-        record.remote_id = Some(remote_id.0);
-        record.state = "running".to_string();
-    }
+    record
+        .lock_and_change(|record| {
+            record.remote_id = Some(remote_id.0);
+            record.state = "running".to_string();
+        })
+        .await;
     state
         .mcp
         .operations
-        .update(&record)
+        .update(&record, |_| ())
         .await
         .map_err(|error| op(format!("Failed persisting execution: {error:#}"), id))?;
-    let operation_id = record.lock().await.id;
+    let operation_id = record.id();
     let task = drain_execution(
         state.mcp.operations.clone(),
         record.clone(),
@@ -524,7 +525,7 @@ async fn run_command(
         Ok(json!({"operation_id":operation_id,"state":"running"}))
     } else {
         task.await;
-        let mut result = operation_json(&*record.lock().await);
+        let mut result = record.lock_and_read(operation_json).await;
         let output = output_fields(
             &state.mcp.operations,
             &record,
@@ -547,7 +548,7 @@ async fn run_command(
 /// terminal lane.
 async fn drain_execution(
     operations: OperationRegistry,
-    record: Arc<Mutex<OperationRecord>>,
+    record: Operation,
     mut output: OutputStream,
     mut terminal: tokio::sync::watch::Receiver<Option<ExecEvent>>,
     limit: usize,
@@ -563,7 +564,9 @@ async fn drain_execution(
             Ok(chunk) => chunk,
             Err(_) => {
                 retaining = false;
-                record.lock().await.state = "failed".to_string();
+                record
+                    .lock_and_change(|record| record.state = "failed".to_string())
+                    .await;
                 continue;
             }
         };
@@ -581,7 +584,9 @@ async fn drain_execution(
             .is_err()
         {
             retaining = false;
-            record.lock().await.state = "failed".to_string();
+            record
+                .lock_and_change(|record| record.state = "failed".to_string())
+                .await;
         }
     }
     if ended && let Err(error) = lines.finish() {
@@ -602,12 +607,13 @@ async fn drain_execution(
         output.disarm();
         return;
     }
-    let mut current = record.lock().await;
-    if current.terminal.is_none() {
-        current.state = "unknown".to_string();
-    }
-    drop(current);
-    let _ = operations.update(&record).await;
+    let _ = operations
+        .update(&record, |current| {
+            if current.terminal.is_none() {
+                current.state = "unknown".to_string();
+            }
+        })
+        .await;
 }
 
 /// Ends an execution whose output stream broke the line protocol.
@@ -616,7 +622,7 @@ async fn drain_execution(
 /// longer be decoded must not keep running unobserved.
 async fn fail_output(
     operations: &OperationRegistry,
-    record: &Arc<Mutex<OperationRecord>>,
+    record: &Operation,
     output: OutputStream,
     error: String,
 ) {
@@ -625,32 +631,30 @@ async fn fail_output(
         redoor_protocol::wire::log::Level::Error,
         "Failing MCP command with invalid output: {error}"
     );
-    let mut current = record.lock().await;
-    current.state = "failed".to_string();
-    current.remote_id = None;
-    current.terminal = Some(json!({"reason":"invalid_output","error":error}));
-    drop(current);
-    let _ = operations.update(record).await;
+    let _ = operations
+        .update(record, |current| {
+            current.state = "failed".to_string();
+            current.remote_id = None;
+            current.terminal = Some(json!({"reason":"invalid_output","error":error}));
+        })
+        .await;
 }
 
 /// Records only an agent terminal acknowledgement as proof of process termination.
-async fn finish_execution(
-    operations: &OperationRegistry,
-    record: &Arc<Mutex<OperationRecord>>,
-    event: ExecEvent,
-) {
-    let mut current = record.lock().await;
-    current.state = match event {
-        ExecEvent::Exit { .. } => "completed",
-        ExecEvent::Canceled => "canceled",
-        ExecEvent::TimedOut => "timed_out",
-        _ => "failed",
-    }
-    .to_string();
-    current.remote_id = None;
-    current.terminal = serde_json::to_value(event).ok();
-    drop(current);
-    let _ = operations.update(record).await;
+async fn finish_execution(operations: &OperationRegistry, record: &Operation, event: ExecEvent) {
+    let _ = operations
+        .update(record, |current| {
+            current.state = match event {
+                ExecEvent::Exit { .. } => "completed",
+                ExecEvent::Canceled => "canceled",
+                ExecEvent::TimedOut => "timed_out",
+                _ => "failed",
+            }
+            .to_string();
+            current.remote_id = None;
+            current.terminal = serde_json::to_value(event).ok();
+        })
+        .await;
 }
 /// Resolves an operation only for the token that started it; rotation keeps the token id.
 async fn owned_operation(
@@ -658,7 +662,7 @@ async fn owned_operation(
     principal: &Principal,
     operation_id: Uuid,
     id: &Value,
-) -> Result<Arc<Mutex<OperationRecord>>, McpError> {
+) -> Result<Operation, McpError> {
     let record = state
         .mcp
         .operations
@@ -666,7 +670,7 @@ async fn owned_operation(
         .await
         .map_err(|error| op(format!("Failed reading operation registry: {error:#}"), id))?
         .ok_or_else(|| McpError::operation_not_found("Operation not found", Some(id.clone())))?;
-    if principal.token_id() != Some(record.lock().await.owner_token) {
+    if principal.token_id() != Some(record.lock_and_read(|record| record.owner_token).await) {
         return Err(McpError::forbidden(
             "Operation belongs to another token",
             Some(id.clone()),
@@ -682,18 +686,16 @@ async fn get_operation(
     id: &Value,
 ) -> Result<Value, McpError> {
     let record = owned_operation(state, principal, args.operation_id, id).await?;
-    {
-        let current = record.lock().await;
-        recheck_operation_access(principal, &current, id)?;
-    }
-    let record = record.lock().await;
-    Ok(operation_json(&record))
+    record
+        .lock_and_read(|record| recheck_operation_access(principal, record, id))
+        .await?;
+    Ok(record.lock_and_read(operation_json).await)
 }
 
 /// Drains a retained terminal notification independently of client polling and router history.
 async fn collect_transfer(
     operations: OperationRegistry,
-    record: Arc<Mutex<OperationRecord>>,
+    record: Operation,
     mut terminal: tokio::sync::watch::Receiver<
         Option<redoor_protocol::api::transfers::TransferProgressEntry>,
     >,
@@ -701,23 +703,29 @@ async fn collect_transfer(
     loop {
         let transfer = terminal.borrow_and_update().clone();
         if let Some(transfer) = transfer {
-            let mut current = record.lock().await;
-            current.state = match transfer.state {
-                redoor_protocol::api::transfers::TransferProgressState::Canceled => "canceled",
-                redoor_protocol::api::transfers::TransferProgressState::Errored => "failed",
-                redoor_protocol::api::transfers::TransferProgressState::Completed => "completed",
-                _ => "unknown",
-            }
-            .to_string();
-            current.remote_id = None;
-            current.terminal = Some(json!({
-                "transferred_bytes": transfer.transferred_bytes,
-                "total_bytes": transfer.total_bytes,
-                "error": transfer.error,
-                "atomic": transfer.atomic
-            }));
-            drop(current);
-            if let Err(error) = operations.update(&record).await {
+            let updated = operations
+                .update(&record, |current| {
+                    current.state = match transfer.state {
+                        redoor_protocol::api::transfers::TransferProgressState::Canceled => {
+                            "canceled"
+                        }
+                        redoor_protocol::api::transfers::TransferProgressState::Errored => "failed",
+                        redoor_protocol::api::transfers::TransferProgressState::Completed => {
+                            "completed"
+                        }
+                        _ => "unknown",
+                    }
+                    .to_string();
+                    current.remote_id = None;
+                    current.terminal = Some(json!({
+                        "transferred_bytes": transfer.transferred_bytes,
+                        "total_bytes": transfer.total_bytes,
+                        "error": transfer.error,
+                        "atomic": transfer.atomic
+                    }));
+                })
+                .await;
+            if let Err(error) = updated {
                 redoor_core::log!(
                     redoor_protocol::wire::log::Level::Error,
                     "Failed persisting MCP transfer completion: {error:#}"
@@ -726,11 +734,12 @@ async fn collect_transfer(
             return;
         }
         if terminal.changed().await.is_err() {
-            let mut current = record.lock().await;
-            current.state = "unknown".to_string();
-            current.remote_id = None;
-            drop(current);
-            let _ = operations.update(&record).await;
+            let _ = operations
+                .update(&record, |current| {
+                    current.state = "unknown".to_string();
+                    current.remote_id = None;
+                })
+                .await;
             return;
         }
     }
@@ -777,19 +786,20 @@ fn merge(target: &mut Value, extra: Value) {
 /// errors are usually at its end; the skipped middle stays available from `next_offsets`.
 async fn output_fields(
     operations: &OperationRegistry,
-    record: &Arc<Mutex<OperationRecord>>,
+    record: &Operation,
     pipes: &[(Pipe, u64)],
     budget: u64,
     elide: bool,
 ) -> anyhow::Result<Value> {
-    let (settled, remaining) = {
-        let current = record.lock().await;
-        let remaining = pipes
-            .iter()
-            .map(|(pipe, offset)| current.spool(*pipe).retained().saturating_sub(*offset))
-            .collect::<Vec<_>>();
-        (!current.is_active(), remaining)
-    };
+    let (settled, remaining) = record
+        .lock_and_read(|current| {
+            let remaining = pipes
+                .iter()
+                .map(|(pipe, offset)| current.spool(*pipe).retained().saturating_sub(*offset))
+                .collect::<Vec<_>>();
+            (!current.is_active(), remaining)
+        })
+        .await;
     let shares = match remaining.as_slice() {
         [first, second] => {
             let (first, second) = command_output::split_budget(budget, *first, *second);
@@ -862,10 +872,9 @@ async fn read_command_output(
     id: &Value,
 ) -> Result<Value, McpError> {
     let record = owned_operation(state, principal, args.operation_id, id).await?;
-    {
-        let current = record.lock().await;
-        recheck_operation_access(principal, &current, id)?;
-    }
+    record
+        .lock_and_read(|record| recheck_operation_access(principal, record, id))
+        .await?;
     let stdout = (Pipe::Stdout, args.stdout_offset);
     let stderr = (Pipe::Stderr, args.stderr_offset);
     let pipes = match args.stream {
@@ -877,10 +886,11 @@ async fn read_command_output(
     let output = output_fields(&state.mcp.operations, &record, &pipes, limit, false)
         .await
         .map_err(|error| op(format!("Failed reading retained output: {error:#}"), id))?;
-    let mut result = {
-        let current = record.lock().await;
-        json!({"operation_id":current.id,"state":current.state,"termination":current.terminal})
-    };
+    let mut result = record
+        .lock_and_read(|current| {
+            json!({"operation_id":current.id,"state":current.state,"termination":current.terminal})
+        })
+        .await;
     merge(&mut result, output);
     Ok(result)
 }
@@ -892,28 +902,35 @@ async fn cancel_operation(
     id: &Value,
 ) -> Result<CancelOperationResult, McpError> {
     let record = owned_operation(state, principal, args.operation_id, id).await?;
-    let mut current = record.lock().await;
-    recheck_operation_access(principal, &current, id)?;
-    if !matches!(
-        current.state.as_str(),
-        "admitted" | "running" | "canceling" | "unknown"
-    ) {
+    let operation_id = record.id();
+    let target = record
+        .lock_and_change(|current| {
+            recheck_operation_access(principal, current, id)?;
+            if !matches!(
+                current.state.as_str(),
+                "admitted" | "running" | "canceling" | "unknown"
+            ) {
+                return Ok(None);
+            }
+            current.cancel_requested = true;
+            Ok(Some((
+                current.kind.clone(),
+                current.remote_id,
+                current.device_ids.first().cloned(),
+            )))
+        })
+        .await?;
+    let Some((kind, remote_id, device)) = target else {
         return Ok(CancelOperationResult {
-            operation_id: current.id,
+            operation_id,
             cancellation_accepted: false,
             termination_acknowledged: true,
         });
-    }
-    current.cancel_requested = true;
-    let operation_id = current.id;
-    let kind = current.kind.clone();
-    let remote_id = current.remote_id;
-    let device = current.device_ids.first().cloned();
-    drop(current);
+    };
     state
         .mcp
         .operations
-        .update(&record)
+        .update(&record, |_| ())
         .await
         .map_err(|error| op(format!("Failed persisting cancellation: {error:#}"), id))?;
     let accepted = match (kind.as_str(), remote_id, device.as_deref()) {
@@ -936,14 +953,18 @@ async fn cancel_operation(
             .is_ok_and(|result| result.is_ok()),
         _ => false,
     };
-    let current = record.lock().await;
+    let termination_acknowledged = record
+        .lock_and_read(|current| {
+            matches!(
+                current.state.as_str(),
+                "canceled" | "completed" | "failed" | "timed_out" | "interrupted"
+            )
+        })
+        .await;
     Ok(CancelOperationResult {
         operation_id,
         cancellation_accepted: accepted,
-        termination_acknowledged: matches!(
-            current.state.as_str(),
-            "canceled" | "completed" | "failed" | "timed_out" | "interrupted"
-        ),
+        termination_acknowledged,
     })
 }
 
@@ -1187,7 +1208,7 @@ async fn transfer(
         })?;
     let result = json_result(
         TransferResult {
-            operation_id: record.lock().await.id,
+            operation_id: record.id(),
             state: AdmittedState::Running,
         },
         id,
@@ -1234,11 +1255,15 @@ async fn transfer(
             return Err(op("Transfer admission lost its terminal observer", id));
         }
         Err(error) => {
-            let mut current = record.lock().await;
-            current.state = "failed".to_string();
-            current.terminal = Some(json!({"reason":"admission_failed","error":error.to_string()}));
-            drop(current);
-            let _ = state.mcp.operations.update(&record).await;
+            let _ = state
+                .mcp
+                .operations
+                .update(&record, |current| {
+                    current.state = "failed".to_string();
+                    current.terminal =
+                        Some(json!({"reason":"admission_failed","error":error.to_string()}));
+                })
+                .await;
             // Keyed callers share the durable admission even when its remote start fails.
             return if key.is_some() {
                 Ok(result)
@@ -1247,11 +1272,12 @@ async fn transfer(
             };
         }
     };
-    {
-        let mut record = record.lock().await;
-        record.remote_id = Some(remote_id);
-        record.state = "running".to_string();
-    }
+    record
+        .lock_and_change(|record| {
+            record.remote_id = Some(remote_id);
+            record.state = "running".to_string();
+        })
+        .await;
     redoor_core::logging::spawn_in_user_scope(collect_transfer(
         state.mcp.operations.clone(),
         record.clone(),
@@ -1260,7 +1286,7 @@ async fn transfer(
     state
         .mcp
         .operations
-        .update(&record)
+        .update(&record, |_| ())
         .await
         .map_err(|error| op(format!("Failed persisting transfer: {error:#}"), id))?;
     Ok(result)
@@ -1393,12 +1419,9 @@ async fn start_managed_agent(
     args: DeviceArgs,
     id: &Value,
 ) -> Result<StartManagedAgentResult, McpError> {
-    let (agent_id, watchdog) = managed_agent(state, principal, &args, id).await?;
-    watchdog
-        .start()
-        .await
-        .map_err(|error| op(error.to_string(), id))?;
-    crate::http::agents::apply_managed_snapshot(state, agent_id.clone(), watchdog.snapshot())
+    let agent_id = authorize_device(state, principal, &[AgentsManage], &args.device_id, id).await?;
+    let edit = state.lock_devices().await;
+    edit.start(&agent_id)
         .await
         .map_err(|error| op(error.to_string(), id))?;
     Ok(StartManagedAgentResult {
@@ -1415,11 +1438,9 @@ async fn stop_managed_agent(
     args: DeviceArgs,
     id: &Value,
 ) -> Result<StopManagedAgentResult, McpError> {
-    let (agent_id, watchdog) = managed_agent(state, principal, &args, id).await?;
-    crate::http::agents::stop_managed_device(state, &agent_id, &watchdog)
-        .await
-        .map_err(|error| op(error.to_string(), id))?;
-    crate::http::agents::apply_managed_snapshot(state, agent_id.clone(), watchdog.snapshot())
+    let agent_id = authorize_device(state, principal, &[AgentsManage], &args.device_id, id).await?;
+    let edit = state.lock_devices().await;
+    edit.stop(&agent_id)
         .await
         .map_err(|error| op(error.to_string(), id))?;
     Ok(StopManagedAgentResult {
@@ -1428,24 +1449,6 @@ async fn stop_managed_agent(
     })
 }
 
-/// Resolves the supervisor of a managed device, rejecting devices whose agent runs elsewhere
-/// and cannot be started or stopped from here.
-async fn managed_agent(
-    state: &ServerState,
-    principal: &Principal,
-    args: &DeviceArgs,
-    id: &Value,
-) -> Result<(AgentKey, WatchdogHandle), McpError> {
-    let agent_id = authorize_device(state, principal, &[AgentsManage], &args.device_id, id).await?;
-    let _snapshot = crate::http::agents::managed_agent_snapshot(state, &agent_id)
-        .await
-        .map_err(|error| op(error.to_string(), id))?;
-    let watchdog = state
-        .watchdog_registry
-        .lookup(&agent_id.watchdog_key())
-        .ok_or_else(|| op("Managed supervisor unavailable", id))?;
-    Ok((agent_id, watchdog))
-}
 /// Rechecks the token's current permissions and scope rather than trusting admission-time
 /// authority, so editing a token also limits access to the work it already started.
 fn recheck_operation_access(

@@ -4,7 +4,7 @@
 use crate::actors;
 use crate::http::access::ResolvedDevice;
 use crate::workspaces::AgentKey;
-use axum::{Extension, Json, extract::State as AxumState, http::StatusCode};
+use axum::{Extension, Json, extract::State as AxumState};
 use redoor_protocol::api::{
     agents::{
         AgentDetailsResponse, AgentInfoResponse, AgentListResponse, ShutdownAgentResponse,
@@ -14,7 +14,6 @@ use redoor_protocol::api::{
 };
 
 use super::{access::Principal, agent_client::Restart, error::ApiError, state::ServerState};
-use crate::watchdog::WatchdogHandle;
 
 mod accounts;
 mod chmod;
@@ -94,20 +93,6 @@ pub(super) async fn managed_agent_snapshot(
     Ok(agent)
 }
 
-/// Returns the supervisor of a managed inventory record.
-///
-/// Inventory and registry are updated together, so a miss means server state is
-/// inconsistent rather than that the client asked for something unknown.
-pub(super) fn managed_watchdog(
-    state: &ServerState,
-    agent: &AgentKey,
-) -> Result<WatchdogHandle, ApiError> {
-    state
-        .watchdog_registry
-        .lookup(&agent.watchdog_key())
-        .ok_or_else(|| ApiError::internal(format!("Managed supervisor unavailable: {}", agent.id)))
-}
-
 /// Waits until the router has projected a control snapshot and completed socket cleanup.
 pub(super) async fn apply_managed_snapshot(
     state: &ServerState,
@@ -180,21 +165,11 @@ pub(crate) async fn start_agent_handler(
     );
     // Configuration edits hold this lock through shutdown and runtime replacement, so a
     // delayed tab start cannot land behind shutdown and revive the old supervisor.
-    let _edit_guard = state.config_edit_lock.lock().await;
-    let mut snapshot = managed_agent_snapshot(&state, &agent_id).await?;
-    let watchdog = managed_watchdog(&state, &agent_id)?;
-    let was_running = watchdog.snapshot().desired_running;
-    super::ssh_keys::unlock_for_start(&state, &agent_id, request.ssh_key_file_key.as_deref())
+    let edit = state.lock_devices().await;
+    let (mut snapshot, _) = edit.managed_device(&agent_id).await?;
+    edit.unlock_for_start(&agent_id, request.ssh_key_file_key.as_deref())
         .await?;
-    if let Err(error) = watchdog.start().await {
-        // A device that did not start must not keep a key unlocked for token starts.
-        if !was_running {
-            state.held_ssh_keys.release(&agent_id.id);
-        }
-        return Err(error.into());
-    }
-    let lifecycle = watchdog.snapshot();
-    apply_managed_snapshot(&state, agent_id.clone(), lifecycle.clone()).await?;
+    let lifecycle = edit.start(&agent_id).await?;
     snapshot.status = lifecycle.status;
     snapshot.connection_issue = lifecycle.connection_issue;
     snapshot.provisioning_status = lifecycle.provisioning_status;
@@ -216,50 +191,11 @@ pub(crate) async fn shutdown_agent_handler(
     );
     // Configuration replacement also mutates this supervisor; sharing the lock prevents
     // shutdown from racing a persist-then-register and reviving the outgoing identity.
-    let _edit_guard = state.config_edit_lock.lock().await;
-    let _snapshot = managed_agent_snapshot(&state, &agent_id).await?;
-    let watchdog = managed_watchdog(&state, &agent_id)?;
-    stop_managed_device(&state, &agent_id, &watchdog).await?;
-    apply_managed_snapshot(&state, agent_id.clone(), watchdog.snapshot()).await?;
+    let edit = state.lock_devices().await;
+    edit.stop(&agent_id).await?;
     Ok(Json(ShutdownAgentResponse {
         agent: current_agent_snapshot(&state, &agent_id).await?,
     }))
-}
-
-/// Stops a managed device: drops its session and stops its daemon on the device.
-///
-/// The daemon stop is prepared first, with the device's current credentials, because the
-/// device's held SSH key is released next: a stopped device must be unlocked again by the
-/// next browser Start, and later reconnect attempts of the stopping cycle find it locked. The
-/// prepared stop keeps its own copy of the key until it finishes or gives up.
-pub(crate) async fn stop_managed_device(
-    state: &ServerState,
-    agent_id: &AgentKey,
-    watchdog: &WatchdogHandle,
-) -> Result<(), ApiError> {
-    let stop = match super::agent_configuration::find_configured_agent(state, agent_id).await? {
-        Some(config) => {
-            state
-                .launcher
-                .remote_job(
-                    agent_id.owner(),
-                    &config,
-                    crate::ssh::ManagedRemoteAction::Stop,
-                )
-                .await
-        }
-        None => None,
-    };
-    state.held_ssh_keys.release(&agent_id.id);
-    tokio::time::timeout(std::time::Duration::from_secs(10), watchdog.shutdown(stop))
-        .await
-        .map_err(|_| {
-            ApiError::status(
-                StatusCode::GATEWAY_TIMEOUT,
-                format!("Timed out shutting down managed agent: {agent_id}"),
-            )
-        })??;
-    Ok(())
 }
 
 /// Route: `GET /api/v1/agents/{agent}`

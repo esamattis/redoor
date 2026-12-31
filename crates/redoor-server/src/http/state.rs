@@ -65,10 +65,11 @@ pub(crate) struct ServerState {
     /// Whether the server serves HTTPS with its generated self-signed certificate, so the UI
     /// tells standalone agents to skip certificate verification.
     pub(crate) self_signed_tls: bool,
-    /// Serializes read-modify-write config edits so concurrent submissions cannot lose entries.
-    pub(crate) config_edit_lock: Arc<tokio::sync::Mutex<()>>,
-    /// Serializes editor buffer writes so a revision check and its write cannot interleave.
-    pub(crate) editor_buffer_lock: Arc<tokio::sync::Mutex<()>>,
+    /// Lets one request at a time change managed devices; taken with
+    /// [`ServerState::lock_devices`].
+    pub(crate) device_control: crate::watchdog::DeviceControlLock,
+    /// Lets one request at a time change users' UI state documents and editor buffers.
+    pub(crate) user_state_lock: super::user_state::UserStateLock,
     /// The account's vault (`vault.json`), which encrypts `.redoorencrypted` files.
     pub(crate) vault: crate::vault::VaultStore,
     /// Browsers' vault device secrets, in memory only, so the vault's idle lock holds even

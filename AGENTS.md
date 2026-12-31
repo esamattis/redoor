@@ -20,6 +20,8 @@
 
 - Always use async apis from tokio instead of sync apis instead
 - Request code that hands work to another task spawns it with `redoor_core::logging::spawn_in_user_scope` / `spawn_blocking_in_user_scope` instead of `tokio::spawn` / `spawn_blocking`, so its log lines still name the signed-in user
+- Never expose a `Mutex<()>` or its raw guard outside the type that owns the protected resource. Keep the mutex private and hand out a named guard, such as `DeviceEdit` or `LockedVault`, that has the operations needing the lock as methods or that they ask for as a `&Guard` argument. Guard methods never take the same lock again, and a type that takes several locks documents their order. Methods that take a lock have the word `lock` in their name, such as `lock_devices`, `try_lock` or `lock_and_read`
+- Do not hand out `Arc<Mutex<T>>` of shared records. Wrap it in a type that reads and changes the record in synchronous closures, such as `Operation`, so the lock cannot be held across an await
 - Recursive directory deletion must always use `safe_rm_all`, never `remove_dir_all`
 - Always comments to functions, structs, enums and methods
     - The comments should aim to answer the "why" question

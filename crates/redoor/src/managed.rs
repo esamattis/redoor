@@ -34,9 +34,7 @@ use redoor_protocol::wire::managed::{
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader};
 
-use crate::process_control::{
-    PidFile, ProcessPidMetadata, open_pid_file, pid_path, try_lock, write_pid_record,
-};
+use crate::process_control::{PidFileState, ProcessPidMetadata, pid_path};
 
 /// How long a daemon may take to stop after `SIGTERM` before it is killed.
 const STOP_GRACE: Duration = Duration::from_secs(10);
@@ -226,11 +224,9 @@ async fn inspect(path: &PathBuf) -> Result<Option<RunningDaemon>> {
     if !tokio::fs::try_exists(path).await? {
         return Ok(None);
     }
-    let file = open_pid_file(path).await?;
-    if try_lock(&file)? {
+    if let PidFileState::Free(_) = PidFileState::try_lock(path).await? {
         return Ok(None);
     }
-    drop(file);
     // A daemon writes its identity right after taking the lock, so an empty or partial
     // record is retried for a moment before giving up.
     let deadline = tokio::time::Instant::now() + IDENTITY_WAIT;
@@ -710,10 +706,9 @@ async fn serve(context: &RuntimeContext) -> Result<ExitCode> {
             .await
             .with_context(|| format!("Failed to create '{}'", parent.display()))?;
     }
-    let mut file = open_pid_file(&path).await?;
-    if !try_lock(&file)? {
+    let PidFileState::Free(file) = PidFileState::try_lock(&path).await? else {
         bail!("Another daemon of this managed agent is already running");
-    }
+    };
     let key = redoor_agent::identity_key(paths).await?;
     let metadata = ManagedPidMetadata {
         process: ProcessPidMetadata::current(),
@@ -722,9 +717,8 @@ async fn serve(context: &RuntimeContext) -> Result<ExitCode> {
         spec_hash: expected.spec_hash,
         public_key: key.public_key(),
     };
-    write_pid_record(&mut file, &metadata).await?;
     // Held until return; dropping it removes the record on every path.
-    let _pid_file = PidFile::claimed(path, metadata.process.pid, file);
+    let _pid_file = file.claim(metadata.process.pid, &metadata).await?;
     let daemon = redoor_agent::ManagedDaemon::prepare(launch, key, context).await?;
     detach_stdio(&paths.process_log_path(ProcessSlot::Agent)?)?;
     install_panic_logging();
@@ -916,7 +910,7 @@ mod tests {
     #[tokio::test]
     async fn pid_file_descriptor_is_close_on_exec() {
         let directory = redoor_core::test_support::TempDir::create();
-        let file = open_pid_file(&directory.path().join("agent.pid"))
+        let file = crate::process_control::open_pid_file(&directory.path().join("agent.pid"))
             .await
             .unwrap();
         // SAFETY: the descriptor is valid while `file` lives.
@@ -1022,15 +1016,15 @@ mod tests {
     async fn lock_release_wait_returns_and_frees_the_lock() {
         let directory = redoor_core::test_support::TempDir::create();
         let path = directory.path().join("agent.pid");
-        let holder = open_pid_file(&path).await.unwrap();
-        assert!(try_lock(&holder).unwrap());
+        let holder = PidFileState::try_lock(&path).await.unwrap();
+        assert!(matches!(holder, PidFileState::Free(_)));
         let mut released = wait_for_lock_release(&path).unwrap();
         // While the holder lives, the waiter must not report a release.
         assert!(released.try_recv().is_err());
         drop(holder);
         released.await.unwrap();
-        let next = open_pid_file(&path).await.unwrap();
+        let next = PidFileState::try_lock(&path).await.unwrap();
         // The waiter closed its descriptor, so the lock is free for the next daemon.
-        assert!(try_lock(&next).unwrap());
+        assert!(matches!(next, PidFileState::Free(_)));
     }
 }

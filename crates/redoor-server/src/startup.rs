@@ -399,7 +399,7 @@ impl ServerRuntime {
                         terminal_env: std::collections::BTreeMap::new(),
                     });
                     user_agents
-                        .write_all(&created.username, &[starter_local])
+                        .write_all(&created.username, vec![starter_local])
                         .await
                         .context("Failed to initialize starter local agent")?;
                     token
@@ -491,8 +491,8 @@ impl ServerRuntime {
             mcp,
             config_path: config.config_path,
             self_signed_tls: matches!(config.tls, Some(ServerTls::SelfSigned)),
-            config_edit_lock: Arc::new(tokio::sync::Mutex::new(())),
-            editor_buffer_lock: Arc::default(),
+            device_control: Default::default(),
+            user_state_lock: Default::default(),
             ssh_authorized_keys_lock,
             held_ssh_keys,
             ssh_key_operations: crate::http::ssh_keys::SshKeyOperations::default(),

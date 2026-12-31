@@ -31,7 +31,9 @@ use super::{
     access::Principal,
     error::ApiError,
     state::ServerState,
-    user_state::{prepare_user_directory, user_directory, write_private_file_atomically},
+    user_state::{
+        UserStateEdit, prepare_user_directory, user_directory, write_private_file_atomically,
+    },
 };
 
 /// Longest accepted buffer key, generous for an agent id plus a deep path.
@@ -83,7 +85,7 @@ pub(crate) async fn put_editor_buffer_handler(
     }
     let path = buffer_path(&state.runtime.paths, &principal, &key)?;
     // Serializes writes, so versions only grow and a cleanup cannot interleave with a write.
-    let _guard = state.editor_buffer_lock.lock().await;
+    let edit = state.user_state_lock.lock().await;
     let previous = read_buffer(&path, &key).await?.map(|stored| stored.version);
 
     let stored = StoredEditorBuffer {
@@ -92,7 +94,8 @@ pub(crate) async fn put_editor_buffer_handler(
         data: request.data,
     };
 
-    write_buffer(&state, &principal, &path, &stored).await?;
+    edit.write_buffer(&state, &principal, &path, &stored)
+        .await?;
 
     Ok(Json(PutEditorBufferResponse {
         key,
@@ -108,57 +111,90 @@ pub(crate) async fn delete_editor_buffer_handler(
 ) -> Result<Json<DeleteEditorBufferResponse>, ApiError> {
     let key = decode_key(&encoded_key)?;
     let path = buffer_path(&state.runtime.paths, &principal, &key)?;
-    let _guard = state.editor_buffer_lock.lock().await;
+    let edit = state.user_state_lock.lock().await;
 
-    let deleted = match tokio::fs::remove_file(&path).await {
-        Ok(()) => true,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
-        Err(error) => {
-            return Err(ApiError::internal(format!(
-                "Failed to delete editor buffer: {error}"
-            )));
-        }
-    };
+    let deleted = edit
+        .delete_buffer(&path)
+        .await
+        .map_err(|error| ApiError::internal(format!("Failed to delete editor buffer: {error}")))?;
 
     Ok(Json(DeleteEditorBufferResponse { key, deleted }))
 }
 
-/// Deletes the buffers in `user_directory` of files that are not in the open files list of
-/// that user's `user_state`. Called with the buffer lock held, right after the user state
-/// is replaced, so a file closed in any of the user's browsers loses its buffer even if that
-/// browser's own delete never arrived.
-pub(super) async fn delete_closed_buffers(
-    user_directory: &std::path::Path,
-    user_state: &serde_json::Value,
-) -> anyhow::Result<()> {
-    let directory = user_directory.join(BUFFERS_DIRECTORY);
-    let open: HashSet<String> = open_file_keys(user_state)
-        .iter()
-        .map(|key| buffer_file_name(key))
-        .collect();
-    let mut entries = match tokio::fs::read_dir(&directory).await {
-        Ok(entries) => entries,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        Err(error) => return Err(error.into()),
-    };
-
-    while let Some(entry) = entries.next_entry().await? {
-        let name = entry.file_name();
-        let Some(name) = name.to_str() else {
-            continue;
+impl UserStateEdit<'_> {
+    /// Deletes the buffers in `user_directory` of files that are not in the open files list of
+    /// that user's `user_state`. Called right after the user state is replaced, so a file
+    /// closed in any of the user's browsers loses its buffer even if that browser's own delete
+    /// never arrived.
+    pub(super) async fn delete_closed_buffers(
+        &self,
+        user_directory: &std::path::Path,
+        user_state: &serde_json::Value,
+    ) -> anyhow::Result<()> {
+        let directory = user_directory.join(BUFFERS_DIRECTORY);
+        let open: HashSet<String> = open_file_keys(user_state)
+            .iter()
+            .map(|key| buffer_file_name(key))
+            .collect();
+        let mut entries = match tokio::fs::read_dir(&directory).await {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(error) => return Err(error.into()),
         };
 
-        // File names are key hashes, so no buffer has to be read to know whom it belongs to.
-        if name.ends_with(".json") && !open.contains(name) {
-            match tokio::fs::remove_file(entry.path()).await {
-                Ok(()) => {}
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-                Err(error) => return Err(error.into()),
+        while let Some(entry) = entries.next_entry().await? {
+            let name = entry.file_name();
+            let Some(name) = name.to_str() else {
+                continue;
+            };
+
+            // File names are key hashes, so no buffer has to be read to know whom it belongs to.
+            if name.ends_with(".json") && !open.contains(name) {
+                self.delete_buffer(&entry.path()).await?;
             }
         }
+
+        Ok(())
     }
 
-    Ok(())
+    /// Writes a buffer atomically inside the user's private buffers directory.
+    async fn write_buffer(
+        &self,
+        state: &ServerState,
+        principal: &Principal,
+        path: &std::path::Path,
+        stored: &StoredEditorBuffer,
+    ) -> Result<(), ApiError> {
+        let name = principal.session_user()?.name.as_str();
+        let write = async {
+            let directory = prepare_user_directory(&state.runtime.paths, name)
+                .await?
+                .join(BUFFERS_DIRECTORY);
+            tokio::fs::create_dir_all(&directory).await?;
+            #[cfg(unix)]
+            super::user_state::ensure_private_directory(&directory).await?;
+            let contents = serde_json::to_vec(stored)?;
+            let file_name = path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .ok_or_else(|| anyhow::anyhow!("editor buffer path has no file name"))?;
+            let temporary = directory.join(format!(".{file_name}.tmp"));
+            write_private_file_atomically(&temporary, path, &contents).await
+        };
+
+        write.await.map_err(|error: anyhow::Error| {
+            ApiError::internal(format!("Failed to save editor buffer: {error}"))
+        })
+    }
+
+    /// Deletes one buffer and reports whether there was one.
+    async fn delete_buffer(&self, path: &std::path::Path) -> std::io::Result<bool> {
+        match tokio::fs::remove_file(path).await {
+            Ok(()) => Ok(true),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+            Err(error) => Err(error),
+        }
+    }
 }
 
 /// One entry of the UI's `openFiles` list; other fields are the UI's business.
@@ -244,35 +280,6 @@ async fn read_buffer(
         .map_err(|error| ApiError::internal(format!("Stored editor buffer is invalid: {error}")))?;
 
     Ok((stored.key == key).then_some(stored))
-}
-
-/// Writes a buffer atomically inside the user's private buffers directory.
-async fn write_buffer(
-    state: &ServerState,
-    principal: &Principal,
-    path: &std::path::Path,
-    stored: &StoredEditorBuffer,
-) -> Result<(), ApiError> {
-    let name = principal.session_user()?.name.as_str();
-    let write = async {
-        let directory = prepare_user_directory(&state.runtime.paths, name)
-            .await?
-            .join(BUFFERS_DIRECTORY);
-        tokio::fs::create_dir_all(&directory).await?;
-        #[cfg(unix)]
-        super::user_state::ensure_private_directory(&directory).await?;
-        let contents = serde_json::to_vec(stored)?;
-        let file_name = path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .ok_or_else(|| anyhow::anyhow!("editor buffer path has no file name"))?;
-        let temporary = directory.join(format!(".{file_name}.tmp"));
-        write_private_file_atomically(&temporary, path, &contents).await
-    };
-
-    write.await.map_err(|error: anyhow::Error| {
-        ApiError::internal(format!("Failed to save editor buffer: {error}"))
-    })
 }
 
 /// A new version: the wall clock in milliseconds, but always above the previous version, so

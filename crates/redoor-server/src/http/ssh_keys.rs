@@ -19,10 +19,8 @@ use redoor_protocol::ids::AgentId;
 use redoor_protocol::wire::log::Level;
 use zeroize::Zeroizing;
 
-use super::agent_configuration::{
-    find_configured_agent, find_ssh_agent, replace_runtime_agent, stop_for_configuration_change,
-    with_name_reserved,
-};
+use super::agent_configuration::{find_configured_agent, find_ssh_agent};
+use super::device_edit::DeviceEdit;
 use super::vault_files::{file_key, format_error};
 use super::{access::ResolvedDevice, error::ApiError, state::ServerState};
 use crate::ssh::encrypted_keys::{SshKeyOpenError, SshKeySeal};
@@ -39,7 +37,7 @@ pub(crate) async fn get_host_key_handler(
     AxumState(state): AxumState<ServerState>,
 ) -> Result<Json<SshHostKeyResponse>, ApiError> {
     // A probe writes temporary state too; edits or deletion must not race that write.
-    let _operation = state.ssh_key_operations.begin(&agent_id.id)?;
+    let _operation = state.ssh_key_operations.try_lock(&agent_id.id)?;
     log_failure(
         "Reading the SSH host key",
         &agent_id,
@@ -70,7 +68,7 @@ pub(crate) async fn pin_host_key_handler(
     AxumState(state): AxumState<ServerState>,
     Json(request): Json<PinSshHostKeyRequest>,
 ) -> Result<Json<SshHostKeyPinResponse>, ApiError> {
-    let operation = state.ssh_key_operations.begin(&agent_id.id)?;
+    let operation = state.ssh_key_operations.try_lock(&agent_id.id)?;
     complete_operation(async move {
         let _operation = operation;
         let pinned = pin_host_key(&state, &agent_id, &request).await;
@@ -103,10 +101,9 @@ pub(crate) async fn enroll_handler(
     AxumState(state): AxumState<ServerState>,
     Json(request): Json<EnrollSshKeyRequest>,
 ) -> Result<Json<SshKeyEnrollmentResponse>, ApiError> {
-    let operation = state.ssh_key_operations.begin(&agent_id.id)?;
+    let operation = state.ssh_key_operations.try_lock(&agent_id.id)?;
     complete_operation(async move {
-        let _operation = operation;
-        let enrolled = enroll(&state, &agent_id, request).await;
+        let enrolled = enroll(&state, &agent_id, request, &operation).await;
         log_failure("Setting up the managed SSH key", &agent_id, enrolled).map(Json)
     })
     .await
@@ -117,10 +114,11 @@ async fn enroll(
     state: &ServerState,
     agent_id: &AgentKey,
     request: EnrollSshKeyRequest,
+    operation: &SshKeyOperation,
 ) -> Result<SshKeyEnrollmentResponse, ApiError> {
     let owner = agent_id.owner();
     // Choosing the automatic setup abandons a manual one.
-    state.manual_ssh_keys.discard(&agent_id.id);
+    state.manual_ssh_keys.discard(operation);
     let config = find_ssh_agent(state, agent_id).await?;
     let device = managed_key_device_for(state, owner, config.clone())?;
     let seal = vault_seal(state, owner, request.vault).await?;
@@ -206,10 +204,9 @@ pub(crate) async fn prepare_manual_handler(
     AxumState(state): AxumState<ServerState>,
     Json(request): Json<PrepareManualSshKeyRequest>,
 ) -> Result<Json<ManualSshKeyResponse>, ApiError> {
-    let operation = state.ssh_key_operations.begin(&agent_id.id)?;
+    let operation = state.ssh_key_operations.try_lock(&agent_id.id)?;
     complete_operation(async move {
-        let _operation = operation;
-        let prepared = prepare_manual(&state, &agent_id, request).await;
+        let prepared = prepare_manual(&state, &agent_id, request, &operation).await;
         log_failure("Preparing a manual SSH key setup", &agent_id, prepared).map(Json)
     })
     .await
@@ -221,10 +218,11 @@ async fn prepare_manual(
     state: &ServerState,
     agent_id: &AgentKey,
     request: PrepareManualSshKeyRequest,
+    operation: &SshKeyOperation,
 ) -> Result<ManualSshKeyResponse, ApiError> {
     let owner = agent_id.owner();
     // A new attempt replaces an earlier one, also when this one fails.
-    state.manual_ssh_keys.discard(&agent_id.id);
+    state.manual_ssh_keys.discard(operation);
     let config = find_ssh_agent(state, agent_id).await?;
     let device = managed_key_device_for(state, owner, config.clone())?;
     let seal = vault_seal(state, owner, request.vault).await?;
@@ -239,7 +237,7 @@ async fn prepare_manual(
         authorized_keys_line: line,
     };
     state.manual_ssh_keys.insert(
-        &agent_id.id,
+        operation,
         ManualSshKey {
             generated,
             enrolled_for: config,
@@ -259,10 +257,9 @@ pub(crate) async fn confirm_manual_handler(
     AxumState(state): AxumState<ServerState>,
     Json(request): Json<ConfirmManualSshKeyRequest>,
 ) -> Result<Json<SshKeyEnrollmentResponse>, ApiError> {
-    let operation = state.ssh_key_operations.begin(&agent_id.id)?;
+    let operation = state.ssh_key_operations.try_lock(&agent_id.id)?;
     complete_operation(async move {
-        let _operation = operation;
-        let confirmed = confirm_manual(&state, &agent_id, &request.fingerprint).await;
+        let confirmed = confirm_manual(&state, &agent_id, &request.fingerprint, &operation).await;
         log_failure("Confirming the manual SSH key setup", &agent_id, confirmed).map(Json)
     })
     .await
@@ -274,11 +271,12 @@ async fn confirm_manual(
     state: &ServerState,
     agent_id: &AgentKey,
     fingerprint: &str,
+    operation: &SshKeyOperation,
 ) -> Result<SshKeyEnrollmentResponse, ApiError> {
     let owner = agent_id.owner();
     let pending = state
         .manual_ssh_keys
-        .take(&agent_id.id, fingerprint)
+        .take(operation, fingerprint)
         .ok_or_else(|| {
             ApiError::not_found(
                 "This SSH key setup is no longer pending (it was cancelled, replaced or the server restarted). Start the SSH key setup again.",
@@ -311,7 +309,7 @@ async fn confirm_manual(
         Err(error) => {
             // The user may not have added the line yet, or added it for another account;
             // the same key can be confirmed again once they fixed it.
-            state.manual_ssh_keys.insert(&agent_id.id, pending);
+            state.manual_ssh_keys.insert(operation, pending);
             return Err(error.into());
         }
     };
@@ -378,8 +376,8 @@ pub(crate) async fn discard_manual_handler(
     ResolvedDevice(agent_id): ResolvedDevice,
     AxumState(state): AxumState<ServerState>,
 ) -> Result<StatusCode, ApiError> {
-    let _operation = state.ssh_key_operations.begin(&agent_id.id)?;
-    if state.manual_ssh_keys.discard(&agent_id.id) {
+    let operation = state.ssh_key_operations.try_lock(&agent_id.id)?;
+    if state.manual_ssh_keys.discard(&operation) {
         log!(
             Level::Info,
             "Discarded a pending manual SSH key setup: device={}",
@@ -401,7 +399,7 @@ pub(crate) async fn remove_handler(
     request: Option<Json<RemoveSshKeyRequest>>,
 ) -> Result<Json<SshKeyRemovalResponse>, ApiError> {
     let request = request.map(|Json(request)| request).unwrap_or_default();
-    let operation = state.ssh_key_operations.begin(&agent_id.id)?;
+    let operation = state.ssh_key_operations.try_lock(&agent_id.id)?;
     complete_operation(async move {
         let _operation = operation;
         let removed = remove_key(&state, &agent_id, request.current_file_key.as_deref()).await;
@@ -696,46 +694,50 @@ pub(crate) async fn status_handler(
     Ok(Json(status))
 }
 
-/// Makes a Start of a device with an encrypted key possible: holds the key decrypted from
-/// `file_key`, unless the server already holds it. Without either, the start fails at once
-/// with `ssh_key_locked`, before the watchdog is touched. Devices with a plaintext key or
-/// no managed key need nothing. Called under the config edit lock, like Stop.
-pub(super) async fn unlock_for_start(
-    state: &ServerState,
-    agent_id: &AgentKey,
-    file_key: Option<&str>,
-) -> Result<(), ApiError> {
-    let owner = agent_id.owner();
-    let Some(AgentConfig::SshBacked(config)) = find_configured_agent(state, agent_id).await? else {
-        return Ok(());
-    };
-    if !config.managed_ssh_key {
-        return Ok(());
+impl DeviceEdit<'_> {
+    /// Makes a Start of a device with an encrypted key possible: holds the key decrypted from
+    /// `file_key`, unless the server already holds it. Without either, the start fails at once
+    /// with `ssh_key_locked`, before the watchdog is touched. Devices with a plaintext key or
+    /// no managed key need nothing.
+    pub(super) async fn unlock_for_start(
+        &self,
+        agent_id: &AgentKey,
+        file_key: Option<&str>,
+    ) -> Result<(), ApiError> {
+        let state = self.state;
+        let owner = agent_id.owner();
+        let Some(AgentConfig::SshBacked(config)) = find_configured_agent(state, agent_id).await?
+        else {
+            return Ok(());
+        };
+        if !config.managed_ssh_key {
+            return Ok(());
+        }
+        let device = managed_key_device_for(state, owner, config)?;
+        // A missing or broken key is reported by the watchdog like before.
+        let Ok(StoredKey::Encrypted(file)) = device.stored_key().await else {
+            return Ok(());
+        };
+        if device.held_key().is_some() {
+            return Ok(());
+        }
+        let Some(file_key) = file_key else {
+            return Err(ssh_key_locked(
+                "The device's SSH key is encrypted with the vault. Start it from the browser to unlock it.",
+            ));
+        };
+        let key = unlock_with_file_key(state, owner, &device, &file, file_key).await?;
+        state
+            .held_ssh_keys
+            .hold(&self.control, &agent_id.id, key.private_key().clone());
+        log!(
+            Level::Info,
+            "Holding the decrypted SSH key while the device runs: device={}, fingerprint={}",
+            agent_id,
+            key.fingerprint()
+        );
+        Ok(())
     }
-    let device = managed_key_device_for(state, owner, config)?;
-    // A missing or broken key is reported by the watchdog like before.
-    let Ok(StoredKey::Encrypted(file)) = device.stored_key().await else {
-        return Ok(());
-    };
-    if device.held_key().is_some() {
-        return Ok(());
-    }
-    let Some(file_key) = file_key else {
-        return Err(ssh_key_locked(
-            "The device's SSH key is encrypted with the vault. Start it from the browser to unlock it.",
-        ));
-    };
-    let key = unlock_with_file_key(state, owner, &device, &file, file_key).await?;
-    state
-        .held_ssh_keys
-        .hold(&agent_id.id, key.private_key().clone());
-    log!(
-        Level::Info,
-        "Holding the decrypted SSH key while the device runs: device={}, fingerprint={}",
-        agent_id,
-        key.fingerprint()
-    );
-    Ok(())
 }
 
 /// Commits a first key (`first_key` is `Some`) or a removal (`None`) to the config: sets
@@ -748,7 +750,7 @@ pub(super) async fn unlock_for_start(
 /// that does not exist. If the config write fails, the key file is deleted again and the
 /// caller rolls back the remote line; a crash leftover is overwritten by the next setup.
 ///
-/// The config edit lock is held only for this write, not the whole flow, because it blocks
+/// The device edit is held only for this write, not the whole flow, because it blocks
 /// device starts and the flow includes network round trips. The device's target and
 /// username are checked again under it, because a key installed for one account must not be
 /// recorded for another.
@@ -760,7 +762,7 @@ async fn commit_key(
     enrolled_for: &SshBackedAgentConfig,
     first_key: Option<(&ManagedKeyDevice, &PendingKey)>,
 ) -> Result<Option<ApiError>, ApiError> {
-    let _edit_guard = state.config_edit_lock.lock().await;
+    let edit = state.lock_devices().await;
     let mut config = find_ssh_agent(state, agent_id).await?;
     if config.target != enrolled_for.target || config.username != enrolled_for.username {
         return Err(ApiError::conflict(
@@ -771,8 +773,8 @@ async fn commit_key(
     config.password = None;
     let agent_config = AgentConfig::SshBacked(config.clone());
     let name = agent_config.effective_name();
-    with_name_reserved(state, agent_id, &name, async {
-        stop_for_configuration_change(state, agent_id).await?;
+    edit.with_name_reserved(agent_id, &name, async {
+        edit.stop_for_configuration_change(agent_id).await?;
         if let Some((device, pending)) = first_key {
             device.commit(pending).await.map_err(|error| {
                 ApiError::internal(format!("Failed to save the new SSH key: {error}"))
@@ -780,7 +782,7 @@ async fn commit_key(
         }
         if let Err(error) = state
             .user_agents
-            .edit_ssh(agent_id.owner(), &agent_id.id, Some(config.clone()))
+            .edit(&edit.control, agent_id, Some(agent_config.clone()))
             .await
         {
             if first_key.is_some() {
@@ -792,7 +794,8 @@ async fn commit_key(
         }
         // Once persistence succeeds, this key must survive even if the runtime cannot
         // register it. Return that error separately so callers finish cleanup without rollback.
-        Ok(replace_runtime_agent(state, agent_id, agent_config, None)
+        Ok(edit
+            .replace_runtime(agent_id, agent_config, None)
             .await
             .err())
     })
@@ -822,7 +825,7 @@ async fn discard_uncommitted_key(state: &ServerState, agent_id: &AgentKey) {
 /// The config already says the device uses its managed key and every agent start loads the
 /// key file again, so the next start picks up the new key. Skipping the config write means a
 /// connected agent is not stopped; its ssh session authenticated already and keeps working.
-/// The config edit lock is held only to check, like [`commit_key`], that the device was not
+/// The device edit is held only to check, like [`commit_key`], that the device was not
 /// pointed at another account or had its key removed meanwhile.
 async fn commit_rotation(
     state: &ServerState,
@@ -831,7 +834,7 @@ async fn commit_rotation(
     device: &ManagedKeyDevice,
     pending: &PendingKey,
 ) -> Result<ManagedKey, ApiError> {
-    let _edit_guard = state.config_edit_lock.lock().await;
+    let edit = state.lock_devices().await;
     let config = find_ssh_agent(state, agent_id).await?;
     if config.target != enrolled_for.target
         || config.username != enrolled_for.username
@@ -853,17 +856,21 @@ async fn commit_rotation(
     let previous = state.held_ssh_keys.get(&agent_id.id);
     let hold_new = pending.is_encrypted() && running;
     if hold_new {
-        state
-            .held_ssh_keys
-            .hold(&agent_id.id, pending.key().private_key().clone());
+        state.held_ssh_keys.hold(
+            &edit.control,
+            &agent_id.id,
+            pending.key().private_key().clone(),
+        );
     }
     let key = match device.commit(pending).await {
         Ok(key) => key,
         Err(error) => {
             // A failed rotation leaves the held key as it was.
             match previous {
-                Some(previous) => state.held_ssh_keys.hold(&agent_id.id, previous),
-                None => state.held_ssh_keys.release(&agent_id.id),
+                Some(previous) => state
+                    .held_ssh_keys
+                    .hold(&edit.control, &agent_id.id, previous),
+                None => state.held_ssh_keys.release(&edit.control, &agent_id.id),
             }
             return Err(ApiError::internal(format!(
                 "Failed to switch to the new SSH key: {error}"
@@ -871,7 +878,7 @@ async fn commit_rotation(
         }
     };
     if !hold_new {
-        state.held_ssh_keys.release(&agent_id.id);
+        state.held_ssh_keys.release(&edit.control, &agent_id.id);
     }
     Ok(key)
 }
@@ -913,7 +920,7 @@ pub(crate) struct SshKeyOperations {
 
 impl SshKeyOperations {
     /// Marks the device busy until the returned guard is dropped, or fails with 409.
-    pub(crate) fn begin(&self, agent_id: &AgentId) -> Result<SshKeyOperation, ApiError> {
+    pub(crate) fn try_lock(&self, agent_id: &AgentId) -> Result<SshKeyOperation, ApiError> {
         let mut busy = self
             .busy
             .lock()
@@ -935,7 +942,7 @@ impl SshKeyOperations {
     }
 }
 
-/// Keeps one device marked busy while alive.
+/// Keeps one device marked busy while alive, and proves it to what needs the device busy.
 pub(crate) struct SshKeyOperation {
     /// Shared set the device is removed from on drop.
     busy: Arc<Mutex<HashSet<AgentId>>>,
@@ -967,9 +974,9 @@ pub(crate) struct ManualSshKey {
 /// Pending manual setups, at most one per device, kept in memory only.
 ///
 /// They live across two requests, unlike everything [`SshKeyOperations`] guards, so the
-/// busy set alone cannot protect them; every access happens under a device's busy guard,
-/// though, so a confirmation never races a new preparation of the same device. A restart
-/// forgets them, which only means the user starts the setup again.
+/// busy set alone cannot protect them. Every method asks for the device's [`SshKeyOperation`],
+/// so a confirmation never races a new preparation of the same device. A restart forgets
+/// them, which only means the user starts the setup again.
 #[derive(Clone, Default)]
 pub(crate) struct ManualSshKeys {
     /// The pending key of each device in a manual setup.
@@ -986,13 +993,14 @@ impl ManualSshKeys {
     }
 
     /// Makes `key` the device's pending key, replacing an earlier one.
-    fn insert(&self, agent_id: &AgentId, key: ManualSshKey) {
-        self.lock().insert(agent_id.clone(), key);
+    fn insert(&self, operation: &SshKeyOperation, key: ManualSshKey) {
+        self.lock().insert(operation.agent_id.clone(), key);
     }
 
     /// Removes and returns the device's pending key when its fingerprint is `fingerprint`,
     /// so a dialog left open from an earlier attempt cannot confirm a newer key.
-    fn take(&self, agent_id: &AgentId, fingerprint: &str) -> Option<ManualSshKey> {
+    fn take(&self, operation: &SshKeyOperation, fingerprint: &str) -> Option<ManualSshKey> {
+        let agent_id = &operation.agent_id;
         let mut pending = self.lock();
         if pending
             .get(agent_id)
@@ -1005,8 +1013,8 @@ impl ManualSshKeys {
 
     /// Drops the device's pending key, if any, and reports whether there was one. Also used
     /// when the device is edited or deleted, which makes a pending setup meaningless.
-    pub(crate) fn discard(&self, agent_id: &AgentId) -> bool {
-        self.lock().remove(agent_id).is_some()
+    pub(crate) fn discard(&self, operation: &SshKeyOperation) -> bool {
+        self.lock().remove(&operation.agent_id).is_some()
     }
 }
 
@@ -1019,7 +1027,7 @@ mod tests {
     async fn cancelled_waiter_keeps_operation_alive_until_cleanup() {
         let operations = SshKeyOperations::default();
         let device = AgentId::generate();
-        let operation = operations.begin(&device).unwrap();
+        let operation = operations.try_lock(&device).unwrap();
         let (started_tx, started_rx) = tokio::sync::oneshot::channel();
         let (finish_tx, finish_rx) = tokio::sync::oneshot::channel();
         let (cleaned_tx, cleaned_rx) = tokio::sync::oneshot::channel();
@@ -1034,10 +1042,10 @@ mod tests {
         waiter.abort();
         let _ = waiter.await;
         // The detached mutation still owns the busy guard while cleanup is pending.
-        assert!(operations.begin(&device).is_err());
+        assert!(operations.try_lock(&device).is_err());
         finish_tx.send(()).unwrap();
         cleaned_rx.await.unwrap();
         // A new request may proceed only after the previous mutation has finished cleanup.
-        assert!(operations.begin(&device).is_ok());
+        assert!(operations.try_lock(&device).is_ok());
     }
 }

@@ -348,10 +348,52 @@ impl PersistedOperations {
     }
 }
 
+/// Shared handle of one operation's record.
+///
+/// The record is reachable only inside closures, which cannot await: a caller can therefore
+/// never hold the record's lock while the registry, which locks every record to persist them,
+/// waits for it.
+#[derive(Clone)]
+pub(super) struct Operation {
+    id: Uuid,
+    record: Arc<Mutex<OperationRecord>>,
+}
+
+impl Operation {
+    /// Shares a new or recovered record.
+    fn new(record: OperationRecord) -> Self {
+        Self {
+            id: record.id,
+            record: Arc::new(Mutex::new(record)),
+        }
+    }
+
+    /// Public id, which never changes.
+    pub(super) fn id(&self) -> Uuid {
+        self.id
+    }
+
+    /// Reads the current record.
+    pub(super) async fn lock_and_read<T>(&self, read: impl FnOnce(&OperationRecord) -> T) -> T {
+        read(&*self.record.lock().await)
+    }
+
+    /// Changes the record in memory only; [`OperationRegistry::update`] also makes it durable.
+    pub(super) async fn lock_and_change<T>(
+        &self,
+        change: impl FnOnce(&mut OperationRecord) -> T,
+    ) -> T {
+        change(&mut *self.record.lock().await)
+    }
+}
+
 /// Process-local locks protect a durable single-server operation registry.
+///
+/// They are taken in this order only: admission, spool usage or persist, records or
+/// idempotency, then a single record.
 #[derive(Clone)]
 pub(super) struct OperationRegistry {
-    records: Arc<Mutex<HashMap<Uuid, Arc<Mutex<OperationRecord>>>>>,
+    records: Arc<Mutex<HashMap<Uuid, Operation>>>,
     idempotency: Arc<Mutex<HashMap<String, IdempotencyRecord>>>,
     admission_locks: Arc<Mutex<HashMap<String, Weak<Mutex<()>>>>>,
     directory: Arc<PathBuf>,
@@ -420,7 +462,7 @@ impl OperationRegistry {
                 };
                 usage += adopt_spool(&path, state).await?;
             }
-            records.insert(record.id, Arc::new(Mutex::new(record)));
+            records.insert(record.id, Operation::new(record));
         }
         let live = records.keys().copied().collect::<HashSet<_>>();
         sweep_orphans(&directory, &live).await?;
@@ -454,11 +496,11 @@ impl OperationRegistry {
         owner_token: Uuid,
         device_ids: Vec<String>,
         kind: impl Into<String>,
-    ) -> Result<Arc<Mutex<OperationRecord>>> {
+    ) -> Result<Operation> {
         self.expire().await?;
         let id = Uuid::new_v4();
         let now = Timestamp::now();
-        let record = Arc::new(Mutex::new(OperationRecord {
+        let record = Operation::new(OperationRecord {
             id,
             owner_token,
             device_ids,
@@ -471,21 +513,31 @@ impl OperationRegistry {
             cancel_requested: false,
             created_at: now,
             updated_at: now,
-        }));
+        });
         self.records.lock().await.insert(id, record.clone());
         self.persist().await?;
         Ok(record)
     }
 
     /// Looks up an unexpired operation without disclosing ownership.
-    pub(super) async fn get(&self, id: Uuid) -> Result<Option<Arc<Mutex<OperationRecord>>>> {
+    pub(super) async fn get(&self, id: Uuid) -> Result<Option<Operation>> {
         self.expire().await?;
         Ok(self.records.lock().await.get(&id).cloned())
     }
 
-    /// Persists state transitions after a remote acknowledgement or cancellation request.
-    pub(super) async fn update(&self, record: &Arc<Mutex<OperationRecord>>) -> Result<()> {
-        record.lock().await.updated_at = Timestamp::now();
+    /// Applies a state transition, such as a remote acknowledgement or cancellation request,
+    /// and makes it durable.
+    pub(super) async fn update(
+        &self,
+        operation: &Operation,
+        change: impl FnOnce(&mut OperationRecord),
+    ) -> Result<()> {
+        operation
+            .lock_and_change(|record| {
+                change(record);
+                record.updated_at = Timestamp::now();
+            })
+            .await;
         self.persist().await
     }
 
@@ -499,17 +551,17 @@ impl OperationRegistry {
     /// and leave the record describing bytes that never reached disk.
     pub(super) async fn append_output(
         &self,
-        record: &Arc<Mutex<OperationRecord>>,
+        operation: &Operation,
         stdout: Vec<u8>,
         stderr: Vec<u8>,
         limit: usize,
     ) -> Result<()> {
         let budget = PipeBudget::for_limit(limit.min(self.per_job_quota) as u64);
         let mut usage = self.spool_usage.clone().lock_owned().await;
-        let (id, previous) = {
-            let current = record.lock().await;
-            (current.id, [current.stdout.clone(), current.stderr.clone()])
-        };
+        let id = operation.id;
+        let previous = operation
+            .lock_and_read(|record| [record.stdout.clone(), record.stderr.clone()])
+            .await;
         let available = (self.global_quota as u64).saturating_sub(*usage);
         let mut growth = available;
         let mut states = previous.clone();
@@ -528,7 +580,7 @@ impl OperationRegistry {
             .collect::<Vec<_>>();
         *usage += available - growth;
         let directory = self.directory.clone();
-        let record = record.clone();
+        let operation = operation.clone();
         let written = redoor_core::logging::spawn_in_user_scope(async move {
             // Holding the spool lock until the sizes are published keeps readers from seeing a
             // ring mid-update.
@@ -555,10 +607,13 @@ impl OperationRegistry {
                 }
             }
             let [stdout, stderr] = states;
-            let mut current = record.lock().await;
-            current.stdout = stdout;
-            current.stderr = stderr;
-            current.updated_at = Timestamp::now();
+            operation
+                .lock_and_change(|record| {
+                    record.stdout = stdout;
+                    record.stderr = stderr;
+                    record.updated_at = Timestamp::now();
+                })
+                .await;
             failure
         })
         .await
@@ -575,16 +630,16 @@ impl OperationRegistry {
     /// bytes even while the command keeps writing.
     pub(super) async fn read_output(
         &self,
-        record: &Arc<Mutex<OperationRecord>>,
+        operation: &Operation,
         pipe: Pipe,
         start: u64,
         limit: u64,
     ) -> Result<(SpoolState, Vec<u8>)> {
         let _usage = self.spool_usage.lock().await;
-        let (id, state) = {
-            let current = record.lock().await;
-            (current.id, current.spool(pipe).clone())
-        };
+        let id = operation.id;
+        let state = operation
+            .lock_and_read(|record| record.spool(pipe).clone())
+            .await;
         let start = start.min(state.retained());
         let end = start.saturating_add(limit).min(state.retained());
         let mut bytes = Vec::with_capacity((end - start) as usize);
@@ -666,8 +721,10 @@ impl OperationRegistry {
             .collect::<Vec<_>>();
         let mut expired = Vec::new();
         for (id, record) in entries {
-            let record = record.lock().await;
-            if record.updated_at < cutoff && !record.is_active() {
+            if record
+                .lock_and_read(|record| record.updated_at < cutoff && !record.is_active())
+                .await
+            {
                 expired.push(id);
             }
         }
@@ -680,9 +737,11 @@ impl OperationRegistry {
             let Some(record) = records.remove(&id) else {
                 continue;
             };
-            let record = record.lock().await;
-            for pipe in Pipe::ALL {
-                *usage = usage.saturating_sub(record.spool(pipe).retained());
+            let retained = record
+                .lock_and_read(|record| Pipe::ALL.map(|pipe| record.spool(pipe).retained()))
+                .await;
+            for (pipe, retained) in Pipe::ALL.into_iter().zip(retained) {
+                *usage = usage.saturating_sub(retained);
                 remove_if_present(&spool_path(&self.directory, id, pipe)).await?;
             }
         }
@@ -701,7 +760,7 @@ impl OperationRegistry {
             .collect::<Vec<_>>();
         let mut records = Vec::with_capacity(entries.len());
         for record in entries {
-            records.push(record.lock().await.clone());
+            records.push(record.lock_and_read(OperationRecord::clone).await);
         }
         let document = PersistedOperations {
             records,
@@ -965,7 +1024,7 @@ mod tests {
                 .append_output(&record, b"output".to_vec(), b"error".to_vec(), 512)
                 .await
                 .unwrap();
-            let id = record.lock().await.id;
+            let id = record.id();
             let entry = (id, spool_path(&directory, id, Pipe::Stdout), record, state);
             if matches!(state, "admitted" | "running" | "canceling") {
                 retained.push(entry);
@@ -974,10 +1033,10 @@ mod tests {
             }
         }
         let fresh = registry.create(owner, vec![], "command").await.unwrap();
-        fresh.lock().await.state = "completed".to_string();
+        fresh.record.lock().await.state = "completed".to_string();
         // Age only after all admissions, since create itself runs expiry.
         for (_, _, record, state) in retained.iter().chain(&expired) {
-            let mut current = record.lock().await;
+            let mut current = record.record.lock().await;
             current.state = state.to_string();
             current.updated_at = Timestamp::now()
                 .checked_sub(Duration::from_secs(120))
@@ -1008,7 +1067,7 @@ mod tests {
             retained.len() as u64 * 11,
             "expiry must return the reclaimed bytes to the global quota"
         );
-        let fresh_id = fresh.lock().await.id;
+        let fresh_id = fresh.id();
         assert!(
             registry.get(fresh_id).await.unwrap().is_some(),
             "recent terminal operations must remain available to callers"
@@ -1034,19 +1093,19 @@ mod tests {
             "unknown",
         ] {
             let record = registry.create(owner, vec![], "copy").await.unwrap();
-            let mut current = record.lock().await;
+            let mut current = record.record.lock().await;
             current.remote_id = Some(1);
             current.state = state.to_string();
             ids.push((current.id, state));
             drop(current);
-            registry.update(&record).await.unwrap();
+            registry.update(&record, |_| ()).await.unwrap();
         }
         let recovered = OperationRegistry::in_directory(directory.clone())
             .await
             .unwrap();
         for (id, state) in ids {
             let record = recovered.get(id).await.unwrap().unwrap();
-            let current = record.lock().await;
+            let current = record.record.lock().await;
             assert_eq!(
                 current.remote_id, None,
                 "no recovered record may target a new router counter"
@@ -1079,7 +1138,7 @@ mod tests {
             .append_output(&record, b"kept".to_vec(), Vec::new(), 512)
             .await
             .unwrap();
-        let live = record.lock().await.id;
+        let live = record.id();
         let orphan = Uuid::new_v4();
         let orphans = [
             spool_path(&directory, orphan, Pipe::Stdout),
@@ -1139,14 +1198,14 @@ mod tests {
         let longer = registry.create(owner, vec![], "command").await.unwrap();
         let missing = registry.create(owner, vec![], "command").await.unwrap();
         for record in [&longer, &missing] {
-            record.lock().await.state = "running".to_string();
+            record.record.lock().await.state = "running".to_string();
             registry
                 .append_output(record, b"0123456789".to_vec(), Vec::new(), 512)
                 .await
                 .unwrap();
         }
-        let longer_id = longer.lock().await.id;
-        let missing_id = missing.lock().await.id;
+        let longer_id = longer.id();
+        let missing_id = missing.id();
         // A write that landed after the last persist leaves extra bytes on disk.
         let mut file = tokio::fs::OpenOptions::new()
             .append(true)
@@ -1169,7 +1228,7 @@ mod tests {
             .await
             .unwrap();
         // The work never got a terminal acknowledgement, so it is reported interrupted.
-        assert_eq!(longer.lock().await.state, "interrupted");
+        assert_eq!(longer.record.lock().await.state, "interrupted");
         // Bytes the record never acknowledged are cut off instead of being served.
         assert_eq!(bytes, b"0123456789");
         assert_eq!(
@@ -1192,7 +1251,7 @@ mod tests {
         // The lost bytes are reported as omitted rather than silently forgotten.
         assert_eq!(state.omitted(), 10);
         // Interrupted records follow normal expiry instead of staying active forever.
-        assert!(!missing.lock().await.is_active());
+        assert!(!missing.record.lock().await.is_active());
         // Only the bytes actually on disk count against the global quota.
         assert_eq!(*recovered.spool_usage.lock().await, 10);
         redoor_core::safe_fs::safe_rm_all(&directory).await.unwrap();
@@ -1216,14 +1275,14 @@ mod tests {
             (&interrupted, "running", &b"abcdefgh"[..]),
             (&finished, "completed", b"abcdefghijkl"),
         ] {
-            record.lock().await.state = state.to_string();
+            record.record.lock().await.state = state.to_string();
             registry
                 .append_output(record, output.to_vec(), Vec::new(), 16)
                 .await
                 .unwrap();
         }
-        let interrupted_id = interrupted.lock().await.id;
-        let finished_id = finished.lock().await.id;
+        let interrupted_id = interrupted.id();
+        let finished_id = finished.id();
         // Simulate the first in-place overwrite of the full ring reaching disk, followed by a
         // crash before the record was persisted.
         let mut file = tokio::fs::OpenOptions::new()
@@ -1283,7 +1342,7 @@ mod tests {
             .append_output(&record, b"abcdefgh".to_vec(), Vec::new(), 16)
             .await
             .unwrap();
-        let path = spool_path(&directory, record.lock().await.id, Pipe::Stdout);
+        let path = spool_path(&directory, record.id(), Pipe::Stdout);
         // A read-only spool makes the next write fail like a full or broken disk would.
         tokio::fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o400))
             .await

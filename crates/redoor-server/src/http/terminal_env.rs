@@ -25,7 +25,7 @@ pub(crate) async fn update_terminal_env_handler(
     Json(request): Json<UpdateTerminalEnvRequest>,
 ) -> Result<Json<TerminalEnvResponse>, ApiError> {
     validate_terminal_env(&request.env).map_err(ApiError::bad_request)?;
-    let _edit_guard = state.config_edit_lock.lock().await;
+    let edit = state.lock_devices().await;
     if find_configured_agent(&state, &agent_id).await?.is_none() {
         return Err(ApiError::not_found(format!(
             "Managed agent '{}' was not found",
@@ -34,7 +34,7 @@ pub(crate) async fn update_terminal_env_handler(
     }
     state
         .user_agents
-        .set_terminal_env(agent_id.owner(), &agent_id.id, request.env.clone())
+        .set_terminal_env(&edit.control, &agent_id, request.env.clone())
         .await
         .map_err(|error| ApiError::internal(error.to_string()))?;
     Ok(Json(TerminalEnvResponse { env: request.env }))

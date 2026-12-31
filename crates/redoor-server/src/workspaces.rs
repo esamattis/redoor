@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
-use redoor_core::config::{AgentConfig, LocalAgentConfig, SshBackedAgentConfig};
+use redoor_core::config::AgentConfig;
 use redoor_core::paths::AppPaths;
 use redoor_protocol::ids::AgentId;
 use redoor_protocol::wire::agent_auth::{AgentTokenKey, HandshakeNonce};
@@ -21,6 +21,7 @@ use tokio::sync::{Mutex, RwLock};
 use crate::http::user_state::{
     prepare_data_directory, prepare_user_directory, user_directory, write_private_file_atomically,
 };
+use crate::watchdog::DeviceControl;
 
 /// File at `<data_dir>/layout-version` marking a data directory that uses
 /// the per-user workspace layout.
@@ -374,109 +375,101 @@ impl UserAgentsStore {
         Ok(all)
     }
 
-    /// Replaces `username`'s entire `agents.json` (used by bootstrap).
-    pub(crate) async fn write_all(&self, username: &str, agents: &[AgentConfig]) -> Result<()> {
-        let _guard = self.lock.lock().await;
+    /// Takes the store's lock and reads `username`'s devices to change them.
+    async fn lock_and_read(&self, username: &str) -> Result<AgentsTransaction> {
+        let guard = self.lock.clone().lock_owned().await;
         let directory = prepare_user_directory(&self.paths, username).await?;
-        write_agents_file(&directory, agents).await
+        let agents = read_agents_file(&directory.join(AGENTS_FILE)).await?;
+        Ok(AgentsTransaction {
+            directory,
+            agents,
+            _guard: guard,
+        })
     }
 
-    /// Appends one SSH-backed device to `username`'s `agents.json`.
-    pub(crate) async fn append_ssh(
+    /// Replaces `username`'s entire `agents.json`. For the bootstrap only, which runs before
+    /// any request could change devices.
+    pub(crate) async fn write_all(&self, username: &str, agents: Vec<AgentConfig>) -> Result<()> {
+        let mut transaction = self.lock_and_read(username).await?;
+        transaction.agents = agents;
+        transaction.commit().await
+    }
+
+    /// Appends one device to `username`'s `agents.json`.
+    pub(crate) async fn append(
         &self,
+        _control: &DeviceControl,
         username: &str,
-        config: SshBackedAgentConfig,
+        config: AgentConfig,
     ) -> Result<()> {
-        let _guard = self.lock.lock().await;
-        let directory = prepare_user_directory(&self.paths, username).await?;
-        let mut agents = read_agents_file(&directory.join(AGENTS_FILE)).await?;
-        agents.push(AgentConfig::SshBacked(config));
-        write_agents_file(&directory, &agents).await
+        let mut transaction = self.lock_and_read(username).await?;
+        transaction.agents.push(config);
+        transaction.commit().await
     }
 
-    /// Appends one local device to `username`'s `agents.json`.
-    pub(crate) async fn append_local(
+    /// Replaces or removes one device; returns whether it exists.
+    pub(crate) async fn edit(
         &self,
-        username: &str,
-        config: LocalAgentConfig,
-    ) -> Result<()> {
-        let _guard = self.lock.lock().await;
-        let directory = prepare_user_directory(&self.paths, username).await?;
-        let mut agents = read_agents_file(&directory.join(AGENTS_FILE)).await?;
-        agents.push(AgentConfig::Local(config));
-        write_agents_file(&directory, &agents).await
-    }
-
-    /// Replaces or removes the SSH-backed device with `agent_id` in `username`'s `agents.json`.
-    pub(crate) async fn edit_ssh(
-        &self,
-        username: &str,
-        agent_id: &AgentId,
-        replacement: Option<SshBackedAgentConfig>,
+        _control: &DeviceControl,
+        agent: &AgentKey,
+        replacement: Option<AgentConfig>,
     ) -> Result<bool> {
-        let _guard = self.lock.lock().await;
-        let directory = prepare_user_directory(&self.paths, username).await?;
-        let mut agents = read_agents_file(&directory.join(AGENTS_FILE)).await?;
-        let Some(position) = agents.iter().position(
-            |entry| matches!(entry, AgentConfig::SshBacked(c) if c.id.as_ref() == Some(agent_id)),
-        ) else {
+        let mut transaction = self.lock_and_read(agent.owner()).await?;
+        let Some(position) = transaction
+            .agents
+            .iter()
+            .position(|entry| entry.id() == Some(&agent.id))
+        else {
             return Ok(false);
         };
         match replacement {
-            Some(config) => agents[position] = AgentConfig::SshBacked(config),
+            Some(config) => transaction.agents[position] = config,
             None => {
-                agents.remove(position);
+                transaction.agents.remove(position);
             }
         }
-        write_agents_file(&directory, &agents).await?;
+        transaction.commit().await?;
         Ok(true)
     }
 
-    /// Replaces or removes the local device with `agent_id` in `username`'s `agents.json`.
-    pub(crate) async fn edit_local(
-        &self,
-        username: &str,
-        agent_id: &AgentId,
-        replacement: Option<LocalAgentConfig>,
-    ) -> Result<bool> {
-        let _guard = self.lock.lock().await;
-        let directory = prepare_user_directory(&self.paths, username).await?;
-        let mut agents = read_agents_file(&directory.join(AGENTS_FILE)).await?;
-        let Some(position) = agents.iter().position(
-            |entry| matches!(entry, AgentConfig::Local(c) if c.id.as_ref() == Some(agent_id)),
-        ) else {
-            return Ok(false);
-        };
-        match replacement {
-            Some(config) => agents[position] = AgentConfig::Local(config),
-            None => {
-                agents.remove(position);
-            }
-        }
-        write_agents_file(&directory, &agents).await?;
-        Ok(true)
-    }
-
-    /// Updates `terminal_env` for `agent_id` in `username`'s `agents.json` without touching
-    /// any other field.
+    /// Updates one device's `terminal_env` without touching any other field.
     pub(crate) async fn set_terminal_env(
         &self,
-        username: &str,
-        agent_id: &AgentId,
+        _control: &DeviceControl,
+        agent: &AgentKey,
         terminal_env: BTreeMap<String, String>,
     ) -> Result<bool> {
-        let _guard = self.lock.lock().await;
-        let directory = prepare_user_directory(&self.paths, username).await?;
-        let mut agents = read_agents_file(&directory.join(AGENTS_FILE)).await?;
-        let Some(entry) = agents.iter_mut().find(|entry| entry.id() == Some(agent_id)) else {
+        let mut transaction = self.lock_and_read(agent.owner()).await?;
+        let Some(entry) = transaction
+            .agents
+            .iter_mut()
+            .find(|entry| entry.id() == Some(&agent.id))
+        else {
             return Ok(false);
         };
         match entry {
             AgentConfig::SshBacked(config) => config.terminal_env = terminal_env,
             AgentConfig::Local(config) => config.terminal_env = terminal_env,
         }
-        write_agents_file(&directory, &agents).await?;
+        transaction.commit().await?;
         Ok(true)
+    }
+}
+
+/// One read-modify-write of a user's `agents.json` under the store's lock. The only way to
+/// write the file, so no change can be based on an older read.
+struct AgentsTransaction {
+    /// The user's directory.
+    directory: PathBuf,
+    /// Devices read after the lock was taken; edits are applied to them.
+    agents: Vec<AgentConfig>,
+    _guard: tokio::sync::OwnedMutexGuard<()>,
+}
+
+impl AgentsTransaction {
+    /// Writes the edited devices and releases the lock.
+    async fn commit(self) -> Result<()> {
+        write_agents_file(&self.directory, &self.agents).await
     }
 }
 
@@ -523,6 +516,7 @@ async fn write_agents_file(directory: &Path, agents: &[AgentConfig]) -> Result<(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use redoor_core::config::LocalAgentConfig;
     use redoor_core::test_support::TempDir;
 
     /// A new directory gets the marker, while one with pre-v2.19.0 global files is refused
@@ -611,26 +605,28 @@ mod tests {
         let alice_id = AgentId::generate();
         let bob_id = AgentId::generate();
         store
-            .append_local(
+            .append(
+                &DeviceControl::for_test(),
                 "alice",
-                LocalAgentConfig {
+                AgentConfig::Local(LocalAgentConfig {
                     id: Some(alice_id.clone()),
                     name: Some("laptop".to_string()),
                     home: None,
                     terminal_env: BTreeMap::new(),
-                },
+                }),
             )
             .await
             .unwrap();
         store
-            .append_local(
+            .append(
+                &DeviceControl::for_test(),
                 "bob",
-                LocalAgentConfig {
+                AgentConfig::Local(LocalAgentConfig {
                     id: Some(bob_id.clone()),
                     name: Some("laptop".to_string()),
                     home: None,
                     terminal_env: BTreeMap::new(),
-                },
+                }),
             )
             .await
             .unwrap();
