@@ -561,7 +561,12 @@ export function LanguageServerConfigDialog(props: {
     );
 
     const [scopeAgentId, setScopeAgentId] = React.useState<string>(
-        () => initialScope.agentId ?? agents[0]?.id ?? "",
+        () =>
+            initialScope.agentId ??
+            // An account-wide config has no device; the one it was opened from is meant.
+            props.defaultScope.agentId ??
+            agents[0]?.id ??
+            "",
     );
 
     const [scopePath, setScopePath] = React.useState<string>(
