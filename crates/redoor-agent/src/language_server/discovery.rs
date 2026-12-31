@@ -383,15 +383,19 @@ fn normalize_path(path: &Path) -> PathBuf {
 }
 
 /// The package a `.rs` file belongs to, or the workspace around it, since rust-analyzer
-/// wants to load the whole workspace once.
+/// wants to load the whole workspace once. A package the workspace excludes stands alone, as
+/// it does for Cargo: opened with the workspace, rust-analyzer would know nothing about it.
 async fn cargo_root(path: &Path) -> Option<PathBuf> {
-    let mut package = None;
+    let mut package: Option<PathBuf> = None;
     for directory in path.ancestors().skip(1) {
         let Some(manifest) = read_manifest(&directory.join("Cargo.toml")).await else {
             continue;
         };
         if declares_workspace(&manifest) {
-            return Some(normalize_path(directory));
+            return match package {
+                Some(package) if excludes_package(&manifest, directory, &package) => Some(package),
+                _ => Some(normalize_path(directory)),
+            };
         }
         package.get_or_insert_with(|| normalize_path(directory));
     }
@@ -407,6 +411,27 @@ fn declares_workspace(manifest: &str) -> bool {
             .and_then(|table| table.strip_prefix("workspace"))
             .is_some_and(|rest| rest.trim_start().starts_with([']', '.']))
     })
+}
+
+/// Whether the workspace manifest in `root` keeps `package` out, by Cargo's rules: both lists
+/// name directories with everything below them, and a member is one in spite of an exclusion.
+fn excludes_package(manifest: &str, root: &Path, package: &Path) -> bool {
+    let Ok(manifest) = manifest.parse::<toml_edit::DocumentMut>() else {
+        return false;
+    };
+    let lists = |key: &str| {
+        manifest
+            .get("workspace")
+            .and_then(|workspace| workspace.get(key))
+            .and_then(toml_edit::Item::as_array)
+            .is_some_and(|paths| {
+                paths
+                    .iter()
+                    .filter_map(toml_edit::Value::as_str)
+                    .any(|path| package.starts_with(normalize_path(&root.join(path))))
+            })
+    };
+    lists("exclude") && !lists("members")
 }
 
 /// Finds the server of the project's own TypeScript, preferring the platform's native
@@ -644,6 +669,30 @@ mod tests {
         // Without any TypeScript there is no project to serve.
         let (_other, other) = fixture();
         assert_eq!(find(&other.join("a.ts"), &other).await, None);
+    }
+
+    /// Cargo treats an excluded package as a project of its own.
+    #[tokio::test]
+    async fn excluded_packages_are_not_part_of_the_workspace() {
+        let (_directory, root) = fixture();
+        write(
+            &root.join("Cargo.toml"),
+            "[workspace]\nmembers = [\"tools/member\"]\nexclude = [\"./tools\"]\n",
+        );
+        for package in ["tools/alone", "tools/member", "toolsmith"] {
+            write(&root.join(package).join("Cargo.toml"), "[package]\n");
+        }
+        for (package, expected) in [
+            // rust-analyzer would answer nothing for it from the workspace's root.
+            ("tools/alone", root.join("tools/alone")),
+            // Listed as a member too, which wins.
+            ("tools/member", root.clone()),
+            // Only shares the beginning of the excluded name.
+            ("toolsmith", root.clone()),
+        ] {
+            let found = cargo_root(&root.join(package).join("src/main.rs")).await;
+            assert_eq!(found, Some(expected), "{package}");
+        }
     }
 
     /// A workspace member is served by its workspace, a lone package by itself.
