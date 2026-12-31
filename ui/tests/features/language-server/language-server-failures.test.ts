@@ -3,6 +3,7 @@
 import { currentCompletions, startCompletion } from "@codemirror/autocomplete";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
+import { ACTIVITY_DELAY_MS } from "#ui/features/language-server/activity.ts";
 import { languageServerActions } from "#ui/features/language-server/editor/editor-actions.ts";
 import {
     answer,
@@ -55,4 +56,36 @@ test("a search for references ends with the server that was asked", async () => 
     await settle();
     // The list covers the page, so it must not wait for an answer that cannot come.
     expect(references.get("entry")?.status.type).toBe("failed");
+});
+
+test("a refused question shows the server's reason, or that it is still working", async () => {
+    const { servers, show, accept } = await setup();
+    const view = show("a.ts", "word");
+    servers.attach(target, "1");
+    const socket = await accept();
+
+    /** Asks for a definition the server refuses and reads what the user is told. */
+    const refuse = async () => {
+        view.state.facet(languageServerActions)?.goToDefinition(view, 0);
+        await settle();
+        fail(
+            socket,
+            "textDocument/definition",
+            "no identifier found\nat x.js:1",
+        );
+        await settle();
+
+        return servers.getSnapshot().notice?.message;
+    };
+
+    // A stack trace says nothing to the user and would fill the notice.
+    expect(await refuse()).toBe("no identifier found");
+
+    socket.event({
+        type: "activity",
+        activity: { title: "Indexing", message: null, percentage: null },
+    });
+    await vi.advanceTimersByTimeAsync(ACTIVITY_DELAY_MS);
+    // Trying again later helps then, which the server's own words do not say.
+    expect(await refuse()).toContain("indexing");
 });

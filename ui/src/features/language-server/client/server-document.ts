@@ -100,7 +100,27 @@ export type ServerDocumentOptions = {
 
 /** What came of a question, or null when the server or the file it was about is gone. */
 type Reply<Answer> =
-    { type: "answer"; answer: Answer } | { type: "failed"; error: unknown };
+    | { type: "answer"; answer: Answer }
+    | { type: "failed"; error: Error | null };
+
+/** The most of a server's error text that fits a notice. */
+const MAX_ERROR_LENGTH = 300;
+
+/**
+ * Turns what a request was rejected with into an error with a message. The library passes the
+ * server's own error object on, and its reason is what helps the user. Only the first line is
+ * kept, since some servers send a stack trace along. Null means that no reason was given.
+ */
+function requestError(error: unknown): Error | null {
+    if (error instanceof Error) {
+        return error;
+    }
+
+    const refused = z.object({ message: z.string() }).safeParse(error);
+    const [line = ""] = (refused.data?.message ?? "").trim().split("\n");
+
+    return line === "" ? null : new Error(line.slice(0, MAX_ERROR_LENGTH));
+}
 
 /** The documents of every server attached to the shown file, the preferred server first. */
 const attachedDocuments = Facet.define<ServerDocument>();
@@ -151,6 +171,7 @@ async function goToDefinition(view: EditorView, position: number) {
 
     let isAnswered = asked.length === 0;
     let problem: string | null = null;
+    let failure: string | null = null;
 
     for (const { document, reply } of questions) {
         const result = await reply;
@@ -166,7 +187,7 @@ async function goToDefinition(view: EditorView, position: number) {
         isAnswered = true;
 
         if (result.type === "failed") {
-            problem ??= getErrorMessage(
+            failure ??= getErrorMessage(
                 result.error,
                 "Could not find the definition",
             );
@@ -182,7 +203,10 @@ async function goToDefinition(view: EditorView, position: number) {
 
     if (isAnswered) {
         attached[0]?.notify(
-            problem ?? incompleteResult(asked) ?? "No definition found",
+            problem ??
+                incompleteResult(asked) ??
+                failure ??
+                "No definition found",
         );
     }
 }
@@ -251,7 +275,10 @@ async function findReferences(
     }
 
     if (problem !== null) {
-        return { type: "failed", message: problem };
+        return {
+            type: "failed",
+            message: incompleteResult(asked) ?? problem,
+        };
     }
 
     return empty === null
@@ -314,12 +341,13 @@ async function showHover(view: EditorView, position: number) {
     if (html === "" && messages.length === 0) {
         const failed = replies.find((reply) => reply.type === "failed");
         attached[0]?.notify(
-            failed === undefined
-                ? (incompleteResult(asked) ?? "No information here")
-                : getErrorMessage(
-                      failed.error,
-                      "Could not load hover information",
-                  ),
+            incompleteResult(asked) ??
+                (failed === undefined
+                    ? "No information here"
+                    : getErrorMessage(
+                          failed.error,
+                          "Could not load hover information",
+                      )),
         );
 
         return;
@@ -758,7 +786,9 @@ ${item.value}
 
             return isCurrent() ? { type: "answer", answer } : null;
         } catch (error) {
-            return isCurrent() ? { type: "failed", error } : null;
+            return isCurrent()
+                ? { type: "failed", error: requestError(error) }
+                : null;
         }
     }
 
