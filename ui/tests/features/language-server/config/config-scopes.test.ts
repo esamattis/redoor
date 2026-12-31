@@ -2,6 +2,7 @@ import { expect, test } from "vitest";
 import {
     deleteLanguageServerConfig,
     effectiveLanguageServerConfigs,
+    isBuiltinInEffect,
     isScopeTaken,
     resolveLanguageServerConfig,
     resolveServerConfig,
@@ -208,6 +209,28 @@ test("a config cannot take the scope of another one", () => {
     // Saving an entry in its own place is what editing is.
     expect(isScopeTaken(configs, directory, directory)).toBe(false);
     expect(isScopeTaken(configs, { ...device, agentId: "dev2" }, device)).toBe(
+        false,
+    );
+});
+
+test("a built-in default is only worth saving where an override applies", () => {
+    const rust = premadeLanguageServer("rust_analyzer");
+
+    if (rust === null) {
+        throw new Error("missing premade rust-analyzer config");
+    }
+
+    const inDirectory = { ...rust, agentId: "dev1", path: "/ws" };
+    expect(isBuiltinInEffect([], inDirectory)).toBe(true);
+
+    const override = { ...rust, agentId: "dev1", env: { A: "1" } };
+    // Without an entry the device's override would stay in effect in the directory.
+    expect(isBuiltinInEffect([override], inDirectory)).toBe(false);
+    // One of another device has nothing to do with it.
+    expect(
+        isBuiltinInEffect([{ ...override, agentId: "dev2" }], inDirectory),
+    ).toBe(true);
+    expect(isBuiltinInEffect([], { ...inDirectory, env: { A: "1" } })).toBe(
         false,
     );
 });

@@ -234,6 +234,27 @@ export function setLanguageServerConfig(
 }
 
 /**
+ * Whether `config` is a built-in default that applies to its scope anyway, so that saving it
+ * would change nothing. An override of a wider scope makes the default worth saving.
+ */
+export function isBuiltinInEffect(
+    configs: readonly LanguageServerConfig[],
+    config: LanguageServerConfig,
+): boolean {
+    const premade = premadeLanguageServer(config.id);
+
+    return (
+        premade !== null &&
+        isSameLanguageServerDefinition(config, premade) &&
+        resolveLanguageServerConfig(configs, {
+            agentId: config.agentId ?? "",
+            path: config.path ?? "/",
+            id: config.id,
+        }).saved === null
+    );
+}
+
+/**
  * Whether saving `next` in place of the entry `savedKey` would replace yet another entry,
  * whose command, environment and settings the user would lose without having seen them.
  */

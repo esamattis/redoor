@@ -22,7 +22,7 @@ import { serverInfoQueryOptions } from "#ui/features/server/server-queries.ts";
 import { useAgents } from "#ui/features/agents/use-agents.ts";
 import {
     deleteLanguageServerConfig,
-    isSameLanguageServerDefinition,
+    isBuiltinInEffect,
     isScopeTaken,
     setLanguageServerConfig,
 } from "./config-scopes.ts";
@@ -619,14 +619,12 @@ export function LanguageServerConfigDialog(props: {
         }
 
         const { config } = result;
-        // If the user opened an unsaved premade config and changed nothing, write no entry.
-        const premade = premadeLanguageServer(config.id);
 
+        // If the user opened an unsaved premade config and changed nothing, write no entry.
         if (
             props.mode === "edit" &&
             props.savedKey === null &&
-            premade !== null &&
-            isSameLanguageServerDefinition(config, premade)
+            isBuiltinInEffect(userState.languageServers, config)
         ) {
             props.onClose();
 
