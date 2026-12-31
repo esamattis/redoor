@@ -476,12 +476,17 @@ export class LanguageServers extends ExternalStore<LanguageServersSnapshot> {
     }
 
     /**
-     * Opens a place a server found, such as a definition in another file or a reference.
-     * Recording the server first lets the file attach to it even when it is outside the project,
-     * such as a dependency's source, and jumps made from there carry it on.
+     * Remembers the server that led to a file, whether it is shown now or later. It lets the
+     * file attach to that server even when it is outside the project, such as a dependency's
+     * source, and jumps made from there carry it on.
      */
+    recordOrigin(target: LanguageServerTarget, path: string) {
+        this.options.origins.record(path, target);
+    }
+
+    /** Opens a place a server found, such as a definition in another file or a reference. */
     openLocation(target: LanguageServerTarget, location: FileLocation) {
-        this.options.origins.record(location.path, target);
+        this.recordOrigin(target, location.path);
         this.options.openLocation(target.agentId, location);
     }
 

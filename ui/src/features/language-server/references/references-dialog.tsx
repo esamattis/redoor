@@ -224,6 +224,15 @@ function OpenReferencesDialog(props: {
         ],
     );
 
+    const openInBackground = React.useCallback(
+        (target: ResultTarget) => {
+            if (server !== null) {
+                languageServers.recordOrigin(server, target.path);
+            }
+        },
+        [languageServers, server],
+    );
+
     /** Starts the list from its top, as the place in it belonged to the previous filter. */
     const changeFilter = (next: string) =>
         referenceSearches.update(entry, {
@@ -315,6 +324,7 @@ function OpenReferencesDialog(props: {
                             code={row.code}
                             agent={agent}
                             onOpen={openResult}
+                            onOpenInBackground={openInBackground}
                         />
                     ))}
                 </SearchResultFrame>

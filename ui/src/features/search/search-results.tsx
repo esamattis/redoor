@@ -27,6 +27,8 @@ function SearchResultRow(props: {
     target: ResultTarget;
     /** Directories have nothing to open in the editor. */
     canOpenInBackground: boolean;
+    /** Hears about a file that is opened in the background, which `onOpen` does not. */
+    onOpenInBackground?: (target: ResultTarget) => void;
     /** Narrows the search to a directory result, offered in place of opening in the background. */
     onSearchInFolder?: () => void;
     children: React.ReactNode;
@@ -48,7 +50,13 @@ function SearchResultRow(props: {
             {background === null ? null : (
                 <div className="sticky right-0 shrink-0 self-stretch px-2 py-2">
                     <OpenInBackgroundButton
-                        target={background}
+                        target={{
+                            ...background,
+                            open: (position) => {
+                                props.onOpenInBackground?.(props.target);
+                                background.open(position);
+                            },
+                        }}
                         position={props.target.position}
                     />
                 </div>
@@ -209,6 +217,7 @@ export const ContentResult = React.memo(function ContentResult(props: {
     code: ContentGrepMatch | undefined;
     agent: Agent;
     onOpen: (target: ResultTarget) => void;
+    onOpenInBackground?: (target: ResultTarget) => void;
 }) {
     const { code } = props;
     const firstUse = props.uses?.[0];
@@ -223,6 +232,7 @@ export const ContentResult = React.memo(function ContentResult(props: {
             agent={props.agent}
             target={target}
             canOpenInBackground
+            onOpenInBackground={props.onOpenInBackground}
         >
             <Link
                 {...resultRoute(props.agent, target)}
