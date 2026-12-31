@@ -794,8 +794,10 @@ ${item.value}
     /**
      * Completes from this server. The library's source asks whichever server it finds in the
      * view, so it gets a view in which it finds this one; it uses the view for nothing else.
+     * A failure counts as having no completions, since the editor would otherwise close the
+     * popup with what the other servers found.
      */
-    private readonly completionSource: CompletionSource = (context) => {
+    private readonly completionSource: CompletionSource = async (context) => {
         const plugin = context.view?.plugin(this.workspace.viewPlugin) ?? null;
 
         if (plugin === null) {
@@ -807,8 +809,16 @@ ${item.value}
             view: { value: { plugin: () => plugin } },
         });
 
-        return ownContext instanceof CompletionContext
-            ? serverCompletionSource(ownContext)
-            : null;
+        if (!(ownContext instanceof CompletionContext)) {
+            return null;
+        }
+
+        try {
+            return await serverCompletionSource(ownContext);
+        } catch (error) {
+            console.warn("A language server failed to complete", error);
+
+            return null;
+        }
     };
 }

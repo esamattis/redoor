@@ -1,257 +1,37 @@
 // @vitest-environment jsdom
 
-import {
-    afterEach,
-    beforeEach,
-    expect,
-    onTestFinished,
-    test,
-    vi,
-} from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { currentCompletions, startCompletion } from "@codemirror/autocomplete";
 import { diagnosticCount, forEachDiagnostic } from "@codemirror/lint";
 import type { EditorView } from "@codemirror/view";
-import { QueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 
-import { formatEditorPosition } from "#ui/utils/editor-position.ts";
-import { EditorWorkspace } from "#ui/features/editor/open-files/editor-workspace.ts";
 import { ACTIVITY_DELAY_MS } from "#ui/features/language-server/activity.ts";
-import { LanguageServerClient } from "#ui/features/language-server/client/client.ts";
 import { languageServerActions } from "#ui/features/language-server/editor/editor-actions.ts";
-import { FakeSocket } from "../../helpers/fake-socket.ts";
+import type { FakeSocket } from "../../helpers/fake-socket.ts";
 import {
-    LanguageServers,
+    answer,
+    companion,
+    documentMessages,
+    settle,
+    setup,
+    setupTwo,
+    target,
+} from "../../helpers/language-server-page.ts";
+import {
     RECONNECT_DELAYS_MS,
     SYNC_DELAY_MS,
     UNUSED_DETACH_MS,
 } from "#ui/features/language-server/language-servers.ts";
-import { LanguageServerOrigins } from "#ui/features/language-server/origins.ts";
-import { ReferenceSearches } from "#ui/features/language-server/references/reference-searches.ts";
-import { languageServerTargetKey } from "#ui/features/language-server/selection.ts";
-import type { LanguageServerTarget } from "#ui/features/language-server/selection.ts";
-
-// JSDOM does not measure text ranges, while CodeMirror only needs stable stubs here.
-Range.prototype.getClientRects = () => document.body.getClientRects();
-
-Range.prototype.getBoundingClientRect = () => new DOMRect();
-
-const target = {
-    agentId: "a",
-    configId: "typescript",
-    name: "TypeScript",
-    projectRoot: "/app",
-} as const;
-
-const messageSchema = z.object({
-    id: z.number().optional(),
-    method: z.string(),
-    params: z.looseObject({
-        textDocument: z
-            .looseObject({
-                uri: z.string(),
-                version: z.number().optional(),
-                text: z.string().optional(),
-            })
-            .optional(),
-        contentChanges: z.array(z.object({ text: z.string() })).optional(),
-    }),
-});
-
-/** Lists what the page told the server about documents, in a form that is easy to compare. */
-function documentMessages(socket: FakeSocket) {
-    return socket.sent
-        .map((text) => messageSchema.parse(JSON.parse(text)))
-        .filter((message) => message.method.startsWith("textDocument/did"))
-        .map((message) => ({
-            method: message.method.replace("textDocument/", ""),
-            file: message.params.textDocument?.uri.split("/").at(-1),
-            version: message.params.textDocument?.version,
-            text:
-                message.params.textDocument?.text ??
-                message.params.contentChanges?.[0]?.text,
-        }));
-}
-
-/** Answers the latest request of a method, as the server would. */
-function answer(socket: FakeSocket, method: string, result: unknown) {
-    const request = socket.sent
-        .map((text) => messageSchema.parse(JSON.parse(text)))
-        .filter((message) => message.method === method)
-        .at(-1);
-
-    if (request?.id === undefined) {
-        throw new Error(`The page sent no ${method} request`);
-    }
-
-    socket.message({ jsonrpc: "2.0", id: request.id, result });
-}
-
-/** Lets promises and queued microtasks finish without moving the clock. */
-async function settle() {
-    await vi.advanceTimersByTimeAsync(0);
-}
-
-let container: HTMLElement;
+import type { ReferenceSearches } from "#ui/features/language-server/references/reference-searches.ts";
 
 beforeEach(() => {
     vi.useFakeTimers();
-    container = document.createElement("div");
-    document.body.append(container);
 });
 
 afterEach(() => {
     vi.useRealTimers();
-    container.remove();
 });
-
-/** What a test's server says it can do, besides taking documents. */
-type Capabilities = {
-    definitionProvider?: boolean;
-    referencesProvider?: boolean;
-    hoverProvider?: boolean;
-    completionProvider?: { triggerCharacters?: string[] };
-    signatureHelpProvider?: { triggerCharacters: string[] };
-};
-
-/** The real editor workspace and LSP client over sockets the test drives as the server. */
-async function setup() {
-    const editor = new EditorWorkspace(
-        {
-            putEditorBuffer: async (key) => ({ key, version: 1 }),
-            deleteEditorBuffer: async (key) => ({ key, deleted: true }),
-        },
-        new QueryClient(),
-    );
-
-    onTestFinished(() => editor.deactivate(container));
-    await editor.loadEngine();
-
-    const sockets: {
-        socket: FakeSocket;
-        id: string;
-        takeOver: boolean;
-        windowId: string;
-    }[] = [];
-    const opened: string[] = [];
-    const references = new ReferenceSearches();
-    const origins = new LanguageServerOrigins({
-        getItem: () => null,
-        setItem: () => undefined,
-    });
-
-    const servers = new LanguageServers({
-        documents: editor,
-        origins,
-        openSocket: (request) => {
-            const socket = new FakeSocket();
-            sockets.push({
-                socket,
-                id: request.serverId,
-                takeOver: request.takeOver,
-                windowId: request.windowId,
-            });
-
-            return socket;
-        },
-        createClient: async (options) => new LanguageServerClient(options),
-        openLocation: (_agentId, { path, position }) =>
-            opened.push(`${path}#${formatEditorPosition(position)}`),
-        showReferences: (request) => references.start("entry", request),
-        onServersChanged: () => undefined,
-        onSessionEnded: () => undefined,
-    });
-
-    /** Shows a file the way the editor component and the hook do. */
-    const show = (
-        name: string,
-        content: string,
-        targets: readonly LanguageServerTarget[] = [target],
-    ) => {
-        const path = `/app/${name}`;
-        const view = editor.activate({
-            container,
-            key: `a:${path}`,
-            fileName: path,
-            deviceContent: content,
-            stored: null,
-            settings: {
-                vimMode: false,
-                vimConfig: "",
-                wrapLines: false,
-                theme: "dark",
-                editable: true,
-            },
-            lineTargets: { entry: "", link: null, reveal: null },
-            handlers: {
-                current: {
-                    onUpdate: () => undefined,
-                    onFocus: () => undefined,
-                    onSave: () => undefined,
-                    onBecameDirty: () => undefined,
-                    onStateReplaced: () => undefined,
-                },
-            },
-        });
-
-        servers.showFile({
-            bufferKey: `a:${path}`,
-            path,
-            servers: targets.map((entry) => ({
-                target: entry,
-                languageId: "typescript",
-            })),
-        });
-
-        return view;
-    };
-
-    /** The socket opened last. */
-    const latest = () => {
-        const entry = sockets.at(-1);
-
-        if (entry === undefined) {
-            throw new Error("No socket was opened");
-        }
-
-        return entry;
-    };
-
-    /** Completes the handshake on the latest socket. */
-    const accept = async (
-        capabilities: Capabilities = {
-            definitionProvider: true,
-            hoverProvider: true,
-        },
-    ) => {
-        const { socket } = latest();
-        socket.event({ type: "ready" });
-        await settle();
-        answer(socket, "initialize", {
-            capabilities: { textDocumentSync: 2, ...capabilities },
-        });
-        await settle();
-
-        return socket;
-    };
-
-    /** The page's standing with the project's server, or with another one. */
-    const connection = (of: LanguageServerTarget = target) =>
-        servers.getSnapshot().connections.get(languageServerTargetKey(of));
-
-    return {
-        editor,
-        servers,
-        sockets,
-        opened,
-        references,
-        origins,
-        show,
-        accept,
-        latest,
-        connection,
-    };
-}
 
 test("showing a file never opens a connection by itself", async () => {
     const { show, sockets } = await setup();
@@ -471,7 +251,8 @@ test("a server used by another window is only taken on request", async () => {
 });
 
 test("a server without loaded files is detached after a while", async () => {
-    const { editor, servers, show, accept, connection } = await setup();
+    const { container, editor, servers, show, accept, connection } =
+        await setup();
     editor.setOpenKeys(["a:/app/a.ts"]);
     show("a.ts", "a");
     servers.attach(target, "1");
@@ -835,7 +616,7 @@ test.each([
         ({ showOther }: { showOther: () => void }) => showOther(),
     ],
 ] as const)("an answer is dropped when %s meanwhile", async (_name, change) => {
-    const { editor, servers, show, accept, opened } = await setup();
+    const { container, editor, servers, show, accept, opened } = await setup();
     const view = show("a.ts", "word");
     servers.attach(target, "1");
     const socket = await accept();
@@ -878,26 +659,6 @@ test("only the newest question may act", async () => {
     await settle();
     expect(servers.getSnapshot().notice?.message).toBe("No information here");
 });
-
-/** A server that runs beside the project's own. */
-const companion = {
-    ...target,
-    configId: "tailwind",
-    name: "Tailwind CSS",
-} as const;
-
-/** Shows a file that uses two servers and connects both. */
-async function setupTwo(content: string, capabilities?: Capabilities) {
-    const page = await setup();
-    const both = [target, companion];
-    const view = page.show("a.ts", content, both);
-    page.servers.attach(target, "1");
-    const main = await page.accept(capabilities);
-    page.servers.attach(companion, "2");
-    const other = await page.accept(capabilities);
-
-    return { ...page, view, main, other, both };
-}
 
 test("every server of a file gets its text, edits, saves and close", async () => {
     const { editor, servers, show, view, main, other, both } =
