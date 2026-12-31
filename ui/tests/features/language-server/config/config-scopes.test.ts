@@ -3,6 +3,7 @@ import {
     deleteLanguageServerConfig,
     effectiveLanguageServerConfigs,
     resolveLanguageServerConfig,
+    resolveServerConfig,
     setLanguageServerConfig,
 } from "#ui/features/language-server/config/config-scopes.ts";
 import {
@@ -161,6 +162,32 @@ test("language server configs resolve by pure path-prefix precedence and migrate
             path: "/home/code/worktrees/feat-a",
         }),
     ).toHaveLength(3);
+});
+
+test("a run finds the config it was started with, also one limited to a part of the project", () => {
+    const rust = premadeLanguageServer("rust_analyzer");
+
+    if (rust === null) {
+        throw new Error("missing premade rust-analyzer config");
+    }
+
+    const at = (path: string) => ({ ...rust, agentId: "dev1", path });
+
+    const scopeOf = (
+        configs: Parameters<typeof resolveServerConfig>[0],
+        configPath: string | null,
+    ) =>
+        resolveServerConfig(configs, "dev1", {
+            config_id: "rust_analyzer",
+            config_path: configPath,
+            project_root: "/ws",
+        }).saved?.path ?? null;
+
+    // A restart by the project root alone would silently use the built-in default instead.
+    expect(scopeOf([at("/ws/crates/x")], "/ws/crates/x")).toBe("/ws/crates/x");
+    expect(scopeOf([at("/ws/crates/x")], null)).toBeNull();
+    // A config added for the project after the start is the one that applies now.
+    expect(scopeOf([at("/"), at("/ws")], "/")).toBe("/ws");
 });
 
 test("groups are kept, and saved premade servers from before groups get theirs", () => {

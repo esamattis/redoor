@@ -258,6 +258,7 @@ export function fakeServerRequest(
     return {
         config_id: "rust_analyzer",
         name: "rust-analyzer",
+        config_path: null,
         project_root: projectRoot,
         command: [process.execPath, FAKE_SERVER],
         env: {},

@@ -322,6 +322,7 @@ impl PreparedStart {
             id: LanguageServerId::new(),
             config_id: request.config_id,
             name: request.name,
+            config_path: request.config_path,
             project_root: request.project_root,
             command,
             version: None,
@@ -449,6 +450,7 @@ mod tests {
         StartLanguageServerRequest {
             config_id: "rust_analyzer".into(),
             name: "rust-analyzer".into(),
+            config_path: None,
             project_root: root.display().to_string(),
             command: command.iter().map(|part| part.to_string()).collect(),
             env: Default::default(),

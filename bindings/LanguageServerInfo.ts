@@ -17,7 +17,12 @@ config_id: string,
 /**
  * Human-readable display name.
  */
-name: string, project_root: string, 
+name: string, 
+/**
+ * Directory the configuration it was started with is limited to. It can lie below the
+ * project root, so the root alone does not tell which configuration a restart needs.
+ */
+config_path: string | null, project_root: string, 
 /**
  * Program and arguments that were started.
  */

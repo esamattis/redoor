@@ -114,6 +114,10 @@ pub struct StartLanguageServerRequest {
     pub config_id: String,
     /// Human-readable display name shown in the server list and logs.
     pub name: String,
+    /// Directory the configuration is limited to, or `None` for a wider one. The agent only
+    /// remembers it for `LanguageServerInfo`.
+    #[serde(default)]
+    pub config_path: Option<String>,
     /// Absolute project root, as discovery reported it.
     pub project_root: String,
     /// Program and arguments to run. A program with a slash but no leading one is relative to
@@ -210,6 +214,10 @@ pub struct LanguageServerInfo {
     pub config_id: String,
     /// Human-readable display name.
     pub name: String,
+    /// Directory the configuration it was started with is limited to. It can lie below the
+    /// project root, so the root alone does not tell which configuration a restart needs.
+    #[serde(default)]
+    pub config_path: Option<String>,
     pub project_root: String,
     /// Program and arguments that were started.
     pub command: Vec<String>,

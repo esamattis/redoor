@@ -176,6 +176,73 @@ exec "${process.execPath}" "${FAKE_SERVER}" "$@"
         await expect(configCard).toBeHidden();
     });
 
+    test("uses a config that is limited to a directory below the project root", async ({
+        page,
+    }) => {
+        const root = path.join(ctx.testDirPath, "nested");
+        const source = path.join(root, "src");
+        await fs.mkdir(source, { recursive: true });
+        await fs.writeFile(path.join(root, "custom.root"), "");
+        await fs.writeFile(path.join(source, "main.foo"), "");
+
+        await page.goto(
+            deviceBrowserUrl(ctx.agentName, path.join(source, "main.foo")),
+        );
+        await page
+            .getByRole("button", { name: "Language server: Not configured" })
+            .click();
+        await page.getByRole("button", { name: "Add language server" }).click();
+        const dialog = page.getByRole("dialog", {
+            name: "Add language server",
+        });
+        // The suggested scope is the file's directory, although the marker is above it.
+        await expect(dialog.getByLabel("Path prefix")).toHaveValue(source);
+        await dialog.getByLabel("Name").fill("Nested");
+        await dialog.getByLabel("Command").fill(`${process.execPath}
+${FAKE_SERVER}`);
+        await dialog.getByLabel("Root markers").fill("custom.root");
+        await dialog.getByRole("button", { name: "Save", exact: true }).click();
+        await page
+            .getByRole("region", { name: "Language server" })
+            .getByRole("button", { name: "Start", exact: true })
+            .click();
+        await expect(
+            page.getByRole("button", {
+                name: "Nested language server: Running",
+            }),
+        ).toBeVisible();
+
+        /** The project's only live run. */
+        const liveRun = async () =>
+            (await listServers()).find(
+                (server) =>
+                    server.project_root === root &&
+                    server.status.type === "running",
+            );
+
+        const first = await liveRun();
+        expect(first).toBeDefined();
+
+        await page.goto(
+            `${API_BASE_URL}/agents/${ctx.agentName}/language-servers`,
+        );
+        await page
+            .getByRole("article", { name: `Nested in ${root}` })
+            .first()
+            .getByRole("button", { name: "Restart" })
+            .click();
+        await expect
+            .poll(async () => {
+                const run = await liveRun();
+
+                return run !== undefined && run.id !== first?.id
+                    ? run.config_path
+                    : null;
+            })
+            // The new run comes from the saved config and can be restarted again.
+            .toBe(source);
+    });
+
     test("starts servers with the limits chosen in Preferences", async ({
         page,
     }) => {

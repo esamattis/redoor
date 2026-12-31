@@ -1068,7 +1068,7 @@ mod tests {
             "project_root": "/repo", "executable": null, "version": null,
             "problem": "not found"}], "alternatives": []}));
         let server = json!({"id": "00000000-0000-4000-8000-000000000000", "config_id": "typescript",
-            "name": "TypeScript", "project_root": "/repo", "command": ["tsc"],
+            "name": "TypeScript", "config_path": "/repo/src", "project_root": "/repo", "command": ["tsc"],
             "version": null, "status": {"type": "stopped", "reason": "failed",
             "message": "Exited with code 1", "at": 2}, "started_at": 1, "last_used_at": 1,
             "attached": false, "activity": {"title": "Indexing", "message": null,

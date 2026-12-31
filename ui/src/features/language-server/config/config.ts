@@ -363,6 +363,7 @@ export function startRequest(
     return {
         config_id: config.id,
         name: config.name,
+        config_path: config.path,
         project_root: projectRoot,
         command: config.command,
         env: config.env,

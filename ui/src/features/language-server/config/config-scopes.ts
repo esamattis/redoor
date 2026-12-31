@@ -1,3 +1,4 @@
+import type { LanguageServerInfo } from "#bindings/LanguageServerInfo";
 import type { LanguageServerConfig } from "#ui/state/language-server-schema.ts";
 import {
     normalizeScopePath,
@@ -144,6 +145,28 @@ export function resolveLanguageServerConfig(
         ) ?? null;
 
     return { effective: winning, saved };
+}
+
+/**
+ * Resolves the config a listed run belongs to. Its scope may lie below the project root, as
+ * for one package of a workspace, where the root alone would find a broader config or none.
+ */
+export function resolveServerConfig(
+    configs: readonly LanguageServerConfig[],
+    agentId: string,
+    server: Pick<
+        LanguageServerInfo,
+        "config_id" | "config_path" | "project_root"
+    >,
+): ResolvedLanguageServerConfig {
+    const { config_path: scope, project_root: root } = server;
+
+    return resolveLanguageServerConfig(configs, {
+        agentId,
+        // A wider scope must not hide a config that was added for the project itself since.
+        path: scope !== null && pathMatchesScope(scope, root) ? scope : root,
+        id: server.config_id,
+    });
 }
 
 /** Compares two language server configs' behavior fields (ignoring scope). */

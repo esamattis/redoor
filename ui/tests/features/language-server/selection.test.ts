@@ -36,6 +36,7 @@ function server(id: string, root: string, live = true): LanguageServerInfo {
         id,
         config_id: "typescript",
         name: "TypeScript",
+        config_path: null,
         project_root: root,
         command: ["tsc"],
         version: null,

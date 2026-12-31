@@ -324,6 +324,7 @@ mod tests {
             Box::new(StartLanguageServerRequest {
                 config_id: "typescript".into(),
                 name: "TypeScript".into(),
+                config_path: None,
                 project_root: path(),
                 command: vec![
                     "./node_modules/.bin/tsc".into(),

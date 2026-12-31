@@ -27,6 +27,7 @@ import {
     isDependencyPath,
     isLiveServer,
     languageServerTargetKey,
+    projectServer,
     selectLanguageServers,
 } from "#ui/features/language-server/selection.ts";
 import type {
@@ -38,6 +39,7 @@ import { useLanguageServerActions } from "#ui/features/language-server/use-langu
 import {
     effectiveLanguageServerConfigs,
     resolveLanguageServerConfig,
+    resolveServerConfig,
 } from "#ui/features/language-server/config/config-scopes.ts";
 import { useUserState } from "#ui/state/user-state.ts";
 import type { LanguageServerConfig } from "#ui/state/language-server-schema.ts";
@@ -69,11 +71,16 @@ function describeProject(
     const { target, server } = selection;
     const targetKey = languageServerTargetKey(target);
 
-    const resolved = resolveLanguageServerConfig(context.configs, {
-        agentId,
-        path: target.projectRoot,
-        id: target.configId,
-    });
+    // Discovery used the configs that apply to the file, so the same ones must start what it
+    // found. Another project's server has nothing to do with the file's own path.
+    const resolved =
+        selection.candidate === null && server !== null
+            ? resolveServerConfig(context.configs, agentId, server)
+            : resolveLanguageServerConfig(context.configs, {
+                  agentId,
+                  path: filePath,
+                  id: target.configId,
+              });
 
     const config = resolved.effective;
 
@@ -153,7 +160,7 @@ function describeProject(
             replacements: selection.alternatives.flatMap((alternative) => {
                 const other = resolveLanguageServerConfig(context.configs, {
                     agentId,
-                    path: alternative.project_root,
+                    path: filePath,
                     id: alternative.config_id,
                 }).effective;
 
@@ -257,6 +264,9 @@ export function useEditorLanguageServers(props: {
         list.data !== undefined &&
         (!canDiscover || !discovery.isPending || isDependencyPath(filePath));
 
+    const originServer =
+        origin === null ? null : projectServer(servers, origin);
+
     const selections = isKnown
         ? selectLanguageServers({
               agentId: agent.id,
@@ -264,15 +274,12 @@ export function useEditorLanguageServers(props: {
               discovered: canDiscover ? (discovery.data ?? null) : null,
               origin,
               originGroup:
-                  origin === null
+                  originServer === null
                       ? null
-                      : (resolveLanguageServerConfig(
+                      : (resolveServerConfig(
                             userState.languageServers,
-                            {
-                                agentId: agent.id,
-                                path: origin.projectRoot,
-                                id: origin.configId,
-                            },
+                            agent.id,
+                            originServer,
                         ).effective?.group ?? null),
               servers,
           })

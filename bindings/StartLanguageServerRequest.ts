@@ -17,6 +17,11 @@ config_id: string,
  */
 name: string, 
 /**
+ * Directory the configuration is limited to, or `None` for a wider one. The agent only
+ * remembers it for `LanguageServerInfo`.
+ */
+config_path: string | null, 
+/**
  * Absolute project root, as discovery reported it.
  */
 project_root: string, 

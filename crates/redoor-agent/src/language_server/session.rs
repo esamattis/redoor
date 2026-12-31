@@ -1043,6 +1043,7 @@ mod tests {
             id: LanguageServerId::new(),
             config_id: "test".into(),
             name: "Test".into(),
+            config_path: None,
             project_root: "/nonexistent".into(),
             command: vec!["server".into()],
             version: None,

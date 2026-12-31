@@ -25,7 +25,7 @@ import { polledLanguageServerListQueryOptions } from "./queries.ts";
 import { isLiveServer } from "./selection.ts";
 import { stopText } from "./status.ts";
 import { useLanguageServerActions } from "./use-language-server-actions.ts";
-import { resolveLanguageServerConfig } from "#ui/features/language-server/config/config-scopes.ts";
+import { resolveServerConfig } from "#ui/features/language-server/config/config-scopes.ts";
 import { useUserState } from "#ui/state/user-state.ts";
 import type { LanguageServerConfig } from "#ui/state/language-server-schema.ts";
 import {
@@ -117,6 +117,8 @@ function ServerCard(props: {
     server: LanguageServerInfo;
     isSelected: boolean;
     isBusy: boolean;
+    /** False when its configuration is gone, so a new run would lack its settings. */
+    isConfigured: boolean;
     onSelect: () => void;
     onConfigure: () => void;
     onStart: () => void;
@@ -200,11 +202,13 @@ function ServerCard(props: {
                     type="button"
                     variant="secondary"
                     size="sm"
-                    disabled={props.isBusy}
+                    disabled={props.isBusy || !props.isConfigured}
                     tooltip={
-                        isLive
-                            ? "Stop it and start it again with the saved configuration"
-                            : "Start it again with the saved configuration"
+                        !props.isConfigured
+                            ? "Its configuration no longer exists. Configure it to start it again."
+                            : isLive
+                              ? "Stop it and start it again with the saved configuration"
+                              : "Start it again with the saved configuration"
                     }
                     onClick={props.onStart}
                 >
@@ -301,13 +305,10 @@ export function LanguageServersView(props: {
         ordered.find((server) => server.id === props.selectedId) ?? ordered[0];
 
     const configOf = (server: LanguageServerInfo) => {
-        const resolved = resolveLanguageServerConfig(
+        const resolved = resolveServerConfig(
             userState.languageServers,
-            {
-                agentId: props.agent.id,
-                path: server.project_root,
-                id: server.config_id,
-            },
+            props.agent.id,
+            server,
         );
 
         const effective: LanguageServerConfig = resolved.effective ?? {
@@ -325,7 +326,11 @@ export function LanguageServersView(props: {
             settings: null,
         };
 
-        return { effective, saved: resolved.saved };
+        return {
+            effective,
+            saved: resolved.saved,
+            isConfigured: resolved.effective !== null,
+        };
     };
 
     /**
@@ -397,6 +402,7 @@ export function LanguageServersView(props: {
                                     actions.start.isPending ||
                                     actions.remove.isPending
                                 }
+                                isConfigured={configOf(server).isConfigured}
                                 onSelect={() => props.onSelect(server.id)}
                                 onConfigure={() => setConfigured(server)}
                                 onStart={() =>

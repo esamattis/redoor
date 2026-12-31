@@ -54,7 +54,7 @@ export function isLiveServer(server: LanguageServerInfo): boolean {
 }
 
 /** The run that represents a project: the live one, else the most recently listed one. */
-function projectServer(
+export function projectServer(
     servers: readonly LanguageServerInfo[],
     project: Pick<LanguageServerTarget, "configId" | "projectRoot">,
 ): LanguageServerInfo | null {

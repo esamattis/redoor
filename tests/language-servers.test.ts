@@ -197,7 +197,9 @@ describe("language server discovery", () => {
 describe("language server lifecycle", () => {
     it("starts one server per project and lists it with its usage", async () => {
         const root = project("start");
-        const request = fakeServerRequest(root);
+        const request = fakeServerRequest(root, {
+            config_path: join(root, "src"),
+        });
         const server = await startServer(agent, request);
 
         // The answer comes before the server is ready.
@@ -205,6 +207,8 @@ describe("language server lifecycle", () => {
             config_id: "rust_analyzer",
             name: "rust-analyzer",
             project_root: root,
+            // The UI needs it to find the configuration for a restart.
+            config_path: request.config_path,
             command: request.command,
             attached: false,
         });

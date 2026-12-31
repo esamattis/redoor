@@ -171,6 +171,7 @@ test("builds discovery specs and start requests from a generic config", () => {
     ).toEqual({
         config_id: "typescript",
         name: "TypeScript",
+        config_path: "/home/code/worktrees",
         project_root: "/home/code/worktrees/feat-a",
         command: ["./node_modules/.bin/tsc", "--lsp", "--stdio"],
         env: { A: "1" },
