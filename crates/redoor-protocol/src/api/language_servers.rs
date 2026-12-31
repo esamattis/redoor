@@ -30,6 +30,10 @@ pub struct LanguageServerDiscoverySpec {
     /// Optional scope directory path, used as the project root when `root_markers` is empty.
     #[serde(default)]
     pub scope_path: Option<String>,
+    /// `PATH` the configuration sets for the server, to look its program up in the same
+    /// places as a start does. `None` means the login shell's one.
+    #[serde(default)]
+    pub path: Option<String>,
 }
 
 /// Asks which language servers fit one file. Answering never executes project code or the

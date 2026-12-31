@@ -329,6 +329,7 @@ export function discoverySpec(
         command: config.command,
         root_markers: config.rootMarkers,
         scope_path: config.path,
+        path: config.env.PATH ?? null,
     };
 }
 

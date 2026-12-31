@@ -120,6 +120,7 @@ describe("language server discovery", () => {
                         command: [process.execPath],
                         root_markers: ["go.mod"],
                         scope_path: join(root, "worktrees"),
+                        path: null,
                     },
                 ],
             },
@@ -154,6 +155,7 @@ describe("language server discovery", () => {
             command: [program],
             root_markers: ["app.toml"],
             scope_path: null,
+            path: null,
         });
 
         const found = await agent.discoverLanguageServers(

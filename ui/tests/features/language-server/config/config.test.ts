@@ -162,6 +162,7 @@ test("builds discovery specs and start requests from a generic config", () => {
         command: ["./node_modules/.bin/tsc", "--lsp", "--stdio"],
         root_markers: ["node_modules/typescript/package.json"],
         scope_path: "/home/code/worktrees",
+        path: null,
     });
 
     // A worktree runs in its own project root while using the parent scope's config.

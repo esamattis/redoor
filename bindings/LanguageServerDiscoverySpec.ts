@@ -29,4 +29,9 @@ root_markers: Array<string>,
 /**
  * Optional scope directory path, used as the project root when `root_markers` is empty.
  */
-scope_path: string | null, };
+scope_path: string | null, 
+/**
+ * `PATH` the configuration sets for the server, to look its program up in the same
+ * places as a start does. `None` means the login shell's one.
+ */
+path: string | null, };

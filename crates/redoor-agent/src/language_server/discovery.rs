@@ -183,6 +183,7 @@ fn builtin_specs_for_path(path: &Path) -> Vec<LanguageServerDiscoverySpec> {
             ],
             root_markers: vec!["node_modules/typescript/package.json".into()],
             scope_path: None,
+            path: None,
         }]
     } else if path.extension().is_some_and(|extension| extension == "rs") {
         vec![LanguageServerDiscoverySpec {
@@ -192,6 +193,7 @@ fn builtin_specs_for_path(path: &Path) -> Vec<LanguageServerDiscoverySpec> {
             command: vec!["rust-analyzer".into()],
             root_markers: vec!["Cargo.toml".into()],
             scope_path: None,
+            path: None,
         }]
     } else {
         vec![]
@@ -260,8 +262,12 @@ async fn match_spec(
 ) -> Option<LanguageServerCandidate> {
     let root = project_root(path, spec).await?;
     let project_root = root.to_str()?.to_string();
+    let path = match &spec.path {
+        Some(path) => OsString::from(path),
+        None => login_path.get().await,
+    };
     let Installation { program, version } =
-        resolve_installation(&spec.id, &spec.command, &root, &login_path.get().await).await;
+        resolve_installation(&spec.id, &spec.command, &root, &path).await;
     let (executable, problem) = match program {
         Ok(program) => (Some(program.to_string_lossy().into_owned()), None),
         Err(problem) => (None, Some(problem)),
@@ -550,6 +556,7 @@ mod tests {
             command: vec![id.into()],
             root_markers: vec![marker.into()],
             scope_path: None,
+            path: None,
         }
     }
 
@@ -685,13 +692,25 @@ mod tests {
             command: vec!["gopls".into()],
             root_markers: vec!["go.mod".into(), "go.work".into()],
             scope_path: Some(root.join("worktrees").to_str().unwrap().into()),
+            path: None,
         };
-        let found = discover(&file, &[spec], &LoginPath::fixed(&bin)).await;
+        let found = discover(&file, std::slice::from_ref(&spec), &LoginPath::fixed(&bin)).await;
         let candidate = &found.candidates[0];
         // Root markers separate each worktree's server root from the broader config scope.
         assert_eq!(candidate.config_id, "gopls");
         assert_eq!(candidate.project_root, worktree.to_str().unwrap());
         assert_eq!(candidate.executable.as_deref(), bin.join("gopls").to_str());
+
+        // A program that only the config's own `PATH` has can be started, so it is offered.
+        let mut own_path = spec.clone();
+        own_path.path = Some(bin.to_str().unwrap().into());
+        let elsewhere = LoginPath::fixed(root.join("elsewhere"));
+        let found = discover(&file, &[spec, own_path], &elsewhere).await;
+        assert_eq!(found.candidates[0].executable, None);
+        assert_eq!(
+            found.candidates[1].executable.as_deref(),
+            bin.join("gopls").to_str()
+        );
 
         // Without root markers, the server runs at the config's own scope path.
         let no_markers = LanguageServerDiscoverySpec {
@@ -701,6 +720,7 @@ mod tests {
             command: vec!["gopls".into()],
             root_markers: vec![],
             scope_path: Some(root.join("worktrees").to_str().unwrap().into()),
+            path: None,
         };
         let found = discover(&file, &[no_markers], &LoginPath::fixed(&bin)).await;
         let candidate = &found.candidates[0];
