@@ -29,6 +29,13 @@ import type WebSocket from "ws";
 import type { ProcessPromise } from "zx";
 import { z } from "zod";
 import {
+    agentIdentity,
+    deviceIdFrom,
+    takeApprovedIdentity,
+    writeAgentIdentity,
+    writeAgentKey,
+} from "./test-agent-identities.ts";
+import {
     seedUserWorkspace,
     serverDataDir,
 } from "./workspace-test-utils";
@@ -319,10 +326,16 @@ export type SpawnAgentArgs = {
     env?: NodeJS.ProcessEnv;
     /**
      * Fixed `--agent-id`, for tests that restart an agent and keep addressing it by id.
-     * Without it the agent creates its own id in its data directory, like a real standalone
-     * agent.
+     * The agent's key is derived from the id, so two agents started with one id are the same
+     * device. Nobody has approved it: the test approves it with `approveAgent`.
+     * Without it the agent gets an identity the seeded servers have approved.
      */
     agentId?: string;
+    /**
+     * False for tests about approval and identities: the agent then creates its own id and key
+     * on its first start, like a real standalone agent, and no server knows it.
+     */
+    approved?: boolean;
     /**
      * `REDOOR_APP_NAME` whose data directory holds the agent's `agent-id` file. A caller-chosen
      * name survives `kill()`, so restarting with the same name keeps the device id; the caller
@@ -450,9 +463,10 @@ type SpawnOptions = {
  * Data directory of a standalone test agent started with `REDOOR_APP_NAME=appName`; it holds
  * the agent's `agent-id` file. Test agents inherit the runner's `HOME`.
  */
-export function agentDataDir(appName: string): string {
-    const home = process.env.HOME;
-
+export function agentDataDir(
+    appName: string,
+    home: string | undefined = process.env.HOME,
+): string {
     if (home === undefined) {
         throw new Error("HOME is not set");
     }
@@ -547,6 +561,17 @@ export class ProcessManager {
             // Namespaces restart at 0 in every test file, so a data directory left behind by a
             // crashed run would otherwise hand its device id to an unrelated agent.
             removeAgentDataDir(appName);
+        }
+
+        const dataDir = agentDataDir(
+            args.env?.REDOOR_APP_NAME ?? appName,
+            args.env?.HOME,
+        );
+
+        if (args.agentId !== undefined) {
+            writeAgentKey(dataDir, agentIdentity(args.agentId, args.agentId));
+        } else if (args.approved !== false) {
+            writeAgentIdentity(dataDir, takeApprovedIdentity());
         }
 
         const pid = this.spawn(args.executablePath ?? AGENT_PATH, cliArgs, {
@@ -779,9 +804,6 @@ export async function startServerAndAgent(options: {
     };
 }
 
-/** RFC 4648 base32 alphabet in lowercase, the character set of device ids. */
-const DEVICE_ID_ALPHABET = "abcdefghijklmnopqrstuvwxyz234567";
-
 /** Pattern of a device id, for matching ids in log lines and API responses. */
 export const DEVICE_ID_PATTERN = "dev_[a-z2-7]{20}";
 
@@ -795,11 +817,7 @@ export const DEVICE_ID_REGEXP = new RegExp(`^${DEVICE_ID_PATTERN}$`);
  * this, so a change of the id format only has to be made here.
  */
 export function generateDeviceId(): string {
-    const random = [...randomBytes(20)]
-        .map((byte) => DEVICE_ID_ALPHABET[byte % 32])
-        .join("");
-
-    return `dev_${random}`;
+    return deviceIdFrom(randomBytes(20));
 }
 
 /** Escapes a literal for use inside a `RegExp`, since device names may contain metacharacters. */

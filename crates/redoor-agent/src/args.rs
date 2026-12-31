@@ -32,6 +32,11 @@ pub struct AgentArgs {
         value_parser = clap::builder::FalseyValueParser::new()
     )]
     pub(crate) insecure_tls: bool,
+    /// Fingerprint the server's identity key must have (`SHA256:...`), as the web UI shows it.
+    /// Without it the agent trusts the first server that accepts it.
+    /// Overrides `REDOOR_AGENT_SERVER_FINGERPRINT` and `[agent].server_fingerprint`.
+    #[arg(long, env = "REDOOR_AGENT_SERVER_FINGERPRINT")]
+    pub(crate) server_fingerprint: Option<String>,
     /// Ties an SSH-launched agent to its relay session so a lost channel cannot orphan it.
     #[arg(long, hide = true)]
     pub(crate) exit_on_stdin_eof: bool,

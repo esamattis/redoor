@@ -10,6 +10,8 @@ use crate::watchdog::WatchdogSnapshot;
 use crate::workspaces::AgentKey;
 use redoor_protocol::api::language_servers::LanguageServerEvent;
 use redoor_protocol::ids::{AgentId, RequestId, SocketId, TransferId, UnixTimestampSeconds};
+use redoor_protocol::wire::handshake::RejectReason;
+use redoor_protocol::wire::identity_key::IdentityPublicKey;
 use redoor_protocol::wire::request::CommandOutcome;
 use redoor_protocol::wire::terminal::{TerminalServerMessage, TerminalSize};
 use redoor_protocol::{
@@ -40,7 +42,7 @@ pub enum CancelPublicTransferError {
 /// `rejected` frame on the session's lanes when the session receives this.
 #[derive(Debug, Clone)]
 pub struct RegistrationRejection {
-    pub reason: redoor_protocol::wire::handshake::RejectReason,
+    pub reason: RejectReason,
     pub message: String,
 }
 
@@ -52,6 +54,8 @@ pub struct RegisterAgentRequest {
     pub agent_id: AgentId,
     /// Human-readable agent name shown in the UI.
     pub agent_name: String,
+    /// The agent's proven identity key, so removing its approval can find this connection.
+    pub public_key: IdentityPublicKey,
     /// Unique websocket session identifier for this connection.
     pub socket_id: SocketId,
     /// Typed command and priority lanes drained by the session writer.
@@ -504,6 +508,14 @@ pub enum RouterMsg {
         /// Only this connection is ended, never a newer one.
         socket_id: SocketId,
     },
+    /// Ends an agent's connection if it uses `public_key`, because its approval is gone.
+    RefuseAgentKey {
+        agent_id: AgentKey,
+        /// A connection of the same device with another key stays.
+        public_key: IdentityPublicKey,
+        reason: RejectReason,
+        message: &'static str,
+    },
     UnregisterAgent {
         agent_id: AgentKey,
         /// Identifies which websocket session is unregistering so a stale
@@ -607,6 +619,10 @@ pub enum RouterMsg {
         agent_id: AgentKey,
         stream: RequestId,
     },
+    /// An agent started or stopped waiting for approval, or a decision changed.
+    AgentApprovalsChanged {
+        owner: String,
+    },
     /// A terminal session was created, closed or exited; open windows of `owner` refresh.
     TerminalsChanged {
         owner: String,
@@ -639,6 +655,8 @@ impl RegisterAgentRequest {
             agent_id: agent_id.clone(),
             // Names must not look like ids, so tests derive a readable one from the id.
             agent_name: format!("name-{}", agent_id.as_str().trim_start_matches("dev_")),
+            public_key: redoor_protocol::wire::identity_key::IdentityKey::from_seed(&[1; 32])
+                .public_key(),
             socket_id: SocketId::new(),
             lanes,
             identity: AgentIdentity {

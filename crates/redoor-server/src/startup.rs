@@ -23,6 +23,7 @@ use crate::http::watchdog::ManagedLauncher;
 use crate::one_time_token_registry::OneTimeTokenRegistry;
 use crate::watchdog::WatchdogRegistry;
 use redoor_core::config::{AgentConfig, LocalServerEndpoint, RedoorConfig, ServerTls};
+use redoor_core::identity_key_file::{self, IdentityRole};
 use redoor_core::log;
 use redoor_core::logging::LogFormat;
 use redoor_core::paths::AppPaths;
@@ -328,6 +329,14 @@ impl ServerRuntime {
 
         let address = config.listen_address();
         let data_dir = runtime.paths.data_dir()?;
+        // A damaged key fails startup: with a new one every agent would refuse this server.
+        let identity_key =
+            Arc::new(identity_key_file::load_or_create(&data_dir, IdentityRole::Server).await?);
+        log!(
+            Level::Info,
+            "Server identity key: fingerprint={}",
+            identity_key.public_key().fingerprint()
+        );
         // Loaded before anything else listens or spawns, so a bad certificate fails startup
         // instead of leaving a server agents cannot reach.
         let tls_acceptor = match &config.tls {
@@ -416,6 +425,7 @@ impl ServerRuntime {
         let held_ssh_keys = crate::ssh::held_keys::HeldSshKeys::default();
         let launcher = ManagedLauncher::new(
             server_endpoint,
+            identity_key.public_key(),
             accounts.clone(),
             runtime.paths.clone(),
             ssh_authorized_keys_lock.clone(),
@@ -453,7 +463,12 @@ impl ServerRuntime {
             .load_all(&usernames)
             .await
             .context("Failed to load per-user managed devices")?;
+        let agent_approvals =
+            crate::agent_approvals::AgentApprovals::new(runtime.paths.clone(), router.clone());
+        agent_approvals.spawn_expiry_task();
         let state = ServerState {
+            identity_key,
+            agent_approvals,
             vault,
             vault_devices,
             runtime,

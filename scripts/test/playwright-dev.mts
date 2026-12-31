@@ -6,12 +6,18 @@ import {
     rm,
     writeFile,
 } from "node:fs/promises";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { $ } from 'zx';
 import type { ProcessPromise } from 'zx';
 import { z } from "zod";
 import { currentLaneFixture } from "../../playwright-lanes.ts";
+import {
+    approvedIdentity,
+    writeAgentIdentity,
+    writeApprovedDecisions,
+} from "../../tests/test-agent-identities.ts";
 import { stageTestBinary } from "./stage-test-binary.mts";
 
 const PROJECT_ROOT = fileURLToPath(new URL("../../", import.meta.url));
@@ -27,6 +33,11 @@ const AGENT1_LOG = `${LANE.logPrefix}-agent1_src.log`;
 const AGENT2_LOG = `${LANE.logPrefix}-agent2_custom.log`;
 
 const STAGED_BINARY = join(HOME_DIRECTORY, "redoor-test-binary");
+
+const AGENT_APP_NAMES = [
+    `${LANE.agentAppName}-agent1`,
+    `${LANE.agentAppName}-agent2`,
+] as const;
 
 const TERMINAL_SHELL = join(HOME_DIRECTORY, "terminal-shell");
 
@@ -72,6 +83,21 @@ async function seedLogFixtures(): Promise<void> {
             agentLines.join(newline) + newline,
         ),
     ]);
+}
+
+/**
+ * Gives both agents new identities that the server's user has approved. Their data
+ * directories outlive the server's home, so what an earlier run left there, such as the pinned
+ * key of a server that no longer exists, has to go first.
+ */
+async function prepareAgentIdentities(userDirectory: string): Promise<void> {
+    writeApprovedDecisions(userDirectory);
+
+    for (const [index, appName] of AGENT_APP_NAMES.entries()) {
+        const dataDirectory = join(homedir(), ".local", "share", appName);
+        await rm(dataDirectory, { recursive: true, force: true });
+        writeAgentIdentity(dataDirectory, approvedIdentity(index));
+    }
 }
 
 /** Prepares isolated state and a binary that cannot change beneath this test run. */
@@ -156,6 +182,8 @@ password = "test-password"
         ),
         { mode: 0o600 },
     );
+
+    await prepareAgentIdentities(playwrightUserDir);
 
     const ports = portsSchema.parse(
         JSON.parse(
@@ -250,7 +278,7 @@ async function supervise(): Promise<void> {
     const port = await prepareFixtures();
 
     const agent1Environment: NodeJS.ProcessEnv = {
-        REDOOR_APP_NAME: `${LANE.agentAppName}-agent1`,
+        REDOOR_APP_NAME: AGENT_APP_NAMES[0],
     };
 
     if (process.platform === "linux") {
@@ -307,7 +335,7 @@ async function supervise(): Promise<void> {
                 "--log",
                 AGENT2_LOG,
             ],
-            { REDOOR_APP_NAME: `${LANE.agentAppName}-agent2` },
+            { REDOOR_APP_NAME: AGENT_APP_NAMES[1] },
         ),
     ];
 

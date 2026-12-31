@@ -12,6 +12,9 @@
 //! 3. The `hello` carries the agent's HMAC over both nonces. The server's nonce is fresh, so a
 //!    replayed upgrade request cannot complete the handshake.
 //!
+//! Knowing the token is not enough to act as a known device or server: both sides also sign the
+//! nonces with their own keys (see [`identity_key`](super::identity_key)).
+//!
 //! Without TLS between the agent and the server this cannot stop an active man in the middle
 //! that relays the proofs to the real server, because the frames after the handshake are not
 //! bound to it.

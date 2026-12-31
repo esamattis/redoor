@@ -107,6 +107,19 @@ pub(crate) const AGENT_STATUS: &str = "Examples:
   # Check whether the standalone agent is running
   redoor agent status";
 
+/// Shown by `redoor agent fingerprint --help`.
+pub(crate) const AGENT_FINGERPRINT: &str = "Examples:
+  # Print the fingerprint of the standalone agent of this account
+  redoor agent fingerprint
+
+  # Print the fingerprint of an agent started with another --app-name
+  redoor --app-name redoor-relay-production agent fingerprint";
+
+/// Shown by `redoor agent forget-server --help`.
+pub(crate) const AGENT_FORGET_SERVER: &str = "Examples:
+  # Accept a reinstalled server whose identity key changed
+  redoor agent forget-server";
+
 /// Shown by `redoor agent logs --help`.
 pub(crate) const AGENT_LOGS: &str = "Examples:
   # Print the last 500 log lines

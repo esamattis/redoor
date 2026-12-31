@@ -11,6 +11,9 @@ pub struct ServerInfoResponse {
     pub app_name: String,
     /// Shared registration secret included so the authenticated UI can render a working agent config.
     pub agent_token: String,
+    /// `SHA256:…` fingerprint of the server's identity key, part of the agent config the UI
+    /// renders so an agent can verify even its first connection.
+    pub server_fingerprint: String,
     /// Absolute path of the TOML config file this process loaded.
     pub config_path: String,
     /// Absolute path of the signed-in user's UI state file on the server's machine, so the UI

@@ -31,6 +31,10 @@ import {
     waitForPort,
     waitForValue,
 } from "./test-utils";
+import {
+    takeApprovedIdentity,
+    writeAgentIdentity,
+} from "./test-agent-identities";
 
 /** Any tag works because the release mirror below is local. */
 const RELEASE_TAG = "v0.0.0-upgrade-test";
@@ -170,6 +174,8 @@ port = ${port}
             );
 
             await waitForPort(port);
+            // The agent keeps this identity through every upgrade, so it stays approved.
+            writeAgentIdentity(dataDirectory, takeApprovedIdentity());
             await run`${binary} agent ws://127.0.0.1:${port} --token ${TOKEN} --name upgrade-agent --daemon`;
             const agentPid = await waitForPid(join(dataDirectory, "agent.pid"));
             const agent = await waitForConnectedAgent();

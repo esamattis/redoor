@@ -19,7 +19,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use tokio::process::Child;
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, watch};
 
 use redoor_core::backoff::Backoff;
 use redoor_core::log;
@@ -28,6 +28,7 @@ use redoor_protocol::api::agents::{
 };
 use redoor_protocol::identity::BinaryIdentity;
 use redoor_protocol::ids::{SocketId, UnixTimestampMillis};
+use redoor_protocol::wire::identity_key::IdentityPublicKey;
 use redoor_protocol::wire::log::Level;
 use redoor_protocol::wire::managed::{DaemonReport, EnsureOutcome, HolderEnd};
 
@@ -50,6 +51,11 @@ const COMMAND_RESERVE_TIMEOUT: Duration = Duration::from_secs(5);
 /// `ProxyCommand` grandchild can inherit the pipe and keep it open long after the child
 /// died, and the supervisor must not stop processing commands while it waits.
 const CHILD_DIAGNOSTIC_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// How long a daemon with a key the server does not know waits for the ensure step's report.
+/// A new daemon connects at the same moment its report is sent, so the wait is normally over
+/// within milliseconds; the limit keeps a stranger from holding a socket.
+const KEY_REPORT_WAIT: Duration = Duration::from_secs(5);
 
 /// Why one cycle produced no session.
 ///
@@ -268,13 +274,27 @@ pub type SnapshotCallback = Arc<dyn Fn(WatchdogSnapshot) + Send + Sync>;
 /// connected before its ensure report and turned out not to be the reported one.
 pub type SupersedeCallback = Arc<dyn Fn(SocketId) + Send + Sync>;
 
+/// Callback that stores the key a daemon reported, so the next server process recognizes it.
+pub type StoreKeyCallback =
+    Arc<dyn Fn(IdentityPublicKey) -> futures_util::future::BoxFuture<'static, ()> + Send + Sync>;
+
+/// What the server knows and remembers about the identity of a device's daemon.
+pub struct DaemonIdentity {
+    /// Key the daemon last reported, from an earlier server process.
+    pub known: Option<IdentityPublicKey>,
+    /// Stores a newly reported key.
+    pub store: StoreKeyCallback,
+}
+
 /// What a connecting daemon announced about itself.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ConnectingDaemon {
     /// Its build.
     pub binary: BinaryIdentity,
-    /// Its spec hash; absent for agents that are not managed daemons.
-    pub spec_hash: Option<String>,
+    /// Its spec hash.
+    pub spec_hash: String,
+    /// The identity key it proved to hold.
+    pub public_key: IdentityPublicKey,
 }
 
 /// The daemon the current cycle's ensure step reported, the only one whose `hello` is
@@ -283,17 +303,8 @@ pub struct ConnectingDaemon {
 struct ExpectedDaemon {
     /// Attempt the report belongs to.
     attempt_generation: u64,
-    /// Build of the reported daemon.
-    binary: BinaryIdentity,
-    /// Spec hash of the reported daemon.
-    spec_hash: String,
-}
-
-impl ExpectedDaemon {
-    /// Whether `daemon` is the reported one.
-    fn matches(&self, daemon: &ConnectingDaemon) -> bool {
-        daemon.binary == self.binary && daemon.spec_hash.as_deref() == Some(&self.spec_hash)
-    }
+    /// The reported daemon.
+    daemon: ConnectingDaemon,
 }
 
 /// How a managed `hello` is answered.
@@ -305,6 +316,8 @@ pub enum ConnectVerdict {
     Stopped,
     /// Another build or settings than the latest ensure report.
     Superseded,
+    /// Not the key the device's daemon reported, or none was reported yet.
+    UnknownKey,
 }
 
 /// Events serialize lifecycle changes so socket generations are checked by the supervisor.
@@ -346,6 +359,10 @@ pub struct WatchdogHandle {
     supersede: SupersedeCallback,
     /// The latest ensure report of the current attempt; see [`ExpectedDaemon`].
     expected: Arc<Mutex<Option<ExpectedDaemon>>>,
+    /// Key of the device's daemon, from the latest report of this or an earlier server
+    /// process. A `hello` with any other key is refused.
+    daemon_key: Arc<watch::Sender<Option<IdentityPublicKey>>>,
+    store_key: StoreKeyCallback,
     /// Whether a daemon of this device may run: an ensure step reported one in this server
     /// process, or a daemon that outlived the previous server process connected on its own.
     /// A stop only reaches out to the device then, so stopping a device that never got a
@@ -533,8 +550,14 @@ impl WatchdogHandle {
             })
     }
 
-    /// Decides a managed `hello`: rejected while stopped, superseded when it is not the daemon
-    /// the latest ensure report describes, otherwise accepted for the current attempt.
+    /// Decides a managed `hello`: rejected while stopped or when its key is not the one the
+    /// device's daemon reported, superseded when it is not the daemon the latest ensure report
+    /// describes, otherwise accepted for the current attempt.
+    ///
+    /// The key comes first, because everything else a `hello` carries is known to whoever has
+    /// the agent token and has seen the device. It was reported over the channel that started
+    /// the daemon and is stored, so a daemon that outlived the previous server process is
+    /// recognized before any new report.
     ///
     /// The server never starts devices on its own when it starts, because an SSH device may
     /// need a key only an unlocked vault gives, and starting one is the user's decision. A
@@ -543,14 +566,24 @@ impl WatchdogHandle {
     /// being refused, which would end the daemon and its shells. Only a device nobody
     /// started or stopped in this server process is adopted, so a Stop is never undone.
     ///
-    /// Without a report for the current cycle the `hello` is accepted provisionally: a local
-    /// daemon reconnects on its own, and an SSH forward exists before the remote command
-    /// prints anything. The supervisor checks it once the report arrives.
+    /// Without a report for the current cycle the `hello` of the known key is accepted
+    /// provisionally: a local daemon reconnects on its own, and an SSH forward exists before
+    /// the remote command prints anything. The supervisor checks its build and settings once
+    /// the report arrives.
     pub async fn mark_connected(
         &self,
         socket_id: SocketId,
         daemon: ConnectingDaemon,
     ) -> ConnectVerdict {
+        if !self.recognizes_key(&daemon.public_key).await {
+            // A stopped device's daemon must end, whether or not its key is known.
+            let snapshot = self.snapshot();
+            return if !snapshot.desired_running && snapshot.attempt_generation != 0 {
+                ConnectVerdict::Stopped
+            } else {
+                ConnectVerdict::UnknownKey
+            };
+        }
         if self.untouched() {
             log!(
                 Level::Info,
@@ -576,7 +609,7 @@ impl WatchdogHandle {
         }
         let attempt_generation = snapshot.attempt_generation;
         let superseded = self.expected().is_some_and(|expected| {
-            expected.attempt_generation == attempt_generation && !expected.matches(&daemon)
+            expected.attempt_generation == attempt_generation && expected.daemon != daemon
         });
         if superseded {
             return ConnectVerdict::Superseded;
@@ -587,6 +620,21 @@ impl WatchdogHandle {
             daemon,
         });
         ConnectVerdict::Accepted(attempt_generation)
+    }
+
+    /// Whether `key` is the one the device's daemon reported, waiting a moment for the report
+    /// when the ensure step that started the daemon has not finished.
+    async fn recognizes_key(&self, key: &IdentityPublicKey) -> bool {
+        let mut known = self.daemon_key.subscribe();
+        if *known.borrow_and_update() == Some(*key) {
+            return true;
+        }
+        if !self.snapshot().desired_running || self.expected().is_some() {
+            return false;
+        }
+        // The first report decides, whichever key it names.
+        let reported = tokio::time::timeout(KEY_REPORT_WAIT, known.changed()).await;
+        matches!(reported, Ok(Ok(()))) && *known.borrow() == Some(*key)
     }
 
     /// Starts an untouched device with the daemon that reconnected by itself as its current
@@ -843,6 +891,7 @@ impl WatchdogRegistry {
         key: String,
         callback: SnapshotCallback,
         supersede: SupersedeCallback,
+        identity: DaemonIdentity,
     ) -> Result<(WatchdogHandle, mpsc::Receiver<SupervisorCommand>), WatchdogError> {
         let mut map = self.inner.lock().expect("watchdog registry poisoned");
         if map.contains_key(&key) {
@@ -856,6 +905,8 @@ impl WatchdogRegistry {
             callback,
             supersede,
             expected: Arc::default(),
+            daemon_key: Arc::new(watch::Sender::new(identity.known)),
+            store_key: identity.store,
             daemon_may_run: Arc::default(),
             requester: Arc::default(),
         };
@@ -871,8 +922,9 @@ pub fn spawn_supervisor(
     registry: &WatchdogRegistry,
     callback: SnapshotCallback,
     supersede: SupersedeCallback,
+    identity: DaemonIdentity,
 ) -> Result<tokio::task::JoinHandle<()>, WatchdogError> {
-    let (watchdog, commands) = registry.register(key.clone(), callback, supersede)?;
+    let (watchdog, commands) = registry.register(key.clone(), callback, supersede, identity)?;
     log!(Level::Info, "Watchdog supervisor registered: key={}", key);
     Ok(tokio::spawn(
         Supervisor {
@@ -1102,7 +1154,8 @@ impl Supervisor {
         };
         match session {
             Ok(session) => {
-                self.accept_report(&session.daemon, attempt_generation);
+                self.accept_report(&session.daemon, attempt_generation)
+                    .await;
                 self.watch_session(session.child, attempt_generation).await
             }
             Err(error) => report_spawn_failure(&watchdog, attempt_generation, error),
@@ -1111,7 +1164,7 @@ impl Supervisor {
 
     /// Records the ensure report as the only daemon whose `hello` is accepted and checks a
     /// daemon that connected before it.
-    fn accept_report(&self, daemon: &DaemonReport, attempt_generation: u64) {
+    async fn accept_report(&self, daemon: &DaemonReport, attempt_generation: u64) {
         let status = match daemon.outcome {
             EnsureOutcome::Kept => format!("Kept the running agent daemon (PID {})", daemon.pid),
             EnsureOutcome::Started => format!("Started the agent daemon (PID {})", daemon.pid),
@@ -1122,10 +1175,21 @@ impl Supervisor {
         self.watchdog
             .report_provisioning_status(attempt_generation, status);
         self.watchdog.set_daemon_may_run(true);
+        if *self.watchdog.daemon_key.borrow() != Some(daemon.public_key) {
+            (self.watchdog.store_key)(daemon.public_key).await;
+        }
+        // Lets in a daemon that waited for its report. One that gets in before the next line is
+        // checked against the report when its `Connected` is handled.
+        self.watchdog
+            .daemon_key
+            .send_replace(Some(daemon.public_key));
         self.watchdog.set_expected(Some(ExpectedDaemon {
             attempt_generation,
-            binary: daemon.binary.clone(),
-            spec_hash: daemon.spec_hash.clone(),
+            daemon: ConnectingDaemon {
+                binary: daemon.binary.clone(),
+                spec_hash: daemon.spec_hash.clone(),
+                public_key: daemon.public_key,
+            },
         }));
         self.supersede_if_unexpected();
     }
@@ -1138,7 +1202,7 @@ impl Supervisor {
         else {
             return;
         };
-        if expected.matches(daemon) {
+        if expected.daemon == *daemon {
             return;
         }
         log!(
@@ -1790,6 +1854,7 @@ async fn kill_and_reap(child: &mut Child) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use redoor_protocol::wire::identity_key::IdentityKey;
     use std::process::Stdio;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use tokio::process::Command;
@@ -1814,11 +1879,26 @@ mod tests {
         Arc::new(|_| {})
     }
 
+    /// A device whose daemon reported its key to an earlier server process.
+    fn known_daemon() -> DaemonIdentity {
+        DaemonIdentity {
+            known: Some(daemon_key()),
+            store: Arc::new(|_| Box::pin(async {})),
+        }
+    }
+
     /// Registers a supervisor with the no-op callbacks.
     fn supervise(key: &str, spawn: SpawnFn, registry: &WatchdogRegistry) -> SupervisorGuard {
         SupervisorGuard(
-            spawn_supervisor(key.into(), spawn, registry, callback(), no_supersede())
-                .expect("register"),
+            spawn_supervisor(
+                key.into(),
+                spawn,
+                registry,
+                callback(),
+                no_supersede(),
+                known_daemon(),
+            )
+            .expect("register"),
         )
     }
 
@@ -1840,14 +1920,21 @@ mod tests {
             pid: 1,
             binary: redoor_core::identity::current_binary_identity(),
             spec_hash: "spec".to_string(),
+            public_key: daemon_key(),
         }
+    }
+
+    /// The identity key of the reported daemon.
+    fn daemon_key() -> IdentityPublicKey {
+        IdentityKey::from_seed(&[1; 32]).public_key()
     }
 
     /// What the reported daemon announces in its `hello`.
     fn reported_hello() -> ConnectingDaemon {
         ConnectingDaemon {
             binary: redoor_core::identity::current_binary_identity(),
-            spec_hash: Some("spec".to_string()),
+            spec_hash: "spec".to_string(),
+            public_key: daemon_key(),
         }
     }
 
@@ -1858,7 +1945,8 @@ mod tests {
                 git_rev: "0000000".to_string(),
                 ..redoor_core::identity::current_binary_identity()
             },
-            spec_hash: Some("spec".to_string()),
+            spec_hash: "spec".to_string(),
+            public_key: daemon_key(),
         }
     }
 
@@ -2486,6 +2574,7 @@ mod tests {
                         .push(snapshot);
                 }),
                 no_supersede(),
+                known_daemon(),
             )
             .expect("register"),
         );
@@ -2970,6 +3059,7 @@ mod tests {
                 Arc::new(move |socket| {
                     let _ = superseded_tx.send(socket);
                 }),
+                known_daemon(),
             )
             .expect("register"),
         );
@@ -3029,13 +3119,107 @@ mod tests {
         adopted.shutdown(None).await.unwrap();
     }
 
+    /// The agent token and everything a `hello` announces are not enough to pose as a managed
+    /// device: neither before anyone started it in this server process, nor while its ensure
+    /// step runs, nor afterwards. The refusals leave the device's own daemon alone.
+    #[tokio::test]
+    async fn only_the_reported_key_speaks_for_the_device() {
+        let registry = WatchdogRegistry::new();
+        let _guard = supervise("dev_guarded", Recorder::default().spawn(), &registry);
+        let handle = registry.lookup("dev_guarded").unwrap();
+        let stranger = ConnectingDaemon {
+            public_key: IdentityKey::from_seed(&[2; 32]).public_key(),
+            ..reported_hello()
+        };
+        // Right after a server restart, when a daemon that reconnects is adopted.
+        assert_eq!(
+            handle
+                .mark_connected(SocketId::new(), stranger.clone())
+                .await,
+            ConnectVerdict::UnknownKey
+        );
+        // The stranger must not have started the device either.
+        assert!(!handle.snapshot().desired_running);
+        let own = SocketId::new();
+        assert!(connect(&handle, &own).await.is_some());
+        wait_until(|| handle.expected().is_some()).await;
+        assert_eq!(
+            handle.mark_connected(SocketId::new(), stranger).await,
+            ConnectVerdict::UnknownKey
+        );
+        // The device's own connection stays the current one.
+        assert_eq!(handle.snapshot().socket_id, Some(own));
+        handle.shutdown(None).await.unwrap();
+    }
+
+    /// A new device's daemon can connect before its report arrives. It then waits for the
+    /// report instead of being refused, and the reported key is stored for the next server
+    /// process. A stranger in the same moment is refused by the same report.
+    #[tokio::test(start_paused = true)]
+    async fn first_daemon_waits_for_its_report() {
+        let registry = WatchdogRegistry::new();
+        let release = Arc::new(tokio::sync::Notify::new());
+        let spawn_release = release.clone();
+        let (stored_tx, mut stored) = mpsc::unbounded_channel();
+        let _guard = SupervisorGuard(
+            spawn_supervisor(
+                "dev_new".into(),
+                SpawnFn::new(move |_request| {
+                    let release = spawn_release.clone();
+                    async move {
+                        release.notified().await;
+                        idle_session()
+                    }
+                }),
+                &registry,
+                callback(),
+                no_supersede(),
+                DaemonIdentity {
+                    known: None,
+                    store: Arc::new(move |key| {
+                        let _ = stored_tx.send(key);
+                        Box::pin(async {})
+                    }),
+                },
+            )
+            .expect("register"),
+        );
+        let handle = registry.lookup("dev_new").unwrap();
+        handle.start().await.unwrap();
+        let stranger = ConnectingDaemon {
+            public_key: IdentityKey::from_seed(&[2; 32]).public_key(),
+            ..reported_hello()
+        };
+        {
+            let own = handle.mark_connected(SocketId::new(), reported_hello());
+            let other = handle.mark_connected(SocketId::new(), stranger.clone());
+            tokio::pin!(own, other);
+            // Nothing is known about the device yet, so neither gets an answer.
+            assert!(futures_util::poll!(&mut own).is_pending());
+            assert!(futures_util::poll!(&mut other).is_pending());
+            release.notify_one();
+            assert!(matches!(own.await, ConnectVerdict::Accepted(_)));
+            assert_eq!(other.await, ConnectVerdict::UnknownKey);
+        }
+        assert_eq!(stored.recv().await, Some(daemon_key()));
+
+        // A report that never comes must not hold the socket forever.
+        handle.restart().await.unwrap();
+        wait_until(|| handle.expected().is_none()).await;
+        assert_eq!(
+            handle.mark_connected(SocketId::new(), stranger).await,
+            ConnectVerdict::UnknownKey
+        );
+        handle.shutdown(None).await.unwrap();
+    }
+
     /// A full supervisor mailbox makes lifecycle events wait instead of growing memory or
     /// silently dropping a disconnect the supervisor must see.
     #[tokio::test]
     async fn full_mailbox_defers_socket_events_instead_of_dropping() {
         let registry = WatchdogRegistry::new();
         let (handle, mut commands) = registry
-            .register("busy".into(), callback(), no_supersede())
+            .register("busy".into(), callback(), no_supersede(), known_daemon())
             .unwrap();
         for _ in 0..SUPERVISOR_COMMAND_CAPACITY {
             handle.mark_disconnected(SocketId::new());
@@ -3063,7 +3247,7 @@ mod tests {
     async fn full_mailbox_bounds_lifecycle_requests() {
         let registry = WatchdogRegistry::new();
         let (handle, _commands) = registry
-            .register("wedged".into(), callback(), no_supersede())
+            .register("wedged".into(), callback(), no_supersede(), known_daemon())
             .unwrap();
         for _ in 0..SUPERVISOR_COMMAND_CAPACITY {
             handle.mark_disconnected(SocketId::new());

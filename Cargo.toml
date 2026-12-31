@@ -82,6 +82,9 @@ getrandom = "0.4"
 # Generates and encodes the per-device ed25519 keys in-process, so no external tool writes them.
 ssh-key = { version = "0.6.7", default-features = false, features = ["ed25519", "std"] }
 zeroize = "1"
+# Signs the handshake between agents and the server with their ed25519 identity keys; the
+# provider rustls already uses, so the binary carries one crypto library.
+aws-lc-rs = { version = "1.18.2", default-features = false, features = ["alloc", "aws-lc-sys"] }
 # Signing and message framing of the in-process ssh-agent that hands ssh signatures from
 # managed keys without ever giving it the private key.
 signature = "2"

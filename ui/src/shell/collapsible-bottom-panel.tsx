@@ -79,8 +79,12 @@ export function TabbedBottomDrawer(props: {
                 style={
                     props.isFullWindow
                         ? { height: "100%" }
-                        : // The cap keeps a height restored from a taller window on screen.
-                          { height: panelHeight, maxHeight: "85dvh" }
+                        : // The cap keeps a height restored from a taller window on screen, and
+                          // the shell lowers it while a notification takes space above.
+                          {
+                              height: panelHeight,
+                              maxHeight: "var(--drawer-max-height, 85dvh)",
+                          }
                 }
                 aria-label="Application tools"
                 data-overlay-bottom-panel=""

@@ -26,6 +26,7 @@ use redoor_core::paths::AppPaths;
 use redoor_core::process::{DETACHED_ENV, MANAGED_AGENT_ENV, ProcessSlot};
 use redoor_core::runtime::RuntimeContext;
 use redoor_protocol::identity::BinaryIdentity;
+use redoor_protocol::wire::identity_key::IdentityPublicKey;
 use redoor_protocol::wire::managed::{
     DaemonReport, EnsureFailure, EnsureOutcome, EnsureReport, HolderEnd, MAX_MANAGED_LAUNCH_BYTES,
     ManagedConnect, ManagedLaunch,
@@ -139,6 +140,8 @@ pub(crate) struct ManagedPidMetadata {
     executable: ExecutableIdentity,
     /// Spec hash of the daemon's launch settings.
     spec_hash: String,
+    /// The daemon's identity key, which the report hands to the server.
+    public_key: IdentityPublicKey,
 }
 
 /// The binary and settings the ensure step expects the daemon to run.
@@ -453,6 +456,7 @@ async fn ensure(launch: &ManagedLaunch, paths: &AppPaths) -> Result<DaemonReport
             .binary
             .unwrap_or_else(redoor_core::identity::current_binary_identity),
         spec_hash: managed.spec_hash,
+        public_key: managed.public_key,
     })
 }
 
@@ -710,16 +714,18 @@ async fn serve(context: &RuntimeContext) -> Result<ExitCode> {
     if !try_lock(&file)? {
         bail!("Another daemon of this managed agent is already running");
     }
+    let key = redoor_agent::identity_key(paths).await?;
     let metadata = ManagedPidMetadata {
         process: ProcessPidMetadata::current(),
         install_path: expected.install_path,
         executable: expected.executable,
         spec_hash: expected.spec_hash,
+        public_key: key.public_key(),
     };
     write_pid_record(&mut file, &metadata).await?;
     // Held until return; dropping it removes the record on every path.
     let _pid_file = PidFile::claimed(path, metadata.process.pid, file);
-    let daemon = redoor_agent::ManagedDaemon::prepare(launch, context).await?;
+    let daemon = redoor_agent::ManagedDaemon::prepare(launch, key, context).await?;
     detach_stdio(&paths.process_log_path(ProcessSlot::Agent)?)?;
     install_panic_logging();
     let code = daemon.run().await;
@@ -797,6 +803,7 @@ async fn remove_namespace(paths: &AppPaths) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use redoor_protocol::wire::identity_key::IdentityKey;
 
     /// A binary identity that differs from the test binary's.
     fn other_binary() -> BinaryIdentity {
@@ -836,6 +843,7 @@ mod tests {
                 install_path: expected.install_path,
                 executable: expected.executable,
                 spec_hash: expected.spec_hash,
+                public_key: IdentityKey::from_seed(&[1; 32]).public_key(),
             }),
         }
     }
@@ -926,6 +934,7 @@ mod tests {
             agent_id: redoor_protocol::ids::AgentId::generate(),
             name: "n".to_string(),
             server_url: "ws://localhost:1/api/v1/agent/ws".to_string(),
+            server_key: IdentityKey::from_seed(&[2; 32]).public_key(),
             insecure_tls: false,
             home: None,
             connect: ManagedConnect::Tcp("localhost:1".to_string()),

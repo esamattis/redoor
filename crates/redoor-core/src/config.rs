@@ -31,6 +31,7 @@ pub use local_agent::LocalServerEndpoint;
 
 use crate::logging::LogFormat;
 use redoor_protocol::ids::AgentId;
+use redoor_protocol::wire::identity_key::Fingerprint;
 use redoor_protocol::wire::log::Level;
 
 /// Derives a default agent name from the ssh target by stripping any
@@ -441,6 +442,9 @@ pub struct AgentSection {
     pub server: Option<String>,
     /// Skips server certificate verification, for servers using a self-signed certificate.
     pub insecure_tls: bool,
+    /// Fingerprint the server's identity key must have, instead of trusting the key of the
+    /// first server that accepts the agent.
+    pub server_fingerprint: Option<Fingerprint>,
     /// Registration name; defaults to the hostname.
     pub name: Option<String>,
     /// Directory the UI opens first.
@@ -481,6 +485,8 @@ pub struct RelayConfig {
     pub server: String,
     /// Whether routed TLS certificate verification is intentionally disabled.
     pub insecure: bool,
+    /// Fingerprint the server's identity key must have; passed to the remote agent.
+    pub server_fingerprint: Option<Fingerprint>,
     /// Optional local binary that is uploaded before starting the remote agent.
     pub binary_source: Option<PathBuf>,
     /// Optional remote process namespace; defaults to one derived from the local app and relay ID.
@@ -2271,5 +2277,39 @@ insecure_tls = true
         .expect("agent config should parse");
         // The flag must reach the agent settings; it defaults to verifying certificates.
         assert!(config.agent.is_some_and(|agent| agent.insecure_tls));
+    }
+
+    /// Agents and relays read the fingerprint that verifies even their first connection, and a
+    /// mistyped one fails the config instead of locking the agent out.
+    #[test]
+    fn server_fingerprint_is_read_and_validated() {
+        let parse = |fingerprint: &str| {
+            parse_config_str(
+                Path::new("config.toml"),
+                &format!(
+                    r#"agent_token = "t"
+[agent]
+server = "https://redoor.example.com"
+server_fingerprint = "{fingerprint}"
+
+[[relays]]
+id = "production"
+server = "https://redoor.example.com"
+target = "prod"
+server_fingerprint = "{fingerprint}"
+"#
+                ),
+            )
+        };
+        let fingerprint = "SHA256:If4x36FUomFia/hUBG/SJxt77UtqvkWqWId+9H+XIbk";
+        let config = parse(fingerprint).expect("a complete fingerprint should parse");
+        let agent = config.agent.and_then(|agent| agent.server_fingerprint);
+        // Both roles check the server they are configured for.
+        assert_eq!(agent.expect("agent fingerprint").as_str(), fingerprint);
+        let relay = config.relays[0].server_fingerprint.as_ref();
+        assert_eq!(relay.expect("relay fingerprint").as_str(), fingerprint);
+        let error = parse("SHA256:short").unwrap_err().to_string();
+        // The message names the bad value and the expected form.
+        assert!(error.contains("SHA256:short"), "{error}");
     }
 }

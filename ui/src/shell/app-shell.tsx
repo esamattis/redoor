@@ -19,6 +19,7 @@ import { UserStatePersistToast } from "./user-state-persist-toast.tsx";
 import { VaultDialog } from "#ui/features/vault/vault-dialog.tsx";
 import { useRefreshListener } from "./refresh-listener.ts";
 import { useReloadOnServerBuildChange } from "#ui/features/server/use-reload-on-server-build-change.ts";
+import { AgentApprovalFrame } from "#ui/features/agents/approvals/agent-approval-frame.tsx";
 import { useAgents } from "#ui/features/agents/use-agents.ts";
 import { useBrowserLocation } from "#ui/features/files/use-browser-location.ts";
 import { useTerminalSessionSync } from "#ui/features/terminal/use-terminals.ts";
@@ -56,29 +57,33 @@ export function AppShell() {
             {/* Clipped rather than hidden: an overflow-hidden box can still be scrolled by
                 scrollIntoView and focus, which shifts both side menus off the top of the
                 window whenever anything inside sticks out past the bottom. */}
-            <div className="flex h-dvh overflow-clip bg-canvas">
+            <div className="flex h-dvh flex-col overflow-clip bg-canvas">
                 <ThemeManager />
                 <DocumentTitle />
                 <RouteLoadingIndicator />
-                <UserStatePersistToast />
-                {openPathRequests.toast}
-                <SessionActivity />
-                <VaultDialog />
-                {openFileShortcutDialog}
-                <ApplicationNavigation />
-                <OverlayChromeLayout
-                    isBottomChromeFullWindow={isTerminalFullWindow}
-                    topChrome={<ContextualTopBar />}
-                    bottomChrome={
-                        <ApplicationBottomDrawer
-                            isTerminalFullWindow={isTerminalFullWindow}
-                            onTerminalFullWindowChange={setIsTerminalFullWindow}
-                        />
-                    }
-                >
-                    <Outlet />
-                </OverlayChromeLayout>
-                <AgentNavigation />
+                <AgentApprovalFrame>
+                    <UserStatePersistToast />
+                    {openPathRequests.toast}
+                    <SessionActivity />
+                    <VaultDialog />
+                    {openFileShortcutDialog}
+                    <ApplicationNavigation />
+                    <OverlayChromeLayout
+                        isBottomChromeFullWindow={isTerminalFullWindow}
+                        topChrome={<ContextualTopBar />}
+                        bottomChrome={
+                            <ApplicationBottomDrawer
+                                isTerminalFullWindow={isTerminalFullWindow}
+                                onTerminalFullWindowChange={
+                                    setIsTerminalFullWindow
+                                }
+                            />
+                        }
+                    >
+                        <Outlet />
+                    </OverlayChromeLayout>
+                    <AgentNavigation />
+                </AgentApprovalFrame>
             </div>
         </ShellFileImportHandler>
     );

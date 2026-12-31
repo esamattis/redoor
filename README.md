@@ -130,6 +130,8 @@ agent_token = "secret"
 [agent]
 server = "http://127.0.0.1:7666"
 name = "macbook"
+# Only accept this server; copy the value from the Web UI home page
+# server_fingerprint = "SHA256:..."
 ```
 
 Run it
@@ -141,3 +143,5 @@ redoor agent
 # or install and enable it at startup on Linux
 redoor agent systemd install --start
 ```
+
+A new agent waits until you approve it on the Devices page of the Web UI. Compare the key fingerprint shown there with the output of `redoor agent fingerprint` first. See [Agent trust](docs/config.md#agent-trust).

@@ -1,6 +1,7 @@
 //! Axum HTTP surface: REST handlers, websocket endpoints, MCP, and UI embedding.
 
 pub(crate) mod access;
+mod agent_approvals;
 pub(crate) mod agent_client;
 mod agent_configuration;
 mod agent_helpers;
@@ -12,7 +13,7 @@ mod attach_bridge;
 pub(crate) mod auth;
 mod auth_me;
 mod cli_logins;
-mod client_address;
+pub(crate) mod client_address;
 mod copy;
 mod diffs;
 mod editor_buffers;

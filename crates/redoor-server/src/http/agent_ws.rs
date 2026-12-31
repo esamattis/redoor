@@ -21,6 +21,7 @@ use redoor_protocol::wire::agent_auth::{
 use redoor_protocol::wire::handshake::{
     AGENT_VERSION_HEADER, PROTOCOL, ProtocolMismatchResponse, offered_protocols,
 };
+use redoor_protocol::wire::identity_key::{SERVER_KEY_HEADER, SERVER_SIGNATURE_HEADER};
 use redoor_protocol::wire::log::Level;
 
 use super::client_address::ClientAddress;
@@ -121,7 +122,8 @@ fn protocol_mismatch(
 /// `401` when the request does not prove any
 /// user's agent token (checked first, so unauthenticated clients cannot fill mismatch lists),
 /// `426` for a missing or unknown protocol, otherwise the upgrade echoing [`PROTOCOL`] with
-/// the server's nonce and its proof of the owning user's token.
+/// the server's nonce, its proof of the owning user's token, its identity key and its signature
+/// over the handshake.
 pub(crate) async fn agent_websocket_handler(
     ws: WebSocketUpgrade,
     remote: ClientAddress,
@@ -151,6 +153,12 @@ pub(crate) async fn agent_websocket_handler(
     let watchdog_registry = state.watchdog_registry;
     let terminals = state.terminals;
     let timeouts = state.runtime.ws_timeouts;
+    let approvals = state.agent_approvals;
+    let server_key = state.identity_key.public_key();
+    let handshake = actors::session::ServerHandshake {
+        nonces: nonces.clone(),
+        server_key,
+    };
     let mut response = ws
         .protocols([PROTOCOL])
         .max_message_size(MAX_AGENT_MESSAGE_SIZE)
@@ -166,6 +174,9 @@ pub(crate) async fn agent_websocket_handler(
                     terminals,
                     timeouts,
                     hello_proof,
+                    handshake,
+                    remote,
+                    approvals,
                 },
             )
         })
@@ -176,10 +187,15 @@ pub(crate) async fn agent_websocket_handler(
         SERVER_PROOF_HEADER,
         hex_header(key.server_proof(&nonces).as_str()),
     );
+    answer.insert(SERVER_KEY_HEADER, hex_header(&server_key.to_string()));
+    answer.insert(
+        SERVER_SIGNATURE_HEADER,
+        hex_header(&state.identity_key.sign_as_server(&nonces)),
+    );
     response
 }
 
-/// Converts a nonce or proof, which the handshake always encodes as hex, into a header value.
+/// Converts a nonce, proof, key or signature, which the handshake always encodes as hex, into a header value.
 fn hex_header(hex: &str) -> HeaderValue {
     HeaderValue::from_str(hex).expect("hex is a valid header value")
 }
@@ -247,13 +263,13 @@ mod tests {
         let mut headers = HeaderMap::new();
         headers.insert(
             header::SEC_WEBSOCKET_PROTOCOL,
-            HeaderValue::from_static("redoor.v6, redoor.v7"),
+            HeaderValue::from_static("redoor.v7, redoor.v8"),
         );
         // An agent may offer older protocols too; the server picks its own.
         assert!(offers_protocol(&headers));
         headers.insert(
             header::SEC_WEBSOCKET_PROTOCOL,
-            HeaderValue::from_static("redoor.v8"),
+            HeaderValue::from_static("redoor.v9"),
         );
         // A different version alone must be refused.
         assert!(!offers_protocol(&headers));

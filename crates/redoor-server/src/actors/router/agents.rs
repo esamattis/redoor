@@ -15,6 +15,7 @@ use crate::workspaces::AgentKey;
 use redoor_core::log;
 use redoor_protocol::wire::command::Command;
 use redoor_protocol::wire::handshake::RejectReason;
+use redoor_protocol::wire::identity_key::IdentityPublicKey;
 use redoor_protocol::wire::log::Level;
 use redoor_protocol::wire::policy::CancelScope;
 use redoor_protocol::wire::policy::CommandLane;
@@ -62,6 +63,7 @@ impl AgentConnection {
             owner: request.owner,
             agent_id: request.agent_id,
             agent_name: request.agent_name,
+            public_key: request.public_key,
             socket_id: request.socket_id,
             lanes: request.lanes,
             connected_at: UnixTimestampSeconds::new(jiff::Timestamp::now().as_second()),
@@ -174,13 +176,11 @@ pub(crate) enum CancelDelivery {
 
 /// Why a `hello`'s identity is unacceptable, if it is; ids must be in the device id format
 /// and names must follow the name rules, or stored references and lookups would break.
-fn invalid_identity(request: &RegisterAgentRequest) -> Option<String> {
-    if !request.agent_id.is_valid() {
-        return Some(
-            redoor_protocol::ids::InvalidAgentId(request.agent_id.to_string()).to_string(),
-        );
+pub(crate) fn invalid_identity(agent_id: &AgentId, agent_name: &str) -> Option<String> {
+    if !agent_id.is_valid() {
+        return Some(redoor_protocol::ids::InvalidAgentId(agent_id.to_string()).to_string());
     }
-    redoor_protocol::ids::validate_device_name(&request.agent_name)
+    redoor_protocol::ids::validate_device_name(agent_name)
         .err()
         .map(|error| error.to_string())
 }
@@ -281,9 +281,9 @@ impl RouterState {
     /// Registers a connected agent, replacing an existing connection of the same agent within
     /// the same user's workspace.
     pub(crate) fn register_agent(&mut self, request: RegisterAgentRequest) {
-        // The token was validated during the websocket upgrade, so takeover here is only
-        // reachable with a valid per-user agent_token.
-        if let Some(message) = invalid_identity(&request) {
+        // The session has checked the agent's key against the user's approvals or the managed
+        // device's reported key, so a takeover here is one by the same key.
+        if let Some(message) = invalid_identity(&request.agent_id, &request.agent_name) {
             log!(
                 Level::Warning,
                 "Rejecting agent with an invalid identity: owner={}, agent_name={}, agent_id={}, reason={}",
@@ -454,30 +454,66 @@ impl RouterState {
     /// connection `socket_id`; the daemon exits and the next ensure step starts the expected
     /// one.
     pub(crate) fn supersede_managed_connection(&mut self, agent: AgentKey, socket_id: SocketId) {
-        let is_current = self
-            .agents
-            .by_id
-            .get(&agent)
-            .is_some_and(|connection| connection.socket_id == socket_id);
-        if !is_current {
+        self.refuse_connection(
+            &agent,
+            |connection| connection.socket_id == socket_id,
+            RejectReason::Superseded,
+            "This daemon's build or settings differ from the daemon the server started; it is being replaced",
+            AgentConnectionStatus::Starting,
+        );
+    }
+
+    /// Ends the current connection of `agent` when it uses `public_key`, whose approval is
+    /// gone; the agent then asks for approval again.
+    pub(crate) fn refuse_agent_key(
+        &mut self,
+        agent: &AgentKey,
+        public_key: &IdentityPublicKey,
+        reason: RejectReason,
+        message: &str,
+    ) {
+        self.refuse_connection(
+            agent,
+            |connection| connection.public_key == *public_key,
+            reason,
+            message,
+            AgentConnectionStatus::Disconnected,
+        );
+    }
+
+    /// Ends the accepted connection of `agent` with `rejected` when it `is_refused`; the
+    /// session closes the socket once the frame is written. `status` is what the inventory
+    /// shows afterwards.
+    fn refuse_connection(
+        &mut self,
+        agent: &AgentKey,
+        is_refused: impl Fn(&AgentConnection) -> bool,
+        reason: RejectReason,
+        message: &str,
+        status: AgentConnectionStatus,
+    ) {
+        if !self.agents.by_id.get(agent).is_some_and(is_refused) {
             return;
         }
-        let Some(connection) = self.agents.by_id.remove(&agent) else {
+        let Some(connection) = self.agents.by_id.remove(agent) else {
             return;
         };
         log!(
             Level::Warning,
-            "Superseding managed agent connection: agent={}, socket_id={}",
+            "Ending an agent connection: agent={}, socket_id={}, reason={:?}",
             agent,
-            socket_id
+            connection.socket_id,
+            reason
         );
-        let _ = connection.send_priority_message(ServerToAgent::Rejected {
-            reason: RejectReason::Superseded,
-            message: "This daemon's build or settings differ from the daemon the server started; it is being replaced".to_string(),
+        // Waits for a slot when the lane is full, because the frame is also what makes the
+        // session close the socket.
+        let _ = connection.lanes.queue_priority(ServerToAgent::Rejected {
+            reason,
+            message: message.to_string(),
         });
-        self.forget_connection(&agent);
-        if let Some(known) = self.agents.known_by_id.get_mut(&agent) {
-            known.status = AgentConnectionStatus::Starting;
+        self.forget_connection(agent);
+        if let Some(known) = self.agents.known_by_id.get_mut(agent) {
+            known.status = status;
         }
         self.notify_agents_changed(agent.owner());
         self.release_connection(connection, None);
@@ -1124,6 +1160,48 @@ mod tests {
                 .agents
                 .is_current_session(&agent_id, &replacement_socket)
         );
+        state.ui.refresh_check_task.abort();
+    }
+
+    /// Losing an approval ends exactly the connection that used it, so a removal that arrives
+    /// late cannot hit the device's new key.
+    #[tokio::test]
+    async fn refused_key_ends_only_its_own_connection() {
+        use redoor_protocol::wire::identity_key::IdentityKey;
+        let mut state = test_state();
+        let agent_id = test_key("agent");
+        let (lanes, mut receivers) = ControlLanes::bounded(4, 4);
+        let request = RegisterAgentRequest::for_test(
+            agent_id.owner(),
+            &agent_id.id,
+            lanes,
+            super::super::streams::ConnectionStreams::new(agent_id.clone()),
+        );
+        let key = request.public_key;
+        state.register_agent(request);
+        let other = IdentityKey::from_seed(&[9; 32]).public_key();
+        let refuse = |state: &mut RouterState, key: &IdentityPublicKey| {
+            state.refuse_agent_key(&agent_id, key, RejectReason::PendingApproval, "removed");
+        };
+        refuse(&mut state, &other);
+        // The device runs with another key, which is still approved.
+        assert!(state.agents.by_id.contains_key(&agent_id));
+        refuse(&mut state, &key);
+        assert!(!state.agents.by_id.contains_key(&agent_id));
+        // The device stays listed, as one that is offline.
+        assert_eq!(
+            state.agents.known_by_id[&agent_id].status,
+            AgentConnectionStatus::Disconnected
+        );
+        let frames: Vec<_> = std::iter::from_fn(|| receivers.priority.try_recv().ok()).collect();
+        // The agent learns why, so it asks for approval instead of reporting a lost network.
+        assert!(matches!(
+            frames.last(),
+            Some(ServerToAgent::Rejected {
+                reason: RejectReason::PendingApproval,
+                ..
+            })
+        ));
         state.ui.refresh_check_task.abort();
     }
 

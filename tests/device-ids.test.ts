@@ -46,6 +46,7 @@ import {
     waitForPort,
     waitForValue,
 } from "./test-utils";
+import { approveAgent } from "./agent-approval-utils";
 
 const processes = new ProcessManager();
 
@@ -111,6 +112,8 @@ async function spawnStandalone(options: {
     root: string;
     appName?: string;
     log?: string;
+    /** False to let the agent create its own identity; the user then approves it. */
+    approved?: boolean;
 }): Promise<number> {
     const ready = waitForAgentReady(serverProcess(), options.name, 15_000);
 
@@ -121,7 +124,12 @@ async function spawnStandalone(options: {
         home: options.root,
         appName: options.appName,
         log: options.log,
+        approved: options.approved,
     });
+
+    if (options.approved === false) {
+        await approveAgent(api, options.name);
+    }
 
     await ready;
 
@@ -824,7 +832,8 @@ describe("Standalone agent ids", () => {
         removeAgentDataDir(appName);
         onTestFinished(() => removeAgentDataDir(appName));
 
-        let pid = await spawnStandalone({ name, root, appName });
+        const standalone = { name, root, appName, approved: false };
+        let pid = await spawnStandalone(standalone);
         const first = await waitForConnected(name);
 
         // The agent created its own id and stored it in its data directory.
@@ -846,7 +855,8 @@ describe("Standalone agent ids", () => {
 
         await processes.killAndWait(pid);
         rmSync(idFile);
-        pid = await spawnStandalone({ name, root, appName });
+        // A new device needs its user's approval, also with the old key.
+        pid = await spawnStandalone(standalone);
 
         const fresh = await waitForValue({
             description: "the agent to register with a new id",
@@ -895,6 +905,10 @@ describe("Standalone agent ids", () => {
         copyFileSync(
             join(agentDataDir(originalApp), "agent-id"),
             join(agentDataDir(cloneApp), "agent-id"),
+        );
+        copyFileSync(
+            join(agentDataDir(originalApp), "agent-identity-key"),
+            join(agentDataDir(cloneApp), "agent-identity-key"),
         );
 
         const clonePid = processes.spawnAgent({

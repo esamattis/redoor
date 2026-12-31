@@ -29,6 +29,18 @@ An ID may contain ASCII letters, numbers, `.`, `_`, and `-`. It identifies local
 
 `agent_app_name` isolates the remote agent's PID and data files. When omitted, it defaults to `<local-app-name>-relay-<relay-id>`, allowing multiple relays to run concurrently on the same SSH host. Explicit values use the same validation as `--app-name`.
 
+## Approval and server identity
+
+The remote agent of a relay is an agent the server did not start itself, so you approve it once on the Devices page, like a standalone agent. Its SSH session stays up while it waits. Its key and the pinned server are stored on the SSH host, in the data directory of `agent_app_name`. Print the fingerprint there to compare it before approving; use the managed install path if `redoor` is not on the host's `PATH`:
+
+```bash
+redoor --app-name redoor-production-agent agent fingerprint
+```
+
+Set `server_fingerprint = "SHA256:..."` in the `[[relays]]` entry to verify the server on the first connection too. The value is shown on the UI home page. Without it, the remote agent remembers the first server that accepts it. If that server gets a new identity key, run `redoor --app-name redoor-production-agent agent forget-server` on the SSH host.
+
+See [Agent trust](config.md#agent-trust) for how approvals work and what they do not protect against.
+
 ## Lifecycle
 
 Start one relay in the foreground:

@@ -40,7 +40,7 @@ volumes:
   redoor-home:
 ```
 
-The named volume preserves server state, logs, cached agent binaries, and SSH files across container replacement. For reproducible deployments, replace `latest` with a specific release version.
+The named volume preserves server state, logs, cached agent binaries, and SSH files across container replacement. It also holds the server's identity key, `/home/redoor/.local/share/redoor/server-identity-key`. If you delete the volume, standalone agents and relays refuse the new server until you run `redoor agent forget-server` on each device, so include the volume in your backups. For reproducible deployments, replace `latest` with a specific release version.
 
 Start the server in the background:
 

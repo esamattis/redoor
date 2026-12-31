@@ -1,5 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { writeApprovedDecisions } from "./test-agent-identities.ts";
 
 /** One managed local agent record written into `<user_dir>/agents.json`. */
 export type SeededLocalAgent = {
@@ -36,7 +37,8 @@ export function serverDataDir(home: string, appName: string): string {
 
 /**
  * Seeds a layout-version 2 user workspace (`layout-version`, `account.json`, and optional
- * `agents.json`) under `home` so test servers start with known accounts and devices.
+ * `agents.json`) under `home` so test servers start with known accounts and devices. The
+ * identities test agents use are approved unless `approveTestAgents` is false.
  */
 export function seedUserWorkspace(options: {
     home: string;
@@ -44,6 +46,7 @@ export function seedUserWorkspace(options: {
     username: string;
     agentToken: string;
     agents?: SeededAgentEntry[];
+    approveTestAgents?: boolean;
 }): string {
     const dataDir = serverDataDir(options.home, options.appName);
     const usersDir = join(dataDir, "users");
@@ -72,6 +75,10 @@ export function seedUserWorkspace(options: {
             JSON.stringify({ version: 1, agents: options.agents }, null, 2),
             { mode: 0o600 },
         );
+    }
+
+    if (options.approveTestAgents !== false) {
+        writeApprovedDecisions(userDir);
     }
 
     return userDir;

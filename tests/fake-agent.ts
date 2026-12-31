@@ -1,4 +1,10 @@
-import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import {
+    createHmac,
+    createPublicKey,
+    randomBytes,
+    timingSafeEqual,
+    verify,
+} from "node:crypto";
 import type { IncomingMessage } from "node:http";
 
 import WebSocket from "ws";
@@ -6,13 +12,22 @@ import { z } from "zod";
 
 import type { BinaryIdentity } from "#bindings";
 import {
-    generateDeviceId,
+    agentIdentity,
+    signHandshake,
+    takeApprovedIdentity,
+} from "./test-agent-identities";
+import type { AgentIdentity } from "./test-agent-identities";
+import {
     TEST_AGENT_TOKEN,
+    TEST_PASSWORD,
+    TEST_USERNAME,
     webSocketDataToString,
 } from "./test-utils";
+import { approveAgent } from "./agent-approval-utils";
+import { ApiClient } from "#ui/api/api-client.ts";
 
 /** Subprotocol of the agent websocket that this helper speaks. */
-export const AGENT_PROTOCOL = "redoor.v7";
+export const AGENT_PROTOCOL = "redoor.v8";
 
 /** Path of the single agent websocket endpoint. */
 export const AGENT_WS_PATH = "/api/v1/agent/ws";
@@ -42,15 +57,28 @@ function responseHeader(response: IncomingMessage, name: string): string {
     return z.string().catch("").parse(response.headers[name]);
 }
 
+/** What both sides know after the upgrade; the `hello` proves it back. */
+export type Handshake = {
+    /** Proof of the token over both nonces. */
+    helloProof: string;
+    agentNonce: string;
+    serverNonce: string;
+    /** The server's identity key in hex. */
+    serverKey: string;
+};
+
+/** DER bytes in front of a raw ed25519 public key. */
+const SPKI_ED25519_PREFIX = Buffer.from("302a300506032b6570032100", "hex");
+
 /**
- * Checks the server's proof of the token in its upgrade answer, like the real agent does, and
- * returns the proof the `hello` must carry.
+ * Checks the server's proofs of the token and of its identity key in its upgrade answer, like
+ * the real agent does, and returns what the `hello` must be built from.
  */
-function helloProofForAnswer(
+function verifiedHandshake(
     response: IncomingMessage,
     token: string,
     agentNonce: string,
-): string {
+): Handshake {
     const serverNonce = responseHeader(response, "x-redoor-server-nonce");
 
     const expected = Buffer.from(
@@ -68,7 +96,40 @@ function helloProofForAnswer(
         throw new Error("the server did not prove it knows the agent token");
     }
 
-    return tokenProof(token, "redoor agent hello", [agentNonce, serverNonce]);
+    const serverKey = responseHeader(response, "x-redoor-server-key");
+
+    const signed = verify(
+        null,
+        Buffer.from(
+            ["redoor server identity", agentNonce, serverNonce].join("\n"),
+        ),
+        createPublicKey({
+            key: Buffer.concat([
+                SPKI_ED25519_PREFIX,
+                Buffer.from(serverKey, "hex"),
+            ]),
+            format: "der",
+            type: "spki",
+        }),
+        Buffer.from(
+            responseHeader(response, "x-redoor-server-signature"),
+            "hex",
+        ),
+    );
+
+    if (!signed) {
+        throw new Error("the server did not prove its identity key");
+    }
+
+    return {
+        helloProof: tokenProof(token, "redoor agent hello", [
+            agentNonce,
+            serverNonce,
+        ]),
+        agentNonce,
+        serverNonce,
+        serverKey,
+    };
 }
 
 /** Every control frame is a JSON object tagged by `type`. */
@@ -131,15 +192,14 @@ export type UpgradeOutcome =
     | {
           kind: "open";
           socket: WebSocket;
-          /** Proof of the token over both nonces, which the `hello` must carry. */
-          helloProof: string;
+          handshake: Handshake;
       }
     | { kind: "refused"; status: number; body: string };
 
 /**
  * Attempts one agent websocket upgrade and reports either the open socket or the HTTP answer
  * that refused it, so tests can assert on `401` and `426` without a socket ever existing.
- * An accepted upgrade must prove the token back, as the real agent requires.
+ * An accepted upgrade must prove the token and the server's key, as the real agent requires.
  */
 export async function upgradeAgentSocket(
     options: UpgradeOptions,
@@ -175,11 +235,11 @@ export async function upgradeAgentSocket(
     });
 
     return new Promise<UpgradeOutcome>((resolve, reject) => {
-        let helloProof = "";
+        let handshake: Handshake | undefined;
 
         socket.once("upgrade", (response) => {
             try {
-                helloProof = helloProofForAnswer(
+                handshake = verifiedHandshake(
                     response,
                     token ?? "",
                     agentNonce,
@@ -189,9 +249,12 @@ export async function upgradeAgentSocket(
                 reject(error);
             }
         });
-        socket.once("open", () =>
-            resolve({ kind: "open", socket, helloProof }),
-        );
+        socket.once("open", () => {
+            // Missing only when the handshake failed, which has rejected already.
+            if (handshake !== undefined) {
+                resolve({ kind: "open", socket, handshake });
+            }
+        });
         socket.once("unexpected-response", (_request, response) => {
             const chunks: Buffer[] = [];
             response.on("data", (chunk: Buffer) => chunks.push(chunk));
@@ -212,10 +275,15 @@ export type HelloOptions = {
     /** Display name; the router requires it to be unique and not in the id format. */
     agentName: string;
     /**
-     * Device id sent in `hello`; a fresh valid id when omitted. Tests pass one to reconnect as
-     * the same device or to send a malformed id on purpose.
+     * Device id sent in `hello`, with a key that is always the same for one id. Tests pass one
+     * to reconnect as the same device or to send a malformed id on purpose. An identity the
+     * seeded servers have approved when omitted.
      */
     agentId?: string;
+    /** Id and key to use instead, for tests about keys. */
+    identity?: AgentIdentity;
+    /** Sent by managed daemons; tests pass it to pose as one. */
+    specHash?: string;
     os?: string;
     arch?: string;
     hostname?: string;
@@ -233,6 +301,9 @@ export type HelloFrame = {
     agent_id: string;
     agent_name: string;
     token_proof: string;
+    agent_key: string;
+    agent_signature: string;
+    spec_hash?: string;
     os: string;
     arch: string;
     hostname: string;
@@ -246,19 +317,35 @@ export type HelloFrame = {
     supports_move_to_trash: boolean;
 };
 
+/** The identity a fake agent with these options uses. */
+function identityOf(options: HelloOptions): AgentIdentity {
+    if (options.identity !== undefined) {
+        return options.identity;
+    }
+
+    return options.agentId === undefined
+        ? takeApprovedIdentity()
+        : agentIdentity(options.agentId, options.agentId);
+}
+
 /**
- * Builds the `hello` frame for one fake agent identity, finishing the token proof with the
- * `helloProof` of its upgrade.
+ * Builds the `hello` frame for one fake agent identity, proving the token and the agent's key
+ * for the `handshake` of its upgrade.
  */
 export function helloFrame(
     options: HelloOptions,
-    helloProof: string,
+    handshake: Handshake,
 ): HelloFrame {
+    const identity = identityOf(options);
+
     return {
         type: "hello",
-        agent_id: options.agentId ?? generateDeviceId(),
+        agent_id: identity.agentId,
         agent_name: options.agentName,
-        token_proof: helloProof,
+        token_proof: handshake.helloProof,
+        agent_key: identity.publicKey,
+        agent_signature: signHandshake(identity, handshake),
+        spec_hash: options.specHash,
         os: options.os ?? "linux",
         arch: options.arch ?? "x86_64",
         hostname: options.hostname ?? "fake-host",
@@ -293,7 +380,13 @@ export class FakeAgentRejectedError extends Error {
 
 /** Settings for a fully connected fake agent. */
 export type FakeAgentOptions = HelloOptions &
-    Omit<UpgradeOptions, "path" | "protocols">;
+    Omit<UpgradeOptions, "path" | "protocols"> & {
+        /**
+         * False to get the `pending_approval` rejection of an unknown agent. By default the
+         * test user approves it, as for a device of their own.
+         */
+        approve?: boolean;
+    };
 
 /** One queued control frame consumer. */
 type FrameWaiter = {
@@ -347,6 +440,32 @@ export class FakeAgent {
      * the server refuses the hello.
      */
     static async connect(options: FakeAgentOptions): Promise<FakeAgent> {
+        const settled = { ...options, identity: identityOf(options) };
+
+        try {
+            return await FakeAgent.connectOnce(settled);
+        } catch (error) {
+            const waits =
+                error instanceof FakeAgentRejectedError &&
+                error.reason === "pending_approval";
+
+            if (!waits || options.approve === false) {
+                throw error;
+            }
+        }
+
+        const api = new ApiClient(`http://127.0.0.1:${options.serverPort}`);
+        await api.login(TEST_USERNAME, TEST_PASSWORD, "hour");
+        await approveAgent(api, options.agentName);
+        await api.logout();
+
+        return FakeAgent.connectOnce(settled);
+    }
+
+    /** One connection attempt with a fixed identity. */
+    private static async connectOnce(
+        options: FakeAgentOptions & { identity: AgentIdentity },
+    ): Promise<FakeAgent> {
         const outcome = await upgradeAgentSocket(options);
 
         if (outcome.kind === "refused") {
@@ -355,11 +474,13 @@ export class FakeAgent {
             );
         }
 
-        const agentId = options.agentId ?? generateDeviceId();
+        const agent = new FakeAgent(
+            options.identity.agentId,
+            options.agentName,
+            outcome.socket,
+        );
 
-        const agent = new FakeAgent(agentId, options.agentName, outcome.socket);
-
-        agent.send(helloFrame({ ...options, agentId }, outcome.helloProof));
+        agent.send(helloFrame(options, outcome.handshake));
 
         const answer = await agent.waitForFrame(
             (frame) => frame.type === "welcome" || frame.type === "rejected",

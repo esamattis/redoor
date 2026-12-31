@@ -159,6 +159,26 @@ pub(crate) fn build_app(server_state: ServerState) -> Router {
         )
         .route("/api/v1/server", get(server_info_handler))
         .route(
+            "/api/v1/agent-approvals",
+            get(super::agent_approvals::list_handler),
+        )
+        .route(
+            "/api/v1/agent-approvals/{id}",
+            axum::routing::delete(super::agent_approvals::remove_handler),
+        )
+        .route(
+            "/api/v1/agent-approvals/{id}/approve",
+            post(super::agent_approvals::approve_handler),
+        )
+        .route(
+            "/api/v1/agent-approvals/{id}/deny",
+            post(super::agent_approvals::deny_handler),
+        )
+        .route(
+            "/api/v1/agent-token/rotate",
+            post(super::agent_approvals::rotate_token_handler),
+        )
+        .route(
             "/api/v1/agents/{agent}/exec",
             post(super::exec::exec_handler),
         )

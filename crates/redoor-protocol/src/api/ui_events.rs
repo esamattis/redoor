@@ -10,6 +10,8 @@ use specta::Type;
 pub enum UiEvent {
     /// Agent inventory changed and agent-dependent route data may need reloading.
     AgentsChanged,
+    /// An agent started or stopped waiting for approval, or a stored decision changed.
+    AgentApprovalsChanged,
     /// Filesystem state changed and the active route may need reloading.
     RoutesChanged,
     /// Transfer progress changed without requiring unrelated route loaders to rerun.

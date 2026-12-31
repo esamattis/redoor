@@ -24,6 +24,7 @@ use super::shell::path_word;
 use super::transport::{STREAM_FORWARD_FAILURE, SshHost, SshRunOptions};
 use super::{ManagedSshDevice, ProvisionContext, ProvisionError, SessionSockets};
 use crate::watchdog::{ManagedSession, ProvisioningStatusSink};
+use redoor_protocol::wire::identity_key::Fingerprint;
 use redoor_protocol::wire::managed::{ManagedConnect, ManagedLaunch};
 use tokio::io::AsyncWriteExt;
 
@@ -96,6 +97,8 @@ pub(super) struct RelayOptions<'a> {
     pub(super) remote_bin: Option<&'a str>,
     /// Directory the UI opens first, passed to the agent with `--home`.
     pub(super) home: Option<&'a str>,
+    /// Fingerprint the agent requires of the server, passed with `--server-fingerprint`.
+    pub(super) server_fingerprint: Option<&'a Fingerprint>,
 }
 
 /// Resolved values for one SSH-backed agent: the prepared host and the
@@ -116,6 +119,8 @@ pub(super) struct PreparedSshBackedAgent {
     pub(super) remote_bin: String,
     /// Directory the UI opens first, when configured; expanded like `remote_bin`.
     pub(super) home: Option<String>,
+    /// Fingerprint the agent requires of the server, when the relay config names one.
+    pub(super) server_fingerprint: Option<Fingerprint>,
     /// Where the reverse tunnel ends.
     pub(super) destination: TunnelDestination,
     /// SSH options shared by every launch (secret env, log file, stderr routing).
@@ -246,6 +251,10 @@ impl PreparedSshBackedAgent {
             "--agent-id".to_string(),
             self.agent_id.to_string(),
         ];
+        if let Some(fingerprint) = &self.server_fingerprint {
+            remote_argv.push("--server-fingerprint".to_string());
+            remote_argv.push(fingerprint.to_string());
+        }
         if let Some(server) = &self.secure_server {
             remote_argv.push("--connect-address".to_string());
             remote_argv.push(format!("localhost:{remote_port}"));
@@ -457,6 +466,7 @@ impl Preparation<'_> {
                 .unwrap_or_else(|| self.provision.app_name.clone()),
             remote_bin: self.requested_remote_bin(),
             home: self.relay.home.map(str::to_string),
+            server_fingerprint: self.relay.server_fingerprint.cloned(),
             destination: self.destination.clone(),
             random_remote_port: RandomRemotePort::default(),
             secure_server: self.secure_server.clone(),
@@ -711,6 +721,7 @@ fn is_stream_forward_failure(result: &Result<ManagedSession, ProvisionError>) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+    use redoor_protocol::wire::identity_key::IdentityKey;
 
     /// Verifies cloned prepared-agent state cannot immediately reuse the port
     /// selected by another launcher attempt.
@@ -751,6 +762,7 @@ mod tests {
             app_name: "redoor".to_string(),
             remote_bin: "/tmp/redoor".to_string(),
             home: None,
+            server_fingerprint: Some(IdentityKey::from_seed(&[1; 32]).public_key().fingerprint()),
             destination: TunnelDestination {
                 host: "redoor.example".to_string(),
                 port: 443,
@@ -774,6 +786,11 @@ mod tests {
         );
         // SSH channel EOF must stop the remote process instead of leaving its PID lock held.
         assert!(argv.iter().any(|value| value == "--exit-on-stdin-eof"));
+        let fingerprint = argv
+            .iter()
+            .position(|value| value == "--server-fingerprint");
+        // The remote agent has no config file, so the relay's fingerprint must reach it here.
+        assert!(fingerprint.is_some_and(|index| argv[index + 1].starts_with("SHA256:")));
         assert!(!argv.iter().any(|value| value == "--connect-address"));
         assert!(!argv.iter().any(|value| value == "--insecure-tls"));
     }
@@ -826,6 +843,7 @@ mod tests {
         assert_eq!(tunnel_options.reverse_forwards.len(), 1);
 
         let mut launch = ManagedLaunch {
+            server_key: IdentityKey::from_seed(&[1; 32]).public_key(),
             token: "secret-token".to_string(),
             agent_id: AgentId::generate(),
             name: "remote".to_string(),

@@ -27,6 +27,7 @@ import {
     waitForLogMessage,
     waitForValue,
 } from "./test-utils";
+import { approveAgent } from "./agent-approval-utils";
 
 const AGENT_NAME = "test-agent";
 
@@ -1213,6 +1214,8 @@ describe("Agents API", () => {
             agentId: deviceId,
             cwd: firstAgentCwd,
         });
+
+        await approveAgent(apiClient, DUPLICATE_AGENT_NAME);
 
         const firstAgent = processManager.getProcess(firstAgentPid);
         // Verify first agent was spawned successfully

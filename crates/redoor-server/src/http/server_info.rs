@@ -36,6 +36,7 @@ pub(crate) async fn server_info_handler(
         Json(ServerInfoResponse {
             app_name: state.runtime.paths.app_name().to_string(),
             agent_token,
+            server_fingerprint: state.identity_key.public_key().fingerprint().to_string(),
             config_path: state.config_path.display().to_string(),
             user_state_path: user_state_path.display().to_string(),
             self_signed_tls: state.self_signed_tls,

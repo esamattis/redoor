@@ -670,6 +670,13 @@ describe("Route access table", () => {
         const routes: [string, string][] = [
             ["GET", "/api/v1/protocol-mismatches"],
             ["GET", "/api/v1/server"],
+            // Approving agents would let a token add devices, and rotating the agent token
+            // would lock the user's own devices out.
+            ["GET", "/api/v1/agent-approvals"],
+            ["POST", `/api/v1/agent-approvals/${someId}/approve`],
+            ["POST", `/api/v1/agent-approvals/${someId}/deny`],
+            ["DELETE", `/api/v1/agent-approvals/${someId}`],
+            ["POST", "/api/v1/agent-token/rotate"],
             ["GET", "/api/v1/server/logging-level"],
             ["PUT", "/api/v1/server/logging-level"],
             ["POST", "/api/v1/server/restart"],

@@ -9,6 +9,7 @@
 
 use crate::identity::BinaryIdentity;
 use crate::ids::AgentId;
+use crate::wire::identity_key::IdentityPublicKey;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -23,6 +24,9 @@ pub const MAX_MANAGED_LAUNCH_BYTES: usize = 16 * 1024;
 pub struct ManagedLaunch {
     /// Shared agent token. Never written to disk; the spec hash only covers its fingerprint.
     pub token: String,
+    /// The server's identity key. The payload reaches the device over the authenticated SSH or
+    /// local channel, so the daemon knows the real server before its first connection.
+    pub server_key: IdentityPublicKey,
     /// Device id the server owns for this entry.
     pub agent_id: AgentId,
     /// Registration name.
@@ -64,6 +68,7 @@ pub enum ManagedConnect {
 #[derive(Serialize)]
 struct SpecFields<'a> {
     token_fingerprint: String,
+    server_key: &'a IdentityPublicKey,
     agent_id: &'a AgentId,
     name: &'a str,
     server_url: &'a str,
@@ -92,12 +97,13 @@ impl ManagedLaunch {
     /// Hash of every setting the running daemon depends on.
     ///
     /// A daemon is kept only when its hash equals the new payload's, so any change (a new
-    /// name, home, server port or token) restarts it. The token enters only as a SHA-256
+    /// name, home, server port, server key or token) restarts it. The token enters only as a SHA-256
     /// fingerprint, because the hash is written to the daemon's PID file and sent in `hello`.
     /// `replace` and `server_connected` describe the request, not the daemon, and are left out.
     pub fn spec_hash(&self) -> String {
         let fields = SpecFields {
             token_fingerprint: super::agent_auth::to_hex(&Sha256::digest(self.token.as_bytes())),
+            server_key: &self.server_key,
             agent_id: &self.agent_id,
             name: &self.name,
             server_url: &self.server_url,
@@ -145,6 +151,9 @@ pub struct DaemonReport {
     pub binary: BinaryIdentity,
     /// Spec hash of the running daemon, compared with the one its `hello` carries.
     pub spec_hash: String,
+    /// Identity key of the running daemon. It comes back over the channel that started the
+    /// daemon, so the server can accept this key for the device without asking a user.
+    pub public_key: IdentityPublicKey,
 }
 
 /// Why no daemon runs after the ensure step.
@@ -183,11 +192,13 @@ pub enum HolderEnd {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::wire::identity_key::IdentityKey;
 
     /// A representative payload for the hashing and parsing tests.
     fn launch() -> ManagedLaunch {
         ManagedLaunch {
             token: "secret-token".to_string(),
+            server_key: IdentityKey::from_seed(&[1; 32]).public_key(),
             agent_id: AgentId::parse("dev_aaaaaaaaaaaaaaaaaaaa").unwrap(),
             name: "box".to_string(),
             server_url: "ws://localhost:7666/api/v1/agent/ws".to_string(),
@@ -250,6 +261,10 @@ mod tests {
         moved.connect = ManagedConnect::Tcp("localhost:7666".to_string());
         // A changed endpoint means the old daemon would connect to nothing.
         assert_ne!(moved.spec_hash(), base);
+        let mut other_server = launch();
+        other_server.server_key = IdentityKey::from_seed(&[2; 32]).public_key();
+        // The daemon only trusts the server key it was started with.
+        assert_ne!(other_server.spec_hash(), base);
         let mut renamed = launch();
         renamed.home = None;
         assert_ne!(renamed.spec_hash(), base);

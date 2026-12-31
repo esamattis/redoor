@@ -84,13 +84,13 @@ self_signed = true
 
 The self-signed certificate and its key are stored in `~/.local/share/redoor/tls/` (`self-signed-cert.pem`, `self-signed-key.pem`). It is valid for `localhost`, `127.0.0.1`, `::1`, the hostname, a specific `bind` address and the primary LAN address, for 825 days, and is replaced automatically when it expires within 30 days or a file is missing. Delete both files and restart to create a new one, for example after changing the hostname. The server log shows its SHA-256 fingerprint, so you can check it against the one your browser shows before accepting the warning.
 
-Browsers warn about a self-signed certificate until you accept it. The [remote CLI](remote-cli.md#servers-with-a-self-signed-certificate) logs in with `redoor remote login --insecure-tls`. Standalone agents must be told to skip verification with `insecure_tls = true` in `[agent]` (or `--insecure-tls`); the agent config shown on the UI home page already includes it. Server-managed local and SSH agents need nothing: they connect through `localhost` and the SSH tunnel and skip verification automatically, as no certificate can match `localhost` through a tunnel.
+Browsers warn about a self-signed certificate until you accept it. The [remote CLI](remote-cli.md#servers-with-a-self-signed-certificate) logs in with `redoor remote login --insecure-tls`. Standalone agents must be told to skip verification with `insecure_tls = true` in `[agent]` (or `--insecure-tls`); the agent config shown on the UI home page already includes it. The agent still checks the server's [identity key](#agent-trust), but that does not replace verified TLS. Server-managed local and SSH agents need nothing: they connect through `localhost` and the SSH tunnel and skip verification automatically, as no certificate can match `localhost` through a tunnel.
 
 Session cookies are always marked `Secure` with built-in HTTPS.
 
 ### Browser authentication
 
-Each signed-in user owns an isolated **workspace** keyed by their canonical username (so password and OIDC logins for the same username share one workspace). Managed devices, per-user agent tokens, vaults, SSH keys, access tokens, terminal sessions, transfers, UI state, and editor buffers are all isolated per user. Server-wide operations (server logs, restart, upgrade, and local agents) remain equally available to all signed-in users because anyone who can run a local agent already acts as the server's OS user. Log lines written for a request name who made it (`[user=alice (password)]`), and the application menu shows who is signed in.
+Each signed-in user owns an isolated **workspace** keyed by their canonical username (so password and OIDC logins for the same username share one workspace). Managed devices, per-user agent tokens, agent approvals, vaults, SSH keys, access tokens, terminal sessions, transfers, UI state, and editor buffers are all isolated per user. Server-wide operations (server logs, restart, upgrade, and local agents) remain equally available to all signed-in users because anyone who can run a local agent already acts as the server's OS user. Log lines written for a request name who made it (`[user=alice (password)]`), and the application menu shows who is signed in.
 
 At least one login method must be configured, or the server refuses to start:
 
@@ -188,6 +188,7 @@ Used by a standalone `redoor agent` process (and by systemd/launchd agent units)
 | ------------ | ------ | --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
 | `server`     | string | none (required to connect)  | Redoor server URL (`http(s)://` or `ws(s)://`). Path is optional and forced to the agent endpoint `/api/v1/agent/ws`. Override with positional `SERVER` / `REDOOR_AGENT_WS`. |
 | `insecure_tls` | bool | `false`                     | Skip TLS certificate verification, for a server with a [self-signed certificate](#servertls-built-in-https). Anyone able to intercept the connection could then impersonate the server. Also `--insecure-tls` / `REDOOR_AGENT_INSECURE_TLS`. |
+| `server_fingerprint` | string | none (trust the first server) | Fingerprint the server's identity key must have (`SHA256:...`), shown on the UI home page and logged by the server at startup. See [Agent trust](#agent-trust). Also `--server-fingerprint` / `REDOOR_AGENT_SERVER_FINGERPRINT`. |
 | `name`       | string | computer hostname           | Device name shown in the UI and remote CLI. Override with `--name` / `REDOOR_AGENT_NAME`.                                                    |
 | `home`       | string | process user home directory | Home directory opened in the UI; does not limit filesystem access. Override with `--home` / `REDOOR_AGENT_HOME`.                             |
 | `log`        | string | platform default\*          | Agent log file path. Override with `--log` / `REDOOR_AGENT_LOG`.                                                                             |
@@ -209,6 +210,58 @@ log_format = "line"
 
 CLI values take precedence over role-specific environment variables, which take precedence over TOML. Server-managed agent daemons use the defaults (and `REDOOR_AGENT_LOG_LEVEL` / `REDOOR_AGENT_LOG_FORMAT` of their own environment). Log format does not change the structured WebSocket records shown in the browser.
 
+## Agent trust
+
+All of a user's standalone agents and relays share one agent token, so Redoor does not rely on the token alone. The server and every agent also have an identity key of their own, created on the first start, and sign each connection's handshake with it.
+
+### Approving agents
+
+A standalone agent or relay that connects with a key the server does not know waits until you approve it on the Devices page. Until then it is not a device: nothing can be sent to it, and it cannot affect the device whose id it uses. The agent asks again every few seconds, so it connects right after the approval. Nothing has to be restarted.
+
+The page shows the name, hostname and address the agent claims, and the fingerprint of its key. Only the fingerprint is proof. Compare it with the one the agent logs at startup, or print it on the device:
+
+```bash
+redoor agent fingerprint
+```
+
+- **Deny** is remembered, so the agent does not ask again. It keeps retrying rarely, and you can approve it later or remove the denial.
+- **Removing** an approval disconnects the device at once. It then waits for a new approval.
+- If the page warns that the device is already approved with another key, the agent was reinstalled or someone else uses the device's id. Approve the new key only if you know which. It replaces the old one.
+
+At most 20 agents per user can wait at a time. Further ones are refused until you decide about some of them. Approvals belong to the user whose token the agent uses, and are stored in `<data_dir>/users/<user>/agent-approvals.json`. Access tokens and MCP clients can neither see nor change them.
+
+Devices the server manages need no approval. Their agents report their key over the SSH session or local process that starts them, and the server accepts no other key for the device's id.
+
+### Verifying the server
+
+An agent remembers the identity key of the first server that accepts it, in `pinned-server` in its data directory, and refuses any other key from then on. To verify the first connection too, set `server_fingerprint`; the agent config shown on the UI home page includes it. When it is set, only it decides.
+
+When the server's key changes, for example after reinstalling the server without its data directory, agents log both fingerprints and refuse the server. If the change is legitimate, correct `server_fingerprint` where it is set, and run this on each standalone device as the agent's user:
+
+```bash
+redoor agent forget-server
+```
+
+A running agent picks it up with its next attempt, within about half a minute. For an agent with its own `--app-name`, pass the same name: `redoor --app-name <name> agent forget-server`. A server cannot make an agent forget its key.
+
+### Rotating the agent token
+
+Rotate the token on the server home page if it may have leaked. The leaked token stops working at once for new connections. Connected devices stay connected, but every standalone agent and relay needs the new token in its configuration before it can connect again. Approvals and pinned servers stay valid, because they belong to the keys.
+
+The server gives its managed devices the new token the next time it starts a session to them, which replaces their agent and ends its open terminals. Until then a managed agent that loses its connection cannot reconnect, for example after a server restart; start the device again in that case.
+
+### What this does not protect against
+
+The signatures cover only the handshake. Someone who controls the traffic between an agent and the server can let the handshake pass and then read and change everything after it, including the commands the agent runs. That is possible with:
+
+- a compromised reverse proxy that ends the TLS connection,
+- `insecure_tls = true` (or `insecure = true` in a relay), when someone on the network path intercepts the connection,
+- a plain `http://` or `ws://` server URL over a network.
+
+Use `https://` with a certificate the agent can verify. A standalone agent logs a warning when it uses `insecure_tls` or an unencrypted URL to another machine. Managed SSH devices are protected by the SSH tunnel, except those that connect directly to a `callback_url`, where the same rules apply.
+
+Neither do the keys help once a machine itself is compromised: whoever can read an agent's data directory can pose as that agent, and the server can run commands on every device by design.
+
 ## Managed devices
 
 Managed devices (SSH-backed or local) are added and edited in the UI (**Add device**, **Edit device**, **Remove device**) and stored per user in `<data_dir>/users/<user>/agents.json`. Agents start when you start a device from the UI or management API. The server never starts a device on its own: after a server restart, a local device whose agent is still running reconnects by itself, and an SSH device stays stopped until you start it. `[[agents]]` entries left in `config.toml` by releases older than v2.19.0 are ignored and can be removed. To keep the devices and data of such a server, first start v2.21.0 and confirm the migration in its UI.
@@ -219,7 +272,7 @@ Every device has a stable **id** (`dev_` followed by 20 lowercase letters and di
 
 - The server assigns a fresh `id` when a device is added through the UI or API. Do not duplicate ids across entries.
 - Names must be unique within a user's workspace, must not be empty, must not contain `:` or `/`, and must not look like an id.
-- A standalone `redoor agent` stores its id in `agent-id` in its data directory (`~/.local/share/redoor/agent-id` by default). Delete that file on a cloned machine to give it its own identity.
+- A standalone `redoor agent` stores its id in `agent-id` in its data directory (`~/.local/share/redoor/agent-id` by default). Its identity key is next to it in `agent-identity-key`. Copying the data directory copies both, so the clone counts as the same, already approved device and the two compete for the connection. On the cloned machine, delete both files and restart the agent; it then gets its own identity and asks for [approval](#agent-trust). Deleting only `agent-id` also makes it a separate device, but it keeps sharing the key, so whoever controls one machine could pose as the other.
 
 ### SSH-backed agent
 
@@ -346,6 +399,7 @@ password = "long-private-password"
 server = "http://127.0.0.1:7666"
 name = "macbook"
 home = "/home/me/projects"
+# server_fingerprint = "SHA256:..." # from the UI home page; see Agent trust
 # log = "log/agent.log"
 
 [[relays]]
@@ -370,6 +424,7 @@ These override matching config keys when set (CLI still wins):
 | `REDOOR_AGENT_HOME`         | `[agent].home`                                            |
 | `REDOOR_AGENT_LOG`          | `[agent].log`                                             |
 | `REDOOR_AGENT_INSECURE_TLS` | `[agent].insecure_tls` (`true` to skip verification)      |
+| `REDOOR_AGENT_SERVER_FINGERPRINT` | `[agent].server_fingerprint`                        |
 | `REDOOR_AGENT_NOTIFICATION` | desktop notification delay after connect (`off` disables) |
 
 ## MCP browser origins

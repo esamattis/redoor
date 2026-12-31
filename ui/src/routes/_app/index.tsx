@@ -19,6 +19,7 @@ import { AgentStatusDot } from "#ui/features/agents/agent-status-dot.tsx";
 import { BinaryIdentityFields } from "#ui/features/server/binary-identity.tsx";
 import { Button } from "#ui/components/button.tsx";
 import { ChangePasswordButton } from "#ui/features/account/change-password-dialog.tsx";
+import { RotateAgentTokenButton } from "#ui/features/server/rotate-agent-token-button.tsx";
 import { ServerUpdateButton } from "#ui/features/server/server-update-button.tsx";
 import {
     SignedInUser,
@@ -168,6 +169,7 @@ function Index() {
 
 [agent]
 server = ${JSON.stringify(serverAddress)}
+server_fingerprint = ${JSON.stringify(serverInfo.server_fingerprint)}
 ${insecureTls}`;
 
     return (
@@ -253,15 +255,19 @@ ${insecureTls}`;
                 </div>
                 <div className="mt-6">
                     <div className="mb-3">
-                        <h2 className="text-lg font-semibold text-slate-100">
-                            Connect a device
-                        </h2>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                            <h2 className="text-lg font-semibold text-slate-100">
+                                Connect a device
+                            </h2>
+                            <RotateAgentTokenButton />
+                        </div>
                         <p className="mt-1 text-sm text-slate-400">
                             Save this as config.toml on the device and run{" "}
                             <code className="font-mono text-slate-200">
                                 redoor agent --config config.toml
                             </code>
-                            . The device name defaults to its hostname.
+                            . The device name defaults to its hostname. A new
+                            device waits until you approve it here.
                         </p>
                     </div>
                     <CopyableCodeRow

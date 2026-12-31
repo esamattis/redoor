@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+### Breaking changes
+
+- Standalone agents and relays must be upgraded together with the server, and each one must be approved once on the Devices page before it can connect again. Compare the fingerprint shown there with the output of `redoor agent fingerprint` on the device. Server-managed local and SSH devices need no approval.
+- Back up `server-identity-key` in the server's data directory (in Docker, the `redoor-home` volume). Without it a reinstalled server gets a new identity, and standalone agents and relays refuse it until you run `redoor agent forget-server` on each device.
+
+### Features
+
+- A leaked agent token is no longer enough to add a device or to take over an existing one. Every agent now has its own key, and the server only lets in keys you approved for that device.
+- Agents now remember the identity key of their server and refuse any other, even one that knows the agent token. Set `server_fingerprint` in `[agent]` or `[[relays]]`, `--server-fingerprint` or `REDOOR_AGENT_SERVER_FINGERPRINT` to verify the first connection too.
+- The agent token can now be rotated without editing files on the server. Connected devices stay connected; standalone agents and relays need the new token for their next connection.
+- New commands `redoor agent fingerprint` and `redoor agent forget-server`.
+- Standalone agents now log a warning when they reach a server on another machine without TLS.
+
 ## v2.22.0
 
 _2026-12-28_

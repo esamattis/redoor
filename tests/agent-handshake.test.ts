@@ -291,15 +291,17 @@ describe("agent websocket handshake", () => {
         );
 
         // A replayed upgrade request only has the proof of the handshake it was captured from.
-        const otherHandshake = tokenProof(
-            TEST_AGENT_TOKEN,
-            "redoor agent hello",
-            ["ab".repeat(32), "cd".repeat(32)],
-        );
+        const captured = tokenProof(TEST_AGENT_TOKEN, "redoor agent hello", [
+            "ab".repeat(32),
+            "cd".repeat(32),
+        ]);
 
         outcome.socket.send(
             JSON.stringify(
-                helloFrame({ agentName: "handshake-replayed" }, otherHandshake),
+                helloFrame(
+                    { agentName: "handshake-replayed" },
+                    { ...outcome.handshake, helloProof: captured },
+                ),
             ),
         );
 

@@ -18,6 +18,7 @@ mod streams;
 mod transfers;
 mod ui;
 
+pub(crate) use agents::invalid_identity;
 pub use error::RouterError;
 pub use messages::{
     AgentListEntry, ApplyManagedLifecycleRequest, AttachLanguageServerRequest, AttachStream,
@@ -61,7 +62,7 @@ pub struct RouterHandle {
 
 impl RouterHandle {
     /// Creates a new handle from the router mailbox sender.
-    pub(super) fn new(sender: mpsc::Sender<RouterEnvelope>) -> Self {
+    pub(crate) fn new(sender: mpsc::Sender<RouterEnvelope>) -> Self {
         Self {
             sender,
             request_ids: RequestIds::default(),
@@ -380,6 +381,12 @@ impl RouterState {
                 agent_id,
                 socket_id,
             } => self.supersede_managed_connection(agent_id, socket_id),
+            RouterMsg::RefuseAgentKey {
+                agent_id,
+                public_key,
+                reason,
+                message,
+            } => self.refuse_agent_key(&agent_id, &public_key, reason, message),
             RouterMsg::UnregisterAgent {
                 agent_id,
                 socket_id,
@@ -480,6 +487,9 @@ impl RouterState {
             RouterMsg::AttachLanguageServer(request) => self.attach_language_server(request),
             RouterMsg::OpenAgentLogStream(request) => self.open_log_stream(request),
             RouterMsg::CloseStream { agent_id, stream } => self.close_stream(&agent_id, stream),
+            RouterMsg::AgentApprovalsChanged { owner } => {
+                self.notify_agent_approvals_changed(&owner)
+            }
             RouterMsg::TerminalsChanged { owner } => self.notify_terminals_changed(&owner),
             RouterMsg::OpenPath {
                 agent_id,

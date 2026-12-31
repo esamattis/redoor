@@ -3,12 +3,16 @@
 
 use std::sync::Arc;
 
+use crate::server_trust::ServerTrust;
 use anyhow::{Context, Result, bail};
 use redoor_protocol::wire::agent_auth::{
     AGENT_NONCE_HEADER, AGENT_PROOF_HEADER, AgentTokenKey, HandshakeNonce, HandshakeNonces,
     SERVER_NONCE_HEADER, SERVER_PROOF_HEADER, TokenProof,
 };
 use redoor_protocol::wire::handshake::{AGENT_VERSION_HEADER, PROTOCOL, ProtocolMismatchResponse};
+use redoor_protocol::wire::identity_key::{
+    Fingerprint, IdentityPublicKey, SERVER_KEY_HEADER, SERVER_SIGNATURE_HEADER,
+};
 use rustls::{
     DigitallySignedStruct, SignatureScheme,
     client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier},
@@ -81,6 +85,26 @@ pub(crate) enum ConnectError {
         "the server did not prove it knows the agent token; the server URL may point at a wrong or fraudulent server, or the server's agent token differs"
     )]
     ServerUnproven,
+    /// The server knows the token but did not prove an identity key, which no server of this
+    /// protocol version leaves out.
+    #[error(
+        "the server did not prove its identity key; something between the agent and the server may have changed its answer"
+    )]
+    ServerUnidentified,
+    /// The server has another identity key than the one this agent trusts: a reinstalled
+    /// server, or someone who learned the token and poses as the server.
+    #[error(
+        "the server's identity key changed: expected {expected}, but the server has {presented}; {fix}"
+    )]
+    ServerChanged {
+        expected: Fingerprint,
+        presented: Fingerprint,
+        /// What an operator can do when the new key is legitimate.
+        fix: String,
+    },
+    /// The pinned server key exists but cannot be used, so no server can be trusted.
+    #[error("{0:#}")]
+    ServerPin(anyhow::Error),
     /// The server answered `426`: it speaks a different protocol version.
     #[error(
         "the server speaks {server_protocol} (version {server_version}) but this agent speaks {agent_protocol}; upgrade the agent"
@@ -180,12 +204,29 @@ fn proven_server_nonces(
     Ok(nonces)
 }
 
-/// An upgraded connection to a server that proved the token, with the proof the agent's
-/// `hello` must carry to finish the handshake.
+/// The server's identity key, once its upgrade answer proved that the server holds it.
+fn proven_server_key(
+    response: &Response,
+    nonces: &HandshakeNonces,
+) -> Result<IdentityPublicKey, ConnectError> {
+    let header = |name: &str| response.headers().get(name)?.to_str().ok();
+    let key = header(SERVER_KEY_HEADER).and_then(IdentityPublicKey::parse);
+    let signature = header(SERVER_SIGNATURE_HEADER).unwrap_or_default();
+    key.filter(|key| key.signed_as_server(nonces, signature))
+        .ok_or(ConnectError::ServerUnidentified)
+}
+
+/// An upgraded connection to a trusted server that proved the token, with what the agent's
+/// `hello` needs to finish the handshake.
 #[derive(Debug)]
 pub(crate) struct AuthenticatedSocket {
     pub(crate) socket: AgentSocket,
+    /// Proof of the token over both nonces.
     pub(crate) hello_proof: TokenProof,
+    /// Both nonces, which the agent also signs with its identity key.
+    pub(crate) nonces: HandshakeNonces,
+    /// The server's identity key, which the agent's signature names.
+    pub(crate) server_key: IdentityPublicKey,
 }
 
 /// Separates the logical WebSocket server identity from an optional tunnel TCP endpoint.
@@ -202,6 +243,20 @@ pub(crate) struct AgentConnection {
 }
 
 impl AgentConnection {
+    /// Whether the server is reached without TLS over a network, where anyone on the path can
+    /// read and change the traffic after the handshake.
+    pub(crate) fn is_unprotected(&self) -> bool {
+        url::Url::parse(&self.server_url).is_ok_and(|url| {
+            let loopback = match url.host() {
+                Some(url::Host::Domain(domain)) => domain.eq_ignore_ascii_case("localhost"),
+                Some(url::Host::Ipv4(address)) => address.is_loopback(),
+                Some(url::Host::Ipv6(address)) => address.is_loopback(),
+                None => false,
+            };
+            url.scheme() == "ws" && !loopback
+        })
+    }
+
     /// Validates one immutable connection policy before any reconnecting tasks clone it.
     pub(crate) fn new(
         server_url: String,
@@ -228,21 +283,27 @@ impl AgentConnection {
     }
 
     /// Connects to an endpoint that requires a proof of `token` and the agent protocol during
-    /// the upgrade, and accepts the socket only when the server proves the token back. Rejections
-    /// are classified so the caller can stop retrying.
+    /// the upgrade, and accepts the socket only when the server proves the token back and has
+    /// the identity key `trust` expects. Nothing is sent to any other server. Rejections are
+    /// classified so the caller can stop retrying.
     pub(crate) async fn connect_authenticated(
         &self,
         url: &str,
         token: &str,
+        trust: &ServerTrust,
     ) -> Result<AuthenticatedSocket, ConnectError> {
         let key = AgentTokenKey::new(token);
         let agent_nonce = HandshakeNonce::generate();
         let request = authenticated_request(url, &key, &agent_nonce)?;
         let (socket, response) = self.upgrade(request).await?;
         let nonces = proven_server_nonces(&response, &key, agent_nonce)?;
+        let server_key = proven_server_key(&response, &nonces)?;
+        trust.check(&server_key).await?;
         Ok(AuthenticatedSocket {
             socket,
             hello_proof: key.hello_proof(&nonces),
+            nonces,
+            server_key,
         })
     }
 
@@ -362,12 +423,16 @@ impl ServerCertVerifier for NoCertificateVerification {
 
 #[cfg(test)]
 mod tests {
-    use super::AgentConnection;
+    use super::{AgentConnection, ConnectError};
+    use crate::server_trust::ServerTrust;
     use futures_util::SinkExt;
     use rcgen::{CertifiedKey, generate_simple_self_signed};
     use redoor_protocol::wire::agent_auth::{
         AGENT_NONCE_HEADER, AgentTokenKey, HandshakeNonce, HandshakeNonces, SERVER_NONCE_HEADER,
         SERVER_PROOF_HEADER,
+    };
+    use redoor_protocol::wire::identity_key::{
+        IdentityKey, SERVER_KEY_HEADER, SERVER_SIGNATURE_HEADER,
     };
     use rustls::pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
     use tokio::net::TcpListener;
@@ -376,6 +441,16 @@ mod tests {
         Request as ServerRequest, Response as ServerResponse,
     };
     use tokio_tungstenite::{accept_hdr_async, tungstenite::Message};
+
+    /// Trusts whatever server answers, for tests that are not about the server's identity.
+    fn any_server() -> ServerTrust {
+        ServerTrust::new(None, None)
+    }
+
+    /// The identity key of the test servers.
+    fn server_key() -> IdentityKey {
+        IdentityKey::from_seed(&[7; 32])
+    }
 
     /// Agent token the test servers know.
     const TOKEN: &str = "token";
@@ -413,6 +488,14 @@ mod tests {
         headers.insert(
             SERVER_PROOF_HEADER,
             key.server_proof(&nonces).as_str().parse().unwrap(),
+        );
+        headers.insert(
+            SERVER_KEY_HEADER,
+            server_key().public_key().to_string().parse().unwrap(),
+        );
+        headers.insert(
+            SERVER_SIGNATURE_HEADER,
+            server_key().sign_as_server(&nonces).parse().unwrap(),
         );
         (response, key.hello_proof(&nonces).as_str().to_string())
     }
@@ -471,7 +554,11 @@ mod tests {
         .unwrap();
 
         let _socket = connection
-            .connect_authenticated("ws://redoor.example:8443/api/v1/agent/ws", TOKEN)
+            .connect_authenticated(
+                "ws://redoor.example:8443/api/v1/agent/ws",
+                TOKEN,
+                &any_server(),
+            )
             .await
             .unwrap();
 
@@ -514,7 +601,7 @@ mod tests {
         .unwrap();
 
         connection
-            .connect_authenticated(connection.server_url(), TOKEN)
+            .connect_authenticated(connection.server_url(), TOKEN, &any_server())
             .await
             .unwrap();
 
@@ -567,7 +654,11 @@ mod tests {
         .unwrap();
 
         let _socket = connection
-            .connect_authenticated("wss://redoor.example:443/api/v1/agent/ws", TOKEN)
+            .connect_authenticated(
+                "wss://redoor.example:443/api/v1/agent/ws",
+                TOKEN,
+                &any_server(),
+            )
             .await
             .unwrap();
 
@@ -597,7 +688,7 @@ mod tests {
         .unwrap();
 
         let result = connection
-            .connect_authenticated(connection.server_url(), TOKEN)
+            .connect_authenticated(connection.server_url(), TOKEN, &any_server())
             .await;
 
         // Trusted mode must never silently accept a self-signed routed endpoint.
@@ -634,7 +725,7 @@ mod tests {
         let connection = AgentConnection::new(url.clone(), None, false).unwrap();
 
         let error = connection
-            .connect_authenticated(&url, "secret-token")
+            .connect_authenticated(&url, "secret-token", &any_server())
             .await
             .expect_err("401 must fail the upgrade");
 
@@ -649,7 +740,7 @@ mod tests {
         assert!(request.contains("x-redoor-agent-nonce: "));
         assert!(request.contains("x-redoor-agent-proof: "));
         // The agent offers exactly the protocol it implements.
-        assert!(request.contains("sec-websocket-protocol: redoor.v7"));
+        assert!(request.contains("sec-websocket-protocol: redoor.v8"));
         // The version header lets the server log which build was rejected.
         assert!(request.contains("x-redoor-agent-version: "));
     }
@@ -657,7 +748,7 @@ mod tests {
     /// Verifies a 426 names both protocols so the operator knows which side to upgrade.
     #[tokio::test]
     async fn protocol_mismatch_needs_operator_and_names_both_versions() {
-        let body = r#"{"server_protocol":"redoor.v8","server_version":"9.9.9","message":"m"}"#;
+        let body = r#"{"server_protocol":"redoor.v9","server_version":"9.9.9","message":"m"}"#;
         let (url, _server) = answer_upgrade(format!(
             "HTTP/1.1 426 Upgrade Required\r\ncontent-type: application/json\r\ncontent-length: {}\r\n\r\n{body}",
             body.len()
@@ -666,7 +757,7 @@ mod tests {
         let connection = AgentConnection::new(url.clone(), None, false).unwrap();
 
         let error = connection
-            .connect_authenticated(&url, TOKEN)
+            .connect_authenticated(&url, TOKEN, &any_server())
             .await
             .expect_err("426 must fail the upgrade");
 
@@ -674,7 +765,7 @@ mod tests {
         assert!(error.needs_operator());
         let message = error.to_string();
         // The log line explains which protocol each side speaks and what to do.
-        assert!(message.contains("redoor.v8") && message.contains("redoor.v7"));
+        assert!(message.contains("redoor.v9") && message.contains("redoor.v8"));
         assert!(message.contains("upgrade the agent"));
     }
 
@@ -713,7 +804,10 @@ mod tests {
         .await;
         let connection = AgentConnection::new(url.clone(), None, false).unwrap();
 
-        let connected = connection.connect_authenticated(&url, TOKEN).await.unwrap();
+        let connected = connection
+            .connect_authenticated(&url, TOKEN, &any_server())
+            .await
+            .unwrap();
 
         // The hello finishes the handshake only with the proof over this connection's nonces.
         assert_eq!(
@@ -736,7 +830,7 @@ mod tests {
             let connection = AgentConnection::new(url.clone(), None, false).unwrap();
 
             let error = connection
-                .connect_authenticated(&url, TOKEN)
+                .connect_authenticated(&url, TOKEN, &any_server())
                 .await
                 .expect_err("an unproven server must be refused");
 
@@ -745,6 +839,66 @@ mod tests {
             // Retrying soon cannot fix a wrong server URL or token.
             assert!(error.needs_operator());
             server.await.unwrap();
+        }
+    }
+
+    /// Verifies a server that knows the leaked token but not the trusted key is refused before
+    /// the agent sends anything, and so is one that copies the key without holding it.
+    #[tokio::test]
+    async fn server_without_the_trusted_key_is_refused() {
+        let expected = ServerTrust::new(
+            Some(IdentityKey::from_seed(&[8; 32]).public_key().fingerprint()),
+            None,
+        );
+        let (url, server) = serve_upgrade(accept_as_server).await;
+        let connection = AgentConnection::new(url.clone(), None, false).unwrap();
+        let error = connection
+            .connect_authenticated(&url, TOKEN, &expected)
+            .await
+            .expect_err("another server key must be refused");
+        // The token was right, so only the key tells this server from the real one.
+        assert!(matches!(error, ConnectError::ServerChanged { .. }));
+        assert!(error.needs_operator());
+        server.await.unwrap();
+
+        let (url, server) = serve_upgrade(|request, response| {
+            let mut response = accept_as_server(request, response);
+            // The public key is no secret, so a fake server can present it.
+            let copied = IdentityKey::from_seed(&[8; 32]).public_key().to_string();
+            response
+                .headers_mut()
+                .insert(SERVER_KEY_HEADER, copied.parse().unwrap());
+            response
+        })
+        .await;
+        let connection = AgentConnection::new(url.clone(), None, false).unwrap();
+        let error = connection
+            .connect_authenticated(&url, TOKEN, &expected)
+            .await
+            .expect_err("a copied key must be refused");
+        // Without the private key the signature over the nonces cannot match.
+        assert!(matches!(error, ConnectError::ServerUnidentified));
+        server.await.unwrap();
+    }
+
+    /// Verifies only unencrypted connections that leave the machine are flagged.
+    #[test]
+    fn unprotected_connections_are_recognized() {
+        let unprotected = |url: &str| {
+            AgentConnection::new(url.to_string(), None, false)
+                .unwrap()
+                .is_unprotected()
+        };
+        assert!(unprotected("ws://redoor.example/ws"));
+        assert!(unprotected("ws://192.168.1.10:7666/ws"));
+        // TLS protects the traffic, and loopback traffic never leaves the machine.
+        for url in [
+            "wss://redoor.example/ws",
+            "ws://localhost:7666/ws",
+            "ws://127.0.0.1:7666/ws",
+            "ws://[::1]:7666/ws",
+        ] {
+            assert!(!unprotected(url), "{url}");
         }
     }
 
@@ -757,7 +911,7 @@ mod tests {
         let connection = AgentConnection::new(url.clone(), None, false).unwrap();
 
         let error = connection
-            .connect_authenticated(&url, TOKEN)
+            .connect_authenticated(&url, TOKEN, &any_server())
             .await
             .expect_err("503 must fail the upgrade");
 
@@ -805,7 +959,10 @@ mod tests {
         let connection = AgentConnection::new(url.clone(), None, true).unwrap();
 
         // Verification is skipped, so the untrusted certificate must not fail the upgrade.
-        connection.connect_authenticated(&url, TOKEN).await.unwrap();
+        connection
+            .connect_authenticated(&url, TOKEN, &any_server())
+            .await
+            .unwrap();
         server.await.unwrap();
     }
 }

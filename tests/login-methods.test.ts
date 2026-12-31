@@ -27,6 +27,7 @@ import {
     waitForPort,
     waitForValue,
 } from "./test-utils";
+import { approveAgent } from "./agent-approval-utils";
 
 const processManager = new ProcessManager();
 
@@ -244,6 +245,8 @@ describe("login methods", () => {
         });
 
         onTestFinished(() => processManager.kill(agentPid));
+        // Alice's account was created by her sign-in, so it knows none of the test agents.
+        await approveAgent(alice, agentName);
         await ready;
 
         const agent = (await alice.listAgents()).find(

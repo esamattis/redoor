@@ -4,6 +4,7 @@ import type {
     AccessTokenSecretResponse,
     AddVaultSlotRequest,
     AgentAccountsResponse,
+    AgentApprovalsResponse,
     AgentConnectionStatus,
     AgentDetailsResponse,
     AgentInfoResponse,
@@ -2448,6 +2449,59 @@ export class ApiClient {
             undefined,
             this.requestContext(),
         );
+    }
+
+    /** Lists the agents waiting for approval and every stored decision about agent keys. */
+    async getAgentApprovals(): Promise<AgentApprovalsResponse> {
+        return apiRequest<AgentApprovalsResponse>(
+            `${this.baseUrl}/api/v1/agent-approvals`,
+            undefined,
+            this.requestContext(),
+        );
+    }
+
+    /** Lets a waiting or denied agent connect with the key the approval id names. */
+    async approveAgent(approvalId: string): Promise<void> {
+        await this.sendCommand(
+            "POST",
+            `/api/v1/agent-approvals/${encodeURIComponent(approvalId)}/approve`,
+        );
+    }
+
+    /** Refuses a waiting agent; the server remembers it, so the agent does not ask again. */
+    async denyAgent(approvalId: string): Promise<void> {
+        await this.sendCommand(
+            "POST",
+            `/api/v1/agent-approvals/${encodeURIComponent(approvalId)}/deny`,
+        );
+    }
+
+    /** Forgets a decision, which disconnects an approved device until it is approved again. */
+    async removeAgentDecision(approvalId: string): Promise<void> {
+        await this.sendCommand(
+            "DELETE",
+            `/api/v1/agent-approvals/${encodeURIComponent(approvalId)}`,
+        );
+    }
+
+    /** Replaces the agent token; `getServerInfo` returns the new one. */
+    async rotateAgentToken(): Promise<void> {
+        await this.sendCommand("POST", "/api/v1/agent-token/rotate");
+    }
+
+    /** Sends a request that carries no body and whose success answer is an empty 204. */
+    private async sendCommand(
+        method: "POST" | "DELETE",
+        path: string,
+    ): Promise<void> {
+        const context = this.requestContext();
+
+        const response = await fetch(
+            `${this.baseUrl}${path}`,
+            withAuthentication({ method }, context),
+        );
+
+        await requireSuccessfulResponse(response, context);
     }
 
     /** Lists secret-free metadata of every access token. */

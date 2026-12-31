@@ -216,6 +216,8 @@ export const queryKeys = {
     partials: () => [...queryKeys.all, "partials"] as const,
     serverInfo: () => [...queryKeys.all, "server-info"] as const,
     currentUser: () => [...queryKeys.all, "current-user"] as const,
+    /** Agents waiting for approval and the stored decisions about agent keys. */
+    agentApprovals: () => [...queryKeys.all, "agent-approvals"] as const,
     protocolMismatches: () =>
         [...queryKeys.all, "protocol-mismatches"] as const,
     userState: () => [...queryKeys.all, "user-state"] as const,

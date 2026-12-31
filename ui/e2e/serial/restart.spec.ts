@@ -3,7 +3,12 @@ import fs from "node:fs/promises";
 
 import { expect, test } from "../fixtures";
 
-import { WEB_BASE_URL, SERVER_LOG_PATH, AGENT1_LOG_PATH } from "../helpers";
+import {
+    AGENT1_LOG_PATH,
+    deviceRow,
+    SERVER_LOG_PATH,
+    WEB_BASE_URL,
+} from "../helpers";
 
 /** Counts startup log lines so a post-restart increase proves self-exec ran. */
 async function countLoadedConfigLines(): Promise<number> {
@@ -98,7 +103,7 @@ test.describe("Restart", () => {
         expect(startupsBefore).toBeGreaterThanOrEqual(1);
 
         await page.goto(`${WEB_BASE_URL}/agents`);
-        const row = page.getByRole("row", { name: "Device agent1_src" });
+        const row = deviceRow(page, "agent1_src");
         await expect(row).toBeVisible();
         await row
             .getByRole("button", { name: "Open actions for agent1_src" })

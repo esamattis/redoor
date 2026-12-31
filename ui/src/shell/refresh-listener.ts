@@ -21,6 +21,7 @@ const openPathKindSchema: z.ZodType<OpenPathKind> = z.union([
 
 const uiEventSchema: z.ZodType<UiEvent> = z.discriminatedUnion("type", [
     z.object({ type: z.literal("agents_changed") }),
+    z.object({ type: z.literal("agent_approvals_changed") }),
     z.object({ type: z.literal("routes_changed") }),
     z.object({ type: z.literal("transfers_changed") }),
     z.object({ type: z.literal("terminals_changed") }),
@@ -156,6 +157,15 @@ export class RefreshListener {
             return;
         }
 
+        if (event.type === "agent_approvals_changed") {
+            void this.queryClient.invalidateQueries({
+                queryKey: queryKeys.agentApprovals(),
+                exact: true,
+            });
+
+            return;
+        }
+
         if (event.type === "routes_changed") {
             // Uploads and edits finished, which changes listings, metadata and git state.
             void invalidateAllAgentData(this.queryClient);
@@ -180,6 +190,7 @@ export class RefreshListener {
             // shell notices through the refreshed server info and reloads for.
             queryKeys.serverInfo(),
             queryKeys.agents(),
+            queryKeys.agentApprovals(),
             queryKeys.partials(),
             queryKeys.transfers(),
             queryKeys.terminalSessions(),

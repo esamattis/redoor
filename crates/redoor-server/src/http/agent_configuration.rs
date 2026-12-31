@@ -525,6 +525,11 @@ async fn unregister_runtime_agent(
         .remove_stopped(&agent_id.watchdog_key(), cleanup)?;
     state.held_ssh_keys.release(&agent_id.id);
     state
+        .launcher
+        .forget_daemon_key(agent_id)
+        .await
+        .map_err(internal_error)?;
+    state
         .router_ref
         .request(|reply| {
             RouterMsg::UnregisterManagedAgent(UnregisterManagedAgentRequest {

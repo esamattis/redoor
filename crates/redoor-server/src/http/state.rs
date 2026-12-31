@@ -41,6 +41,10 @@ pub(crate) struct ServerState {
     pub(crate) upload_requests: super::upload_requests::UploadRequests,
     /// Recent agents refused for speaking another protocol version, shown in the UI.
     pub(crate) protocol_mismatches: crate::protocol_mismatches::ProtocolMismatches,
+    /// The key agents recognize this server by.
+    pub(crate) identity_key: Arc<redoor_protocol::wire::identity_key::IdentityKey>,
+    /// Users' decisions about agents the server did not start, and the agents waiting for one.
+    pub(crate) agent_approvals: crate::agent_approvals::AgentApprovals,
     /// Validates opaque cookies against durable, server-side session files.
     pub(crate) auth: AuthState,
     /// Per-user accounts (`account.json`) and their agent tokens.

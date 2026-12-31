@@ -52,6 +52,16 @@ async function loggedInApi(): Promise<ApiClient> {
     return api;
 }
 
+/**
+ * One device on the Devices page. Scoped to the page content, because the device menu beside
+ * it lists the same devices under the same names.
+ */
+export function deviceRow(page: Page, name: string): Locator {
+    return page
+        .getByRole("main")
+        .getByRole("listitem", { name: `Device ${name}`, exact: true });
+}
+
 /** Whether a websocket is the socket that attaches a page to a terminal session. */
 export function isTerminalSocket(url: string): boolean {
     return /^\/api\/v1\/terminals\/[^/]+\/ws$/.test(new URL(url).pathname);

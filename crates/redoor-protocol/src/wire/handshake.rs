@@ -3,7 +3,8 @@
 //! Authentication and protocol negotiation happen during the HTTP upgrade instead of in a first
 //! JSON frame, so a client without the token or with an incompatible protocol never gets a
 //! websocket at all and the server never has to hold state for one. The `hello` only finishes
-//! the mutual token proof (see [`agent_auth`](super::agent_auth)).
+//! the mutual token proof (see [`agent_auth`](super::agent_auth)) and proves the agent's identity
+//! key (see [`identity_key`](super::identity_key)).
 
 use crate::ids::UnixTimestampMillis;
 use serde::{Deserialize, Serialize};
@@ -11,7 +12,7 @@ use specta::Type;
 
 /// Websocket subprotocol both sides must agree on; bumped whenever the frame contract changes
 /// incompatibly, so mismatched builds fail the upgrade instead of misreading each other.
-pub const PROTOCOL: &str = "redoor.v7";
+pub const PROTOCOL: &str = "redoor.v8";
 /// The single endpoint agents connect to.
 pub const AGENT_WS_PATH: &str = "/api/v1/agent/ws";
 /// Agent binary version sent with the upgrade, only for diagnosing rejected connections.
@@ -78,6 +79,15 @@ pub enum RejectReason {
     /// latest ensure step reported. The daemon exits, and the next ensure step starts the
     /// expected one.
     Superseded,
+    /// The agent proved the token and its key, but no user approved this key for its device id
+    /// yet. The agent keeps asking, so an approval takes effect within seconds.
+    PendingApproval,
+    /// A user denied this key for this device id. Only removing the denial in the UI helps.
+    Denied,
+    /// The id belongs to a device the server manages, but the key is not the one that device's
+    /// daemon reported. The agent retries with its normal backoff, because a daemon can connect
+    /// before its first report reaches the server.
+    UnknownKey,
 }
 
 /// Parses the offered subprotocols of one upgrade request (a comma-separated header value).

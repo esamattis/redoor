@@ -10,6 +10,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::path::PathBuf;
 
 use redoor_protocol::ids::{AgentId, validate_device_name};
+use redoor_protocol::wire::identity_key::Fingerprint;
 use serde::Deserialize;
 
 use super::{
@@ -103,6 +104,7 @@ struct RawAgentSection {
     server: Option<String>,
     #[serde(default)]
     insecure_tls: bool,
+    server_fingerprint: Option<Fingerprint>,
     name: Option<String>,
     home: Option<String>,
     log: Option<String>,
@@ -149,6 +151,7 @@ struct RawRelay {
     log_max_size: Option<RawByteSize>,
     #[serde(default)]
     insecure: bool,
+    server_fingerprint: Option<Fingerprint>,
     agent_app_name: Option<String>,
     password: Option<String>,
 }
@@ -572,6 +575,7 @@ impl RawAgentSection {
             partial_max_age_days: self.partial_max_age_days,
             server: non_empty(self.server, "server")?,
             insecure_tls: self.insecure_tls,
+            server_fingerprint: self.server_fingerprint,
             name: non_empty(self.name, "name")?,
             home: non_empty(self.home, "home")?,
             log: non_empty(self.log, "log")?,
@@ -723,6 +727,7 @@ impl RawRelay {
             server,
             log_max_size,
             insecure: self.insecure,
+            server_fingerprint: self.server_fingerprint,
             binary_source: non_blank(self.binary_source, "binary_source")?.map(PathBuf::from),
             agent_app_name,
             remote_bin: non_blank(self.remote_bin, "remote_bin")?,

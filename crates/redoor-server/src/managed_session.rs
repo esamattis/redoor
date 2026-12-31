@@ -171,6 +171,8 @@ mod tests {
             pid: 7,
             binary: redoor_core::identity::current_binary_identity(),
             spec_hash: "spec".to_string(),
+            public_key: redoor_protocol::wire::identity_key::IdentityKey::from_seed(&[1; 32])
+                .public_key(),
         }))
         .unwrap();
         let mut child = session(&format!("echo '{report}'; echo end"));

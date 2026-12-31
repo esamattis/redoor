@@ -52,6 +52,14 @@ export type AgentAccountsResponse = {
 	truncated: boolean,
 };
 
+/**  Everything the Devices page and the approval notification show about agent keys. */
+export type AgentApprovalsResponse = {
+	/**  Agents trying to connect right now that nobody decided about, oldest first. */
+	pending: PendingAgent[],
+	/**  Stored decisions, including those of devices that are offline. */
+	decisions: AgentKeyDecision[],
+};
+
 /**  Identifies the user-visible connection lifecycle independently from ownership. */
 export type AgentConnectionStatus = "stopped" | 
 /**
@@ -59,6 +67,11 @@ export type AgentConnectionStatus = "stopped" |
  *  connection issue says why it takes longer.
  */
 "stopping" | "starting" | "connected" | "disconnected";
+
+/**  What a user decided about one agent key. */
+export type AgentDecision = "approved" | 
+/**  Remembered so a denied agent, which keeps retrying, does not ask again. */
+"denied";
 
 /**  Connected-agent detail view including the same binary identity as the server home. */
 export type AgentDetailsResponse = {
@@ -153,6 +166,22 @@ export type AgentInfoResponse = {
 	 *  the router is refusing the newcomers, so the UI can explain why one of them is offline.
 	 */
 	duplicate_id: DuplicateIdWarning | null,
+};
+
+/**  One stored decision. Removing it makes the agent ask again. */
+export type AgentKeyDecision = {
+	/**  Same id the agent had while it was pending. */
+	id: string,
+	agent_id: AgentId,
+	/**
+	 *  Name the agent last connected or asked with, because an offline device is not in the
+	 *  device list.
+	 */
+	agent_name: string,
+	hostname: string,
+	fingerprint: string,
+	decision: AgentDecision,
+	decided_at: UnixTimestampMillis,
 };
 
 /**  Returns the complete in-process inventory rather than only live sockets. */
@@ -2150,6 +2179,40 @@ export type PauseTransferResponse = {
 };
 
 /**
+ *  An agent that proved the agent token and its own key but is not approved.
+ * 
+ *  Names and addresses are the agent's own claims, so a user compares `fingerprint` with the
+ *  one the agent logs to be sure which machine is asking.
+ */
+export type PendingAgent = {
+	/**
+	 *  Opaque id of this device id and key pair. Decisions name it, so approving can never
+	 *  apply to another key that started asking after the page was drawn.
+	 */
+	id: string,
+	agent_id: AgentId,
+	agent_name: string,
+	hostname: string,
+	username: string,
+	os: string,
+	arch: string,
+	version: string,
+	/**  `SHA256:…` fingerprint of the agent's public key, in the form ssh shows. */
+	fingerprint: string,
+	/**  Peer address of the connection; the proxy's address behind a reverse proxy. */
+	remote_address: string,
+	/**  Client address a reverse proxy claims; unverified. */
+	forwarded_for: string | null,
+	first_seen: UnixTimestampMillis,
+	last_seen: UnixTimestampMillis,
+	/**
+	 *  Set when the device is already approved with another key. That is either a
+	 *  reinstalled agent or someone posing as the device, so the UI warns about it.
+	 */
+	approved_fingerprint: string | null,
+};
+
+/**
  *  One grantable capability on a device.
  * 
  *  Token management, server and agent configuration are deliberately not permissions: they
@@ -2447,6 +2510,11 @@ export type ServerInfoResponse = {
 	app_name: string,
 	/**  Shared registration secret included so the authenticated UI can render a working agent config. */
 	agent_token: string,
+	/**
+	 *  `SHA256:…` fingerprint of the server's identity key, part of the agent config the UI
+	 *  renders so an agent can verify even its first connection.
+	 */
+	server_fingerprint: string,
 	/**  Absolute path of the TOML config file this process loaded. */
 	config_path: string,
 	/**
@@ -3269,6 +3337,8 @@ export type TrashLocation = {
 export type UiEvent = 
 /**  Agent inventory changed and agent-dependent route data may need reloading. */
 { type: "agents_changed" } | 
+/**  An agent started or stopped waiting for approval, or a stored decision changed. */
+{ type: "agent_approvals_changed" } | 
 /**  Filesystem state changed and the active route may need reloading. */
 { type: "routes_changed" } | 
 /**  Transfer progress changed without requiring unrelated route loaders to rerun. */

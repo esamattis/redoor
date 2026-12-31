@@ -24,6 +24,7 @@ import {
     waitForPort,
     waitForValue,
 } from "./test-utils";
+import { approveAgent } from "./agent-approval-utils";
 import {
     SSH_PASSWORD_USER,
     SSH_TEST_HOST,
@@ -286,6 +287,11 @@ log = "${join(localLogDirectory, `${relayIds[1]}.log`)}"
 
             // The relay must remain a child of the shell whose lifetime it watches.
             expect(firstMetadata.pid).not.toBe(foregroundRelayParent.pid);
+
+            for (const name of agentNames) {
+                // The remote agents wait for approval inside their running SSH sessions.
+                await approveAgent(apiClient, name, 60_000);
+            }
 
             const connected = await waitForValue({
                 predicate: async () => {

@@ -28,6 +28,8 @@ pub struct AgentConnection {
     pub agent_id: AgentId,
     /// Human-readable name shown in the UI.
     pub agent_name: String,
+    /// The agent's proven identity key.
+    pub public_key: redoor_protocol::wire::identity_key::IdentityPublicKey,
     /// Unique websocket session identifier for logging.
     pub socket_id: SocketId,
     /// Command lane (admission-controlled), priority lane (cancels, lifecycle) and the data

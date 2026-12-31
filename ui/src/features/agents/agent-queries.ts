@@ -254,6 +254,21 @@ export async function invalidateSshKeyQueries(
     ]);
 }
 
+/**
+ * How long approvals are trusted without a refetch. The server announces every request and
+ * decision, so like the inventory this only bounds the effect of a missed event.
+ */
+const AGENT_APPROVALS_STALE_MS = 30_000;
+
+/** Shares waiting agents and stored decisions between the shell and the Devices page. */
+export function agentApprovalsQueryOptions(api: ApiClient) {
+    return queryOptions({
+        queryKey: queryKeys.agentApprovals(),
+        queryFn: () => api.getAgentApprovals(),
+        staleTime: AGENT_APPROVALS_STALE_MS,
+    });
+}
+
 /** How often the device list rechecks for refused agents, which push no UI events. */
 const PROTOCOL_MISMATCH_POLL_MS = 10_000;
 

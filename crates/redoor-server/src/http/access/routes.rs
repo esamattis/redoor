@@ -59,6 +59,16 @@ pub(crate) fn classify(method: &Method, matched_path: &str) -> Option<Access> {
         | ("POST", "/api/v1/agents/{agent}/terminals")
         | ("DELETE", "/api/v1/terminals/{id}")
         | ("GET", "/api/v1/protocol-mismatches" | "/api/v1/server")
+        // Deciding which agents may connect, and the secret they prove: a token must never be
+        // able to let in a device or lock the user's own devices out.
+        | ("GET", "/api/v1/agent-approvals")
+        | (
+            "POST",
+            "/api/v1/agent-approvals/{id}/approve"
+            | "/api/v1/agent-approvals/{id}/deny"
+            | "/api/v1/agent-token/rotate",
+        )
+        | ("DELETE", "/api/v1/agent-approvals/{id}")
         | ("GET" | "PUT", "/api/v1/server/logging-level" | "/api/v1/user/state")
         | ("GET" | "PUT" | "DELETE", "/api/v1/user/editor-buffers/{key}")
         | ("POST", "/api/v1/server/restart" | "/api/v1/server/upgrade")
@@ -340,6 +350,22 @@ mod tests {
             (
                 Method::POST,
                 "/api/v1/cli-logins/{id}/deny",
+                Access::SessionOnly,
+            ),
+            (Method::GET, "/api/v1/agent-approvals", Access::SessionOnly),
+            (
+                Method::POST,
+                "/api/v1/agent-approvals/{id}/approve",
+                Access::SessionOnly,
+            ),
+            (
+                Method::DELETE,
+                "/api/v1/agent-approvals/{id}",
+                Access::SessionOnly,
+            ),
+            (
+                Method::POST,
+                "/api/v1/agent-token/rotate",
                 Access::SessionOnly,
             ),
             (Method::PUT, "/api/v1/auth/password", Access::SessionOnly),

@@ -13,6 +13,7 @@ pub mod open_path;
 mod ownership;
 mod platform;
 mod runtime;
+mod server_trust;
 mod terminal;
 mod transfers;
 mod trash;
@@ -26,9 +27,11 @@ use args::{AgentArgs, NotificationDelay};
 use commands::ctx::AgentServices;
 use language_server::registry::LanguageServers;
 use redoor_core::config::RedoorConfig;
+use redoor_core::identity_key_file::{self, IdentityRole};
 use redoor_core::log;
 use redoor_core::paths::AppPaths;
 use redoor_core::runtime::RuntimeContext;
+use redoor_protocol::wire::identity_key::{Fingerprint, IdentityKey};
 use redoor_protocol::wire::managed::{ManagedConnect, ManagedLaunch};
 use redoor_protocol::{ids::AgentId, wire::log::Level};
 use runtime::{AgentExit, AgentHandle, AgentProfile, AgentRole, AgentRuntime};
@@ -59,8 +62,34 @@ pub async fn run(args: AgentArgs, runtime: RuntimeContext) -> Result<ExitCode> {
         Some(path) => Some(tokio::fs::canonicalize(&path).await.unwrap_or(path)),
         None => None,
     };
-    let agent = PreparedAgent::prepare(settings, role, loaded_config_path, &runtime).await?;
+    let key = identity_key(&runtime.paths).await?;
+    let agent = PreparedAgent::prepare(settings, role, key, loaded_config_path, &runtime).await?;
     Ok(agent.run().await)
+}
+
+/// The agent's own identity key, created on its first start. It stays in the data directory, so
+/// upgrades and restarts keep the approval.
+pub async fn identity_key(paths: &AppPaths) -> Result<IdentityKey> {
+    identity_key_file::load_or_create(&paths.data_dir()?, IdentityRole::Agent).await
+}
+
+/// `redoor agent fingerprint`: prints the fingerprint the web UI shows while this agent waits
+/// for approval, so a user can compare the two.
+pub async fn print_fingerprint(paths: &AppPaths) -> Result<()> {
+    println!("{}", identity_key(paths).await?.public_key().fingerprint());
+    Ok(())
+}
+
+/// `redoor agent forget-server`: drops the pinned server key after the server got a new one.
+pub async fn forget_server(paths: &AppPaths) -> Result<()> {
+    match server_trust::forget(&paths.data_dir()?).await? {
+        Some(path) => println!(
+            "Deleted '{}'. The agent trusts the next server that accepts it.",
+            path.display()
+        ),
+        None => println!("No server is pinned in '{}'.", paths.data_dir()?.display()),
+    }
+    Ok(())
 }
 
 /// A managed agent's daemon, prepared up to the point where it starts connecting.
@@ -75,15 +104,20 @@ impl ManagedDaemon {
     /// the namespace's `agent.log`.
     ///
     /// No config file is read: the namespace belongs to the server, and a daemon must not
-    /// pick up settings meant for a standalone agent of the same account.
-    pub async fn prepare(launch: ManagedLaunch, runtime: &RuntimeContext) -> Result<Self> {
+    /// pick up settings meant for a standalone agent of the same account. `key` is the
+    /// namespace's identity key, which the caller has reported to the server.
+    pub async fn prepare(
+        launch: ManagedLaunch,
+        key: IdentityKey,
+        runtime: &RuntimeContext,
+    ) -> Result<Self> {
         let role = AgentRole::ManagedDaemon {
             orphan_timeout: std::time::Duration::from_secs(launch.orphan_timeout),
             spec_hash: launch.spec_hash(),
         };
         let settings = AgentSettings::from_launch(launch, &runtime.paths)?;
         Ok(Self(
-            PreparedAgent::prepare(settings, role, None, runtime).await?,
+            PreparedAgent::prepare(settings, role, key, None, runtime).await?,
         ))
     }
 
@@ -110,6 +144,7 @@ impl PreparedAgent {
     async fn prepare(
         settings: AgentSettings,
         role: AgentRole,
+        identity_key: IdentityKey,
         loaded_config_path: Option<PathBuf>,
         runtime: &RuntimeContext,
     ) -> Result<Self> {
@@ -150,11 +185,18 @@ impl PreparedAgent {
                 "TLS certificate verification is disabled; anyone able to intercept the connection could impersonate the server"
             );
         }
+        if role == AgentRole::Standalone && connection.is_unprotected() {
+            log!(
+                Level::Warning,
+                "The server is reached without TLS; anyone on the network path can read and change the traffic, including the commands this agent runs"
+            );
+        }
         log!(
             Level::Info,
-            "Starting agent '{}': agent_id={}, ws={}, home={}",
+            "Starting agent '{}': agent_id={}, key_fingerprint={}, ws={}, home={}",
             settings.name,
             agent_id,
+            identity_key.public_key().fingerprint(),
             connection.server_url(),
             default_directory
         );
@@ -170,6 +212,11 @@ impl PreparedAgent {
 
         let (handle, receiver, lifecycle_receiver) = AgentHandle::channel(AGENT_MAILBOX_CAPACITY);
         let data_dir = runtime.paths.data_dir()?;
+        let pins_server = !matches!(role, AgentRole::ManagedDaemon { .. });
+        let server_trust = server_trust::ServerTrust::new(
+            settings.server_fingerprint,
+            pins_server.then_some(data_dir.as_path()),
+        );
         // Terminals work without `rd-open`, so a failure (such as a socket path longer than
         // the OS allows) only disables the command.
         let open_listener = match open_path::OpenListener::install(&data_dir).await {
@@ -207,6 +254,8 @@ impl PreparedAgent {
                 agent_name: settings.name,
                 default_directory,
                 token: settings.token,
+                identity_key,
+                server_trust,
                 ws_timeouts: runtime.ws_timeouts,
                 role,
             },
@@ -346,6 +395,8 @@ struct AgentSettings {
     connect_address: Option<connection::ConnectAddress>,
     /// Skips server certificate verification, for self-signed servers.
     insecure_tls: bool,
+    /// Fingerprint the server's identity key must have; the pinned server decides otherwise.
+    server_fingerprint: Option<Fingerprint>,
     /// Registration name; the hostname when nothing else is configured.
     name: String,
     /// Device id from `--agent-id`; `None` for standalone agents, which use their id file.
@@ -405,6 +456,16 @@ impl AgentSettings {
             "agent token is required; set it via --token, REDOOR_AGENT_TOKEN, or top-level agent_token",
         )?;
 
+        let server_fingerprint = match first_non_empty([args.server_fingerprint]) {
+            Some(value) => Some(
+                value
+                    .parse()
+                    .map_err(anyhow::Error::msg)
+                    .context("invalid server fingerprint")?,
+            ),
+            None => agent_section.server_fingerprint,
+        };
+
         let home = first_non_empty([
             args.home,
             std::env::var("REDOOR_AGENT_DIR").ok(),
@@ -435,6 +496,7 @@ impl AgentSettings {
             connect_address: args.connect_address.map(connection::ConnectAddress::Tcp),
             // A bool flag cannot say "false", so either source turning it on wins.
             insecure_tls: args.insecure_tls || agent_section.insecure_tls,
+            server_fingerprint,
             name,
             agent_id,
             token,
@@ -464,6 +526,7 @@ impl AgentSettings {
             ws_address: launch.server_url,
             connect_address: Some(connect_address),
             insecure_tls: launch.insecure_tls,
+            server_fingerprint: Some(launch.server_key.fingerprint()),
             name: launch.name,
             agent_id: Some(agent_id),
             token: launch.token,
@@ -635,6 +698,35 @@ log = "/tmp/file.log"
         // Values absent on the CLI come from the file rather than defaults.
         assert_eq!(settings.token, "file-token");
         assert_eq!(settings.log.path, std::path::Path::new("/tmp/file.log"));
+    }
+
+    /// The fingerprint from the command line wins over the file, and a mistyped one is an error
+    /// instead of a fallback to trusting the first server.
+    #[test]
+    fn server_fingerprint_comes_from_cli_before_file() {
+        let fingerprint = |seed: u8| {
+            IdentityKey::from_seed(&[seed; 32])
+                .public_key()
+                .fingerprint()
+        };
+        let file = config(&format!(
+            r#"agent_token = "t"
+[agent]
+server = "http://file.example:4000"
+server_fingerprint = "{}"
+"#,
+            fingerprint(1)
+        ));
+        let paths = AppPaths::for_home("redoor", "/home/test");
+        let resolve = |argv: &[&str]| AgentSettings::resolve(args(argv), Some(&file), &paths);
+        // The file's value applies when nothing overrides it.
+        let settings = resolve(&[]).expect("settings should resolve");
+        assert_eq!(settings.server_fingerprint, Some(fingerprint(1)));
+        let other = fingerprint(2);
+        let settings = resolve(&["--server-fingerprint", other.as_str()]).expect("settings");
+        assert_eq!(settings.server_fingerprint, Some(other));
+        // Ignoring the bad value would silently weaken the check.
+        assert!(resolve(&["--server-fingerprint", "SHA256:short"]).is_err());
     }
 
     /// Without any server source the error names every place it can be configured.

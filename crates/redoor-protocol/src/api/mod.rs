@@ -1,5 +1,6 @@
 //! REST request and response bodies grouped by domain.
 
+pub mod agent_approvals;
 pub mod agents;
 pub mod auth;
 pub mod cli_logins;

@@ -6,7 +6,10 @@ use crate::actors::lanes::{ControlLaneReceivers, ControlLanes, QueuedCommand};
 use crate::actors::router::{
     ConnectionStreams, RegisterAgentRequest, RegistrationRejection, RouteResponse,
     RouteTransferReadyRequest, RouterHandle, RouterMsg, TransferProgressUpdateRequest,
+    invalid_identity,
 };
+use crate::agent_approvals::{Admission, AgentApprovals, ApprovalGuard, Candidate};
+use crate::http::client_address::ClientAddress;
 use crate::terminals::registry::TerminalRegistry;
 use crate::watchdog::{ConnectVerdict, ConnectingDaemon, WatchdogHandle, WatchdogRegistry};
 use crate::workspaces::AgentKey;
@@ -14,8 +17,9 @@ use axum::extract::ws::{Message as WsMessage, WebSocket};
 use futures_util::{SinkExt, StreamExt, stream::SplitSink};
 use redoor_core::log;
 use redoor_core::websocket::WebSocketTimeouts;
-use redoor_protocol::wire::agent_auth::TokenProof;
+use redoor_protocol::wire::agent_auth::{HandshakeNonces, TokenProof};
 use redoor_protocol::wire::handshake::RejectReason;
+use redoor_protocol::wire::identity_key::IdentityPublicKey;
 use redoor_protocol::wire::log::Level;
 use redoor_protocol::wire::registration::{AgentCapabilities, AgentIdentity};
 use redoor_protocol::{
@@ -92,10 +96,22 @@ fn encode_frame(frame: &ServerToAgent) -> Option<WsMessage> {
     }
 }
 
+/// Whether `frame` ends the connection, so nothing may follow it. The server closes the
+/// socket itself instead of trusting the agent to do so, because the agent may be one whose
+/// approval was just removed.
+fn ends_connection(frame: &ServerToAgent) -> bool {
+    matches!(
+        frame,
+        ServerToAgent::Rejected { .. } | ServerToAgent::Evicted { .. }
+    )
+}
+
 /// The identity fields of an agent's `hello`, unpacked from the wire frame.
 struct Hello {
     agent_id: AgentId,
     agent_name: String,
+    /// The identity key the agent proved to hold.
+    public_key: IdentityPublicKey,
     identity: AgentIdentity,
     capabilities: AgentCapabilities,
     /// Spec hash of a managed daemon, checked against the watchdog's latest ensure report.
@@ -130,6 +146,12 @@ struct SessionRuntime {
     /// The proof of the token over both handshake nonces the `hello` must carry. The upgrade
     /// proof is replayable, so this is what shows the agent took part in this handshake.
     hello_proof: TokenProof,
+    /// What the agent's signature must cover.
+    handshake: ServerHandshake,
+    /// Where the connection came from, for the user who decides about a new agent.
+    remote: ClientAddress,
+    /// The users' decisions about agents the server did not start.
+    approvals: AgentApprovals,
 
     /// Populated after `hello` if the agent id has a matching watchdog supervisor. The stale
     /// check uses this to signal the supervisor when the WebSocket goes silent. Stays `None`
@@ -161,6 +183,8 @@ impl SessionRuntime {
                     agent_id,
                     agent_name,
                     token_proof,
+                    agent_key,
+                    agent_signature,
                     identity,
                     capabilities,
                     spec_hash,
@@ -174,10 +198,24 @@ impl SessionRuntime {
                     );
                     return SessionStep::Close;
                 }
+                if !agent_key.signed_as_agent(
+                    &self.handshake.nonces,
+                    &self.handshake.server_key,
+                    &agent_id,
+                    &agent_signature,
+                ) {
+                    log!(
+                        Level::Warning,
+                        "Closing agent socket whose hello is not signed with its key: socket_id={}",
+                        self.socket_id
+                    );
+                    return SessionStep::Close;
+                }
                 self.register(
                     Hello {
                         agent_id,
                         agent_name,
+                        public_key: agent_key,
                         identity: *identity,
                         capabilities,
                         spec_hash,
@@ -210,7 +248,104 @@ impl SessionRuntime {
         }
     }
 
-    /// Links the watchdog supervisor and asks the router to accept the agent.
+    /// Queues the answer to a refused `hello`.
+    fn reject(&self, hello: &Hello, reason: RejectReason, message: &str) -> SessionStep {
+        // A waiting agent repeats this every few seconds; the approvals log it once.
+        let level = match reason {
+            RejectReason::PendingApproval | RejectReason::Denied => Level::Debug,
+            _ => Level::Warning,
+        };
+        log!(
+            level,
+            "Rejecting agent: owner={}, agent_id={}, agent_name={}, fingerprint={}, reason={:?}",
+            self.owner,
+            hello.agent_id,
+            hello.agent_name,
+            hello.public_key.fingerprint(),
+            reason
+        );
+        let _ = self.lanes.try_priority(ServerToAgent::Rejected {
+            reason,
+            message: message.to_string(),
+        });
+        SessionStep::Rejected
+    }
+
+    /// Checks the key of a server-managed device's daemon with its supervisor, returning the
+    /// attempt it belongs to, or the answer to a refused one.
+    async fn admit_managed(
+        &self,
+        watchdog: &WatchdogHandle,
+        hello: &Hello,
+    ) -> Result<u64, SessionStep> {
+        let verdict = match &hello.spec_hash {
+            Some(spec_hash) => {
+                let daemon = ConnectingDaemon {
+                    binary: hello.identity.binary.clone(),
+                    spec_hash: spec_hash.clone(),
+                    public_key: hello.public_key,
+                };
+                watchdog
+                    .mark_connected(self.socket_id.clone(), daemon)
+                    .await
+            }
+            // Only the daemons the server starts have launch settings, so this is an agent
+            // someone started by hand with the id of a managed device.
+            None => ConnectVerdict::UnknownKey,
+        };
+        let (reason, message) = match verdict {
+            ConnectVerdict::Accepted(attempt_generation) => return Ok(attempt_generation),
+            ConnectVerdict::Stopped => (
+                RejectReason::Stopped,
+                "Managed agent is intentionally stopped",
+            ),
+            ConnectVerdict::Superseded => (
+                RejectReason::Superseded,
+                "This daemon's build or settings differ from the daemon the server started; it is being replaced",
+            ),
+            ConnectVerdict::UnknownKey => (
+                RejectReason::UnknownKey,
+                "This id belongs to a device the server manages, but the key is not the one that device's agent reported; if it is that device, start it in the web UI",
+            ),
+        };
+        Err(self.reject(hello, reason, message))
+    }
+
+    /// Checks that a user approved an agent the server did not start. The guard must be held
+    /// until the router has answered, so the approval cannot disappear in between.
+    async fn admit_approved(
+        &self,
+        agent: &AgentKey,
+        hello: &Hello,
+    ) -> Result<ApprovalGuard, SessionStep> {
+        // Checked before a user is asked, because an approval could not help such an agent.
+        if let Some(message) = invalid_identity(&hello.agent_id, &hello.agent_name) {
+            return Err(self.reject(hello, RejectReason::InvalidIdentity, &message));
+        }
+        let candidate = Candidate {
+            agent,
+            public_key: &hello.public_key,
+            agent_name: &hello.agent_name,
+            identity: &hello.identity,
+            remote: &self.remote,
+        };
+        match self.approvals.admit(candidate).await {
+            Ok(Admission::Approved(guard)) => Ok(guard),
+            Ok(Admission::Refused { reason, message }) => Err(self.reject(hello, reason, message)),
+            Err(error) => {
+                redoor_core::log_failure!(
+                    Level::Error,
+                    "Closing agent socket because its approval cannot be checked: agent={}, error={:#}",
+                    agent,
+                    error
+                );
+                Err(SessionStep::Close)
+            }
+        }
+    }
+
+    /// Links the watchdog supervisor or checks the user's approval, and asks the router to
+    /// accept the agent.
     async fn register(
         &mut self,
         hello: Hello,
@@ -223,56 +358,19 @@ impl SessionRuntime {
         if self.watchdog.is_none() && hello.spec_hash.is_some() {
             // A managed daemon whose device this server does not manage for this user must not
             // show up as a standalone device; the rejection ends it.
-            log!(
-                Level::Warning,
-                "Rejecting managed agent daemon without a configured device: owner={}, agent_id={}, agent_name={}",
-                self.owner,
-                hello.agent_id,
-                hello.agent_name
+            return self.reject(
+                &hello,
+                RejectReason::Stopped,
+                "This server manages no device with this agent's id",
             );
-            let _ = self.lanes.try_priority(ServerToAgent::Rejected {
-                reason: RejectReason::Stopped,
-                message: "This server manages no device with this agent's id".to_string(),
-            });
-            return SessionStep::Rejected;
         }
         let mut watchdog_attempt_generation = None;
-        if let Some(watchdog) = self.watchdog.as_ref() {
-            let daemon = ConnectingDaemon {
-                binary: hello.identity.binary.clone(),
-                spec_hash: hello.spec_hash.clone(),
-            };
-            let (reason, message) = match watchdog
-                .mark_connected(self.socket_id.clone(), daemon)
-                .await
-            {
-                ConnectVerdict::Accepted(attempt_generation) => {
-                    watchdog_attempt_generation = Some(attempt_generation);
-                    (None, "")
-                }
-                ConnectVerdict::Stopped => (
-                    Some(RejectReason::Stopped),
-                    "Managed agent is intentionally stopped",
-                ),
-                ConnectVerdict::Superseded => (
-                    Some(RejectReason::Superseded),
-                    "This daemon's build or settings differ from the daemon the server started; it is being replaced",
-                ),
-            };
-            if let Some(reason) = reason {
-                log!(
-                    Level::Warning,
-                    "Rejecting managed agent: owner={}, agent_name={}, reason={:?}",
-                    self.owner,
-                    hello.agent_name,
-                    reason
-                );
-                self.watchdog = None;
-                let _ = self.lanes.try_priority(ServerToAgent::Rejected {
-                    reason,
-                    message: message.to_string(),
-                });
-                return SessionStep::Rejected;
+        let mut approval = None;
+        // Taken so that a refused session has no supervisor to report its end to.
+        if let Some(watchdog) = self.watchdog.take() {
+            match self.admit_managed(&watchdog, &hello).await {
+                Ok(attempt_generation) => watchdog_attempt_generation = Some(attempt_generation),
+                Err(step) => return step,
             }
             log!(
                 Level::Debug,
@@ -280,6 +378,12 @@ impl SessionRuntime {
                 self.owner,
                 hello.agent_name
             );
+            self.watchdog = Some(watchdog);
+        } else {
+            match self.admit_approved(&agent_key, &hello).await {
+                Ok(guard) => approval = Some(guard),
+                Err(step) => return step,
+            }
         }
         let streams = ConnectionStreams::new(agent_key.clone());
         let (owner, socket_id, lanes, watchdog) = (
@@ -299,6 +403,7 @@ impl SessionRuntime {
                     owner,
                     agent_id: hello.agent_id,
                     agent_name: hello.agent_name,
+                    public_key: hello.public_key,
                     socket_id,
                     lanes,
                     identity: hello.identity,
@@ -311,6 +416,7 @@ impl SessionRuntime {
                 }))
             })
             .await;
+        drop(approval);
         match decision {
             Ok(Ok(())) => {
                 self.streams = Some(streams);
@@ -470,6 +576,7 @@ impl SessionRuntime {
         if let Some(watchdog) = self.watchdog.as_ref() {
             watchdog.mark_disconnected(self.socket_id.clone());
         }
+        let registered = self.agent_id.is_some();
         if let Some(agent_id) = self.agent_id
             && let Err(error) = self
                 .router_ref
@@ -488,7 +595,13 @@ impl SessionRuntime {
             );
         }
 
-        log!(Level::Info, "Session stopped: socket_id={}", self.socket_id);
+        // An agent waiting for approval opens a socket every few seconds.
+        let level = if registered {
+            Level::Info
+        } else {
+            Level::Debug
+        };
+        log!(level, "Session stopped: socket_id={}", self.socket_id);
     }
 
     /// Dispatches one inbound websocket frame to the appropriate handler.
@@ -645,6 +758,13 @@ async fn send_ping(sender: &mut SplitSink<WebSocket, WsMessage>, timeout: Durati
     )
 }
 
+/// The server's half of a handshake, which the agent's signature must cover.
+pub(crate) struct ServerHandshake {
+    pub(crate) nonces: HandshakeNonces,
+    /// The key the server presented on this connection.
+    pub(crate) server_key: IdentityPublicKey,
+}
+
 /// Context handed from the authenticated HTTP upgrade to [`handle_websocket`].
 pub(crate) struct AgentWebSocketContext {
     /// Canonical username of the workspace whose token proved the upgrade.
@@ -661,11 +781,17 @@ pub(crate) struct AgentWebSocketContext {
     pub(crate) timeouts: redoor_core::websocket::WebSocketTimeouts,
     /// Expected `hello` proof derived from the upgrade nonces.
     pub(crate) hello_proof: TokenProof,
+    /// What the agent's signature must cover.
+    pub(crate) handshake: ServerHandshake,
+    /// Peer and forwarded address of the connection.
+    pub(crate) remote: ClientAddress,
+    /// The users' decisions about agents the server did not start.
+    pub(crate) approvals: AgentApprovals,
 }
 
 /// Entry point for a new agent connection whose upgrade proved the token. Splits the socket
 /// into send/receive halves and wires them to the router using explicit Tokio channels; the
-/// `hello` must carry `hello_proof` before the agent is registered.
+/// `hello` must carry `hello_proof` and the agent's signature before the agent is registered.
 pub(crate) async fn handle_websocket(socket: WebSocket, context: AgentWebSocketContext) {
     let AgentWebSocketContext {
         owner,
@@ -675,6 +801,9 @@ pub(crate) async fn handle_websocket(socket: WebSocket, context: AgentWebSocketC
         terminals,
         timeouts,
         hello_proof,
+        handshake,
+        remote,
+        approvals,
     } = context;
     let (mut sender, mut receiver) = socket.split::<WsMessage>();
     let (lanes, receivers) = ControlLanes::bounded(
@@ -695,6 +824,9 @@ pub(crate) async fn handle_websocket(socket: WebSocket, context: AgentWebSocketC
         agent_id: None,
         lanes,
         hello_proof,
+        handshake,
+        remote,
+        approvals,
         watchdog: None,
         terminals,
         streams: None,
@@ -719,6 +851,7 @@ pub(crate) async fn handle_websocket(socket: WebSocket, context: AgentWebSocketC
             // `biased` drains the classes in strict order: priority control, commands,
             // interactive terminal input, then bulk data. A data frame is at most 64 KiB, so a
             // control frame never waits behind more than one of them.
+            let mut last = false;
             let next_message = tokio::select! {
                 biased;
                 _ = ping_interval.tick() => {
@@ -727,7 +860,11 @@ pub(crate) async fn handle_websocket(socket: WebSocket, context: AgentWebSocketC
                     }
                     continue;
                 }
-                frame = rx_out_priority.recv(), if !priority_closed => take_outbound_frame(frame, &mut priority_closed).as_ref().and_then(encode_frame),
+                frame = rx_out_priority.recv(), if !priority_closed => {
+                    let frame = take_outbound_frame(frame, &mut priority_closed);
+                    last = frame.as_ref().is_some_and(ends_connection);
+                    frame.as_ref().and_then(encode_frame)
+                }
                 frame = rx_out_commands.recv(), if !commands_closed => take_command(frame, &mut commands_closed),
                 frame = rx_out_interactive.recv(), if !interactive_closed => take_data_frame(frame, &mut interactive_closed),
                 frame = rx_out_bulk.recv(), if !bulk_closed => take_data_frame(frame, &mut bulk_closed),
@@ -748,6 +885,14 @@ pub(crate) async fn handle_websocket(socket: WebSocket, context: AgentWebSocketC
             ) {
                 // A send failure means the websocket is gone, so continuing to pull
                 // router output would only accumulate work for a dead session.
+                break;
+            }
+            if last {
+                let _ = tokio::time::timeout(
+                    timeouts.stale_timeout,
+                    sender.send(WsMessage::Close(None)),
+                )
+                .await;
                 break;
             }
         }
@@ -819,6 +964,8 @@ pub(crate) async fn handle_websocket(socket: WebSocket, context: AgentWebSocketC
 mod tests {
     use super::*;
     use redoor_protocol::ids::RequestId;
+    use redoor_protocol::wire::agent_auth::{AgentTokenKey, HandshakeNonce};
+    use redoor_protocol::wire::identity_key::IdentityKey;
     use tokio::sync::mpsc;
 
     /// The writer's encoding is the wire format the agent parses.
@@ -835,13 +982,63 @@ mod tests {
         assert_eq!(text.as_str(), r#"{"type":"cancel","id":5}"#);
     }
 
-    /// The `hello` proof of a test handshake, for sessions whose tests do not involve it.
-    fn test_hello_proof() -> TokenProof {
-        use redoor_protocol::wire::agent_auth::{AgentTokenKey, HandshakeNonce, HandshakeNonces};
-        AgentTokenKey::new("token").hello_proof(&HandshakeNonces {
+    /// Fresh nonces of a test handshake.
+    fn test_nonces() -> HandshakeNonces {
+        HandshakeNonces {
             agent: HandshakeNonce::generate(),
             server: HandshakeNonce::generate(),
-        })
+        }
+    }
+
+    /// A session as [`handle_websocket`] creates it, before its `hello`.
+    fn session(router_ref: RouterHandle, lanes: ControlLanes) -> SessionRuntime {
+        let nonces = test_nonces();
+        SessionRuntime {
+            owner: "test".to_string(),
+            socket_id: SocketId::new(),
+            approvals: AgentApprovals::new(
+                // Never read: no test asks for an approval.
+                redoor_core::paths::AppPaths::for_home("redoor-test", "/nonexistent"),
+                router_ref.clone(),
+            ),
+            router_ref,
+            agent_id: None,
+            lanes,
+            hello_proof: AgentTokenKey::new("token").hello_proof(&nonces),
+            handshake: ServerHandshake {
+                nonces,
+                server_key: IdentityKey::from_seed(&[1; 32]).public_key(),
+            },
+            remote: ClientAddress {
+                peer: "127.0.0.1:1".parse().unwrap(),
+                forwarded_for: None,
+            },
+            watchdog: None,
+            terminals: TerminalRegistry::disabled(),
+            streams: None,
+            activity: ConnectionActivity::new(Duration::from_secs(20)),
+        }
+    }
+
+    /// A valid `hello` of a managed daemon for the handshake of `runtime`, as raw JSON so
+    /// tests can break one part of it.
+    fn signed_hello(runtime: &SessionRuntime) -> serde_json::Value {
+        let key = IdentityKey::from_seed(&[2; 32]);
+        let agent_id = AgentId::parse("dev_abcdefghijklmnopqrst").unwrap();
+        let mut hello: serde_json::Value = serde_json::from_str(
+            r#"{"type":"hello","agent_id":"dev_abcdefghijklmnopqrst","agent_name":"orphan","os":"linux","arch":"x86_64","hostname":"h","username":"u","cwd":"/","binary":{"version":"0.0.0","git_rev":"r","git_dirty":false,"version_dirty":false,"build_mode":"debug","build_date":"d"},"uid":1000,"is_root":false,"supports_native_open":false,"supports_trash":false,"supports_move_to_trash":false,"spec_hash":"spec"}"#,
+        )
+        .unwrap();
+        hello["token_proof"] = runtime.hello_proof.as_str().into();
+        hello["agent_key"] = key.public_key().to_string().into();
+        hello["agent_signature"] = key
+            .sign_as_agent(
+                &runtime.handshake.nonces,
+                &runtime.handshake.server_key,
+                &agent_id,
+            )
+            .into();
+        hello
     }
 
     /// Builds a session runtime over a capturing router mailbox.
@@ -853,18 +1050,8 @@ mod tests {
     ) {
         let (sender, receiver) = mpsc::channel(8);
         let (lanes, _receivers) = ControlLanes::bounded(1, 1);
-        let runtime = SessionRuntime {
-            owner: "test".to_string(),
-            socket_id: SocketId::new(),
-            router_ref: RouterHandle::new(sender),
-            agent_id: agent_id.map(|id| AgentKey::new("test", id)),
-            lanes,
-            hello_proof: test_hello_proof(),
-            watchdog: None,
-            terminals: TerminalRegistry::disabled(),
-            streams: None,
-            activity: ConnectionActivity::new(Duration::from_secs(20)),
-        };
+        let mut runtime = session(RouterHandle::new(sender), lanes);
+        runtime.agent_id = agent_id.map(|id| AgentKey::new("test", id));
         (runtime, receiver)
     }
 
@@ -957,32 +1144,35 @@ mod tests {
         assert_eq!(response.socket_id, socket_id);
     }
 
-    /// A hello without this handshake's proof, as from a client that replayed a captured
-    /// upgrade request, closes the socket before the router ever sees the agent.
+    /// A hello that proves the token or its key for another handshake, as from a client that
+    /// replayed a captured one, closes the socket before the router ever sees the agent.
     #[tokio::test]
-    async fn hello_without_the_handshake_proof_closes_the_socket() {
-        let (mut runtime, mut receiver) = capture_session(None);
-        let mut hello: serde_json::Value = serde_json::from_str(
-            r#"{"type":"hello","agent_id":"dev_abcdefghijklmnopqrstuvwxyz","agent_name":"replayed","os":"linux","arch":"x86_64","hostname":"h","username":"u","cwd":"/","binary":{"version":"0.0.0","git_rev":"r","git_dirty":false,"version_dirty":false,"build_mode":"debug","build_date":"d"},"uid":1000,"is_root":false,"supports_native_open":false,"supports_trash":false,"supports_move_to_trash":false}"#,
-        )
-        .unwrap();
-        // A proof of another handshake, such as the one in the captured request's own hello.
-        hello["token_proof"] = test_hello_proof().as_str().into();
-        let step = runtime
-            .handle_control_message(
-                serde_json::from_value(hello).unwrap(),
-                &WatchdogRegistry::new(),
-            )
-            .await;
-        // Without the proof the socket cannot speak for any agent.
-        assert_eq!(step, SessionStep::Close);
-        // The agent was never registered.
-        assert!(
-            receiver
-                .try_recv()
-                .map(|envelope| envelope.message)
-                .is_err()
+    async fn hello_without_the_handshake_proofs_closes_the_socket() {
+        let other = AgentTokenKey::new("token").hello_proof(&test_nonces());
+        let signature = IdentityKey::from_seed(&[2; 32]).sign_as_agent(
+            &test_nonces(),
+            &IdentityKey::from_seed(&[1; 32]).public_key(),
+            &AgentId::parse("dev_abcdefghijklmnopqrst").unwrap(),
         );
+        for (field, value) in [
+            ("token_proof", other.as_str()),
+            // Knowing the token does not make up for the missing private key.
+            ("agent_signature", signature.as_str()),
+        ] {
+            let (mut runtime, mut receiver) = capture_session(None);
+            let mut hello = signed_hello(&runtime);
+            hello[field] = value.into();
+            let step = runtime
+                .handle_control_message(
+                    serde_json::from_value(hello).unwrap(),
+                    &WatchdogRegistry::new(),
+                )
+                .await;
+            // Without the proof the socket cannot speak for any agent.
+            assert_eq!(step, SessionStep::Close, "{field}");
+            // The agent was never registered.
+            assert!(receiver.try_recv().is_err());
+        }
     }
 
     /// A managed daemon whose device this server does not manage is refused instead of
@@ -990,11 +1180,7 @@ mod tests {
     #[tokio::test]
     async fn daemon_without_a_supervisor_is_rejected() {
         let (mut runtime, mut receiver) = capture_session(None);
-        let mut hello: serde_json::Value = serde_json::from_str(
-            r#"{"type":"hello","agent_id":"dev_abcdefghijklmnopqrst","agent_name":"orphan","os":"linux","arch":"x86_64","hostname":"h","username":"u","cwd":"/","binary":{"version":"0.0.0","git_rev":"r","git_dirty":false,"version_dirty":false,"build_mode":"debug","build_date":"d"},"uid":1000,"is_root":false,"supports_native_open":false,"supports_trash":false,"supports_move_to_trash":false,"spec_hash":"spec"}"#,
-        )
-        .unwrap();
-        hello["token_proof"] = runtime.hello_proof.as_str().into();
+        let hello = signed_hello(&runtime);
         let step = runtime
             .handle_control_message(
                 serde_json::from_value(hello).unwrap(),
@@ -1018,7 +1204,7 @@ mod tests {
         let (mut runtime, mut receiver) =
             capture_session(Some(redoor_core::test_support::test_agent_id("own")));
         let hello: AgentToServer = serde_json::from_str(
-            r#"{"type":"hello","agent_id":"other","agent_name":"other","token_proof":"p","os":"linux","arch":"x86_64","hostname":"h","username":"u","cwd":"/","binary":{"version":"0.0.0","git_rev":"r","git_dirty":false,"version_dirty":false,"build_mode":"debug","build_date":"d"},"uid":1000,"is_root":false,"supports_native_open":false,"supports_trash":false,"supports_move_to_trash":false}"#,
+            r#"{"type":"hello","agent_id":"other","agent_name":"other","token_proof":"p","agent_key":"0101010101010101010101010101010101010101010101010101010101010101","agent_signature":"s","os":"linux","arch":"x86_64","hostname":"h","username":"u","cwd":"/","binary":{"version":"0.0.0","git_rev":"r","git_dirty":false,"version_dirty":false,"build_mode":"debug","build_date":"d"},"uid":1000,"is_root":false,"supports_native_open":false,"supports_trash":false,"supports_move_to_trash":false}"#,
         )
         .unwrap();
         let step = runtime
@@ -1045,18 +1231,8 @@ mod tests {
         let agent_id = redoor_core::test_support::test_agent_id("agent");
         let request_id = RequestId::new(42);
         let (lanes, _receivers) = ControlLanes::bounded(1, 1);
-        let mut runtime = SessionRuntime {
-            owner: "test".to_string(),
-            socket_id: SocketId::new(),
-            router_ref,
-            agent_id: Some(AgentKey::new("test", agent_id.clone())),
-            lanes,
-            hello_proof: test_hello_proof(),
-            watchdog: None,
-            terminals: TerminalRegistry::disabled(),
-            streams: None,
-            activity: ConnectionActivity::new(Duration::from_secs(20)),
-        };
+        let mut runtime = session(router_ref, lanes);
+        runtime.agent_id = Some(AgentKey::new("test", agent_id.clone()));
         let watchdog_registry = WatchdogRegistry::new();
         let response = runtime.handle_control_message(
             AgentToServer::Result {
@@ -1095,23 +1271,13 @@ mod tests {
         router_ref
             .send(RouterMsg::CheckPendingUiRefresh)
             .expect("router mailbox filled");
-        let socket_id = SocketId::new();
         let (lanes, _receivers) = ControlLanes::bounded(1, 1);
-        let runtime = SessionRuntime {
-            owner: "test".to_string(),
-            socket_id: socket_id.clone(),
-            router_ref,
-            agent_id: Some(AgentKey::new(
-                "test",
-                redoor_core::test_support::test_agent_id("agent"),
-            )),
-            lanes,
-            hello_proof: test_hello_proof(),
-            watchdog: None,
-            terminals: TerminalRegistry::disabled(),
-            streams: None,
-            activity: ConnectionActivity::new(Duration::from_secs(20)),
-        };
+        let mut runtime = session(router_ref, lanes);
+        let socket_id = runtime.socket_id.clone();
+        runtime.agent_id = Some(AgentKey::new(
+            "test",
+            redoor_core::test_support::test_agent_id("agent"),
+        ));
 
         let shutdown_task = tokio::spawn(runtime.shutdown());
         tokio::task::yield_now().await;

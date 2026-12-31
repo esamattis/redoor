@@ -165,6 +165,12 @@ enum AgentCommand {
     /// Print the configured standalone-agent file log.
     #[command(after_help = examples::AGENT_LOGS)]
     Logs(AgentLogsArgs),
+    /// Print this agent's key fingerprint, to compare it before approving the agent in the web UI.
+    #[command(after_help = examples::AGENT_FINGERPRINT)]
+    Fingerprint,
+    /// Trust the next server that accepts this agent, after the server got a new identity key.
+    #[command(after_help = examples::AGENT_FORGET_SERVER)]
+    ForgetServer,
     /// Install or manage the agent as a systemd service.
     #[command(after_help = examples::AGENT_SYSTEMD)]
     Systemd(service::SystemdArgs<service::NoTarget>),
@@ -401,6 +407,8 @@ async fn run_agent_command(
         }
         Some(AgentCommand::Stop) => process_control::stop(ProcessSlot::Agent, paths).await?,
         Some(AgentCommand::Status) => process_control::status(ProcessSlot::Agent, paths).await?,
+        Some(AgentCommand::Fingerprint) => redoor_agent::print_fingerprint(paths).await?,
+        Some(AgentCommand::ForgetServer) => redoor_agent::forget_server(paths).await?,
         Some(AgentCommand::Systemd(systemd)) => {
             service::run_systemd(systemd, ServiceRole::Agent, paths).await?
         }

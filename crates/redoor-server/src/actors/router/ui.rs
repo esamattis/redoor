@@ -147,6 +147,11 @@ impl RouterState {
         self.broadcast_event(owner, UiEvent::TerminalsChanged);
     }
 
+    /// Tells every open window of `owner` that agents wait for approval or were decided about.
+    pub(crate) fn notify_agent_approvals_changed(&mut self, owner: &str) {
+        self.broadcast_event(owner, UiEvent::AgentApprovalsChanged);
+    }
+
     /// Asks every open window of `agent`'s owner to show `path` of `agent`, at once and
     /// unthrottled, because the event is a command a person is waiting on.
     pub(crate) fn notify_open_path(&mut self, agent: &AgentKey, path: String, kind: OpenPathKind) {

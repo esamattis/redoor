@@ -3482,6 +3482,7 @@ name = "redoor-protocol"
 version = "2.22.0"
 dependencies = [
  "anyhow",
+ "aws-lc-rs",
  "base64 0.22.1",
  "bytes",
  "getrandom 0.4.3",

@@ -8,4 +8,5 @@ This runs the same install script over the binary you invoked and restarts the l
 
 - Pass a tag such as `redoor upgrade v1.3.1` to pick a release instead of the latest one.
 - Pass `--no-restart` to only replace the binary. Running processes keep the old version until they are restarted.
+- Server and agents must speak the same protocol version. When a release changes it, upgrade the server and all standalone agents and relays; the server lists the agents it refused for this reason. Agents keep their identity key and approval through every upgrade.
 - Use `sudo redoor upgrade` when the binary or the services belong to root.

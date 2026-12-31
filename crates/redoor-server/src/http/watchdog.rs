@@ -16,9 +16,10 @@ use std::time::Duration;
 use crate::actors::router::{
     ApplyManagedLifecycleRequest, RegisterManagedAgentRequest, RouterHandle, RouterMsg,
 };
+use crate::managed_agent_keys::ManagedAgentKeys;
 use crate::ssh::{ManagedRemoteAction, ManagedSshDevice};
 use crate::watchdog::{
-    CycleRequest, ManagedSession, RemoteJob, SnapshotCallback, SpawnError, SpawnFn,
+    CycleRequest, DaemonIdentity, ManagedSession, RemoteJob, SnapshotCallback, SpawnError, SpawnFn,
     SupersedeCallback, WatchdogRegistry, spawn_supervisor,
 };
 use crate::workspaces::{AgentKey, UserAccountStore};
@@ -29,6 +30,7 @@ use redoor_core::config::{
 use redoor_core::log;
 use redoor_core::paths::AppPaths;
 use redoor_protocol::ids::AgentId;
+use redoor_protocol::wire::identity_key::IdentityPublicKey;
 use redoor_protocol::wire::log::Level;
 use redoor_protocol::wire::managed::{ManagedConnect, ManagedLaunch};
 use tokio::io::AsyncWriteExt;
@@ -47,6 +49,10 @@ const LOCAL_REMOTE_JOB_TIMEOUT: Duration = Duration::from_secs(60);
 pub(crate) struct ManagedLauncher {
     /// This server's listener, which managed daemons connect to.
     server: redoor_core::config::LocalServerEndpoint,
+    /// This server's identity key, which every daemon is told to insist on.
+    server_key: IdentityPublicKey,
+    /// Keys the daemons reported, by which they are recognized when they reconnect.
+    agent_keys: ManagedAgentKeys,
     /// Per-user accounts supplying each device's owning user's `agent_token`.
     accounts: UserAccountStore,
     /// Data directory paths for locating per-user SSH key stores.
@@ -67,6 +73,7 @@ impl ManagedLauncher {
     /// every managed agent.
     pub(crate) fn new(
         server: redoor_core::config::LocalServerEndpoint,
+        server_key: IdentityPublicKey,
         accounts: UserAccountStore,
         paths: AppPaths,
         ssh_authorized_keys_lock: Arc<tokio::sync::Mutex<()>>,
@@ -75,6 +82,8 @@ impl ManagedLauncher {
     ) -> Self {
         Self {
             server,
+            server_key,
+            agent_keys: ManagedAgentKeys::new(paths.clone()),
             accounts,
             paths,
             ssh_authorized_keys_lock,
@@ -137,6 +146,7 @@ impl ManagedLauncher {
             registry,
             callback,
             supersede_projection(router.clone(), key.clone()),
+            self.daemon_identity(&key).await?,
         )?;
         router
             .request(|reply| {
@@ -152,6 +162,36 @@ impl ManagedLauncher {
             .await
             .map_err(|error| anyhow::anyhow!("Failed to register managed inventory: {error}"))?;
         Ok(agent_id)
+    }
+
+    /// What the server remembers about the key of `agent`'s daemon.
+    async fn daemon_identity(&self, agent: &AgentKey) -> Result<DaemonIdentity> {
+        let known = self.agent_keys.get(agent).await?;
+        let keys = self.agent_keys.clone();
+        let agent = agent.clone();
+        let store = Arc::new(move |key| {
+            let keys = keys.clone();
+            let agent = agent.clone();
+            let stored = async move {
+                // The running server knows the key either way; only a daemon that reconnects
+                // after a server restart would have to wait for the user to start its device.
+                if let Err(error) = keys.set(&agent, key).await {
+                    redoor_core::log_failure!(
+                        Level::Error,
+                        "Failed to store a managed agent's identity key: agent={}, error={:#}",
+                        agent,
+                        error
+                    );
+                }
+            };
+            Box::pin(stored) as futures_util::future::BoxFuture<'static, ()>
+        });
+        Ok(DaemonIdentity { known, store })
+    }
+
+    /// Forgets the key of a deleted or changed device, whose next daemon may run elsewhere.
+    pub(crate) async fn forget_daemon_key(&self, agent: &AgentKey) -> Result<()> {
+        self.agent_keys.forget(agent).await
     }
 
     /// The namespace a device's daemon runs in.
@@ -170,6 +210,7 @@ impl ManagedLauncher {
     ) -> ManagedLaunch {
         ManagedLaunch {
             token,
+            server_key: self.server_key,
             agent_id: agent_id.clone(),
             name,
             server_url: self.server.agent_ws_url(),

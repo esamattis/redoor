@@ -7,7 +7,7 @@ import type { DuplicateIdWarning as DuplicateIdWarningData } from "#bindings";
  * VM or container image) copies the agent's id file, so several machines claim one device;
  * the router keeps the current connection and refuses the others. Without this notice the
  * refused clone would only be visible in the server log. The hostnames tell the operator
- * which machines are involved, and the hint names the one file that gives a clone its own id.
+ * which machines are involved, and the hint names the files that give a clone its own identity.
  */
 export function DuplicateIdWarning(props: {
     warning: DuplicateIdWarningData;
@@ -45,8 +45,12 @@ export function DuplicateIdWarning(props: {
                     <code className="font-mono text-amber-100">
                         &lt;data_dir&gt;/agent-id
                     </code>{" "}
+                    and{" "}
+                    <code className="font-mono text-amber-100">
+                        agent-identity-key
+                    </code>{" "}
                     on one of the machines and restart its agent to give it its
-                    own id.
+                    own identity.
                 </p>
             </div>
         </div>

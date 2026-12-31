@@ -9,6 +9,7 @@ import {
     API_BASE_URL,
     deleteAllTerminalSessions,
     deviceBrowserUrl,
+    deviceRow,
     simulateTabRefocus,
     WEB_BASE_URL,
     SERVER_HOME,
@@ -379,8 +380,7 @@ test.describe.serial("Device names in URLs", () => {
         createdIds.push(id);
 
         await page.goto(`${WEB_BASE_URL}/agents`);
-        await page
-            .getByRole("row", { name: `Device ${SPECIAL_NAME}` })
+        await deviceRow(page, SPECIAL_NAME)
             .getByRole("link", { name: SPECIAL_NAME, exact: true })
             .click();
 
@@ -477,7 +477,7 @@ test.describe.serial("Device names in URLs", () => {
 
         await page.goto(`${WEB_BASE_URL}/agents`);
 
-        const row = page.getByRole("row", { name: "Device agent2_custom" });
+        const row = deviceRow(page, "agent2_custom");
 
         const rowWarning = row.getByRole("alert", {
             name: "Duplicate device id",
@@ -489,12 +489,14 @@ test.describe.serial("Device names in URLs", () => {
         );
         await expect(rowWarning).toContainText("clone-one, clone-two");
         await expect(
-            page
-                .getByRole("row", { name: "Device agent1_src" })
-                .getByRole("alert", { name: "Duplicate device id" }),
+            deviceRow(page, "agent1_src").getByRole("alert", {
+                name: "Duplicate device id",
+            }),
         ).toHaveCount(0);
 
-        await row.getByRole("link", { name: "agent2_custom" }).click();
+        await row
+            .getByRole("link", { name: "agent2_custom", exact: true })
+            .click();
 
         const detailsWarning = page.getByRole("alert", {
             name: "Duplicate device id",

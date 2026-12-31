@@ -1,5 +1,7 @@
 import { expect, test } from "./fixtures";
 import type { Locator } from "./fixtures";
+import type { ServerInfoResponse } from "#bindings";
+import { ApiClient } from "#ui/api/api-client.ts";
 
 import {
     deleteIsolatedTerminalSessions,
@@ -311,14 +313,62 @@ test.describe("Server home", () => {
         const serverProtocol =
             browserUrl.protocol === "https:" ? "https:" : "http:";
 
+        const api = new ApiClient(WEB_BASE_URL);
+        await api.login("test-user", "test-password");
+        const { server_fingerprint: fingerprint } = await api.getServerInfo();
+
         const expectedConfig = `agent_token = "test-agent-token"
 
 [agent]
 server = "${serverProtocol}//${browserUrl.host}"
+server_fingerprint = "${fingerprint}"
 `;
 
-        // Exact text proves the browser generated a complete config from the real token and its own origin.
+        // Exact text proves the browser generated a complete config from the real token, its own origin and the server key.
         await expect(config).toHaveText(expectedConfig);
+    });
+
+    test("rotating the agent token shows the new token in the config", async ({
+        page,
+    }) => {
+        let isRotated = false;
+
+        // A real rotation would lock out the agents every other spec uses once they reconnect.
+        await page.route("**/api/v1/agent-token/rotate", async (route) => {
+            isRotated = true;
+            await route.fulfill({ status: 204 });
+        });
+        await page.route("**/api/v1/server", async (route) => {
+            const response = await route.fetch();
+            const info: ServerInfoResponse = await response.json();
+
+            await route.fulfill({
+                json: {
+                    ...info,
+                    agent_token: isRotated ? "rotated-token" : info.agent_token,
+                } satisfies ServerInfoResponse,
+            });
+        });
+
+        await page.goto(`${WEB_BASE_URL}/`);
+        await page.getByRole("button", { name: "Rotate token" }).click();
+
+        const dialog = page.getByRole("dialog", {
+            name: "Rotate the agent token?",
+        });
+
+        // The user has to know about the manual work before the old token stops working.
+        await expect(dialog).toContainText(
+            "Every standalone agent and relay needs the new token",
+        );
+        // Opening the confirmation must not rotate anything yet.
+        expect(isRotated).toBe(false);
+        await dialog.getByRole("button", { name: "Rotate token" }).click();
+        await expect(dialog).toBeHidden();
+        // The copied config has to work right away, so it cannot keep the old token.
+        await expect(page.getByLabel("config.toml contents")).toContainText(
+            'agent_token = "rotated-token"',
+        );
     });
 
     test("lists agent names that lead to each agent", async ({ page }) => {

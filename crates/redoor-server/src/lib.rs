@@ -3,8 +3,10 @@
 #![warn(clippy::unused_async)]
 
 pub mod actors;
+mod agent_approvals;
 mod binaries;
 pub mod http;
+mod managed_agent_keys;
 mod managed_session;
 mod one_time_token_registry;
 mod protocol_mismatches;

@@ -22,6 +22,7 @@ use redoor_core::paths::AppPaths;
 use redoor_core::rotating_log::RotatingLogFile;
 use redoor_core::server_address::ServerAddress;
 use redoor_core::{log, log_error};
+use redoor_protocol::wire::identity_key::Fingerprint;
 use redoor_protocol::wire::log::Level;
 
 use super::ProvisionContext;
@@ -87,6 +88,7 @@ pub async fn run_relay(
             host: server.host().to_string(),
             port: server.port(),
         },
+        server_fingerprint: relay.server_fingerprint,
         config: relay.agent,
         binary_source: relay.binary_source,
         remote_bin: relay.remote_bin,
@@ -112,6 +114,8 @@ struct Relay {
     config: SshBackedAgentConfig,
     /// Where the reverse tunnel ends, as reached from this machine.
     destination: TunnelDestination,
+    /// Fingerprint the remote agent requires of the server, when configured.
+    server_fingerprint: Option<Fingerprint>,
     /// TLS identity kept in the agent URL for `wss://` servers.
     secure_server: Option<SecureServer>,
     /// Local binary uploaded before the first launch, when configured.
@@ -235,6 +239,7 @@ impl Relay {
                 agent_app_name: Some(self.agent_app_name.clone()),
                 remote_bin: self.remote_bin.as_deref(),
                 home: self.home.as_deref(),
+                server_fingerprint: self.server_fingerprint.as_ref(),
             },
             provision: &self.provision,
             status: &ProvisioningStatusSink::noop(),

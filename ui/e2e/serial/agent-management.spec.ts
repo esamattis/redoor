@@ -9,6 +9,7 @@ import type {
     ManagedSshAgentConfigurationResponse,
 } from "#bindings";
 import {
+    deviceRow,
     encodeFilesystemPath,
     WEB_BASE_URL,
     SERVER_HOME,
@@ -233,9 +234,9 @@ test.describe.serial("Agent management", () => {
         ).toHaveCount(0);
     });
 
-    test("opens the edit form from the agents table", async ({ page }) => {
+    test("opens the edit form from the device list", async ({ page }) => {
         await page.goto(`${WEB_BASE_URL}/agents`);
-        const valid = page.getByRole("row", { name: `Device ${VALID_AGENT}` });
+        const valid = deviceRow(page, VALID_AGENT);
         await valid
             .getByRole("button", { name: `Open actions for ${VALID_AGENT}` })
             .click();
@@ -243,7 +244,7 @@ test.describe.serial("Agent management", () => {
             .getByRole("dialog", { name: `${VALID_AGENT} actions` })
             .getByRole("link", { name: "Edit" })
             .click();
-        // Table actions must reach the same edit form as the sidebar pencil.
+        // Row actions must reach the same edit form as the sidebar pencil.
         await expect(page).toHaveURL(
             new RegExp(`/agents/${VALID_AGENT}/edit$`),
         );
@@ -735,9 +736,7 @@ test.describe.serial("Agent management", () => {
             .getByRole("link", { name: "Devices" })
             .click();
 
-        const row = page.getByRole("row", {
-            name: `Device ${CREATED_SSH_MISSING_PASSWORD_AGENT}`,
-        });
+        const row = deviceRow(page, CREATED_SSH_MISSING_PASSWORD_AGENT);
 
         // The retained watchdog issue must remain visible outside the lifecycle route.
         await expect(row.getByRole("alert")).toContainText(
@@ -763,51 +762,32 @@ test.describe.serial("Agent management", () => {
             }),
         ).toBeVisible();
 
-        const externalOne = page.getByRole("row", {
-            name: "Device agent1_src",
-        });
+        const externalOne = deviceRow(page, "agent1_src");
 
-        const externalTwo = page.getByRole("row", {
-            name: "Device agent2_custom",
-        });
+        const externalTwo = deviceRow(page, "agent2_custom");
 
         // Shell-owned external agents remain visible and connected but observation-only.
-        await expect(externalOne).toContainText("Started independently", {
+        await expect(externalOne).toContainText("Standalone", {
             timeout: 30_000,
         });
-        await expect(externalOne).toContainText("connected");
+        await expect(externalOne).toContainText("Connected for");
         await expect(
-            externalOne.getByRole("button", {
-                name: "Connect",
-                exact: true,
-            }),
+            externalOne.getByRole("button", { name: /^Connect/ }),
         ).toHaveCount(0);
-        await expect(externalTwo).toContainText("connected", {
+        await expect(externalTwo).toContainText("Connected for", {
             timeout: 30_000,
         });
 
-        const valid = page.getByRole("row", { name: `Device ${VALID_AGENT}` });
+        const valid = deviceRow(page, VALID_AGENT);
 
-        const failing = page.getByRole("row", {
-            name: `Device ${FAILING_AGENT}`,
-        });
+        const failing = deviceRow(page, FAILING_AGENT);
 
         // TOML entries are registered as stopped and expose lifecycle controls before processes exist.
-        await expect(valid).toContainText("Managed by Redoor");
-        await expect(valid).toContainText("stopped");
-        await valid
-            .getByRole("button", { name: `Open actions for ${VALID_AGENT}` })
-            .click();
+        await expect(valid).toContainText("Local · Stopped");
         await expect(
-            page
-                .getByRole("dialog", { name: `${VALID_AGENT} actions` })
-                .getByRole("button", { name: "Connect", exact: true }),
+            valid.getByRole("button", { name: `Connect ${VALID_AGENT}` }),
         ).toBeVisible();
-        await page
-            .getByRole("dialog", { name: `${VALID_AGENT} actions` })
-            .getByRole("button", { name: "Close device actions" })
-            .click();
-        await expect(failing).toContainText("stopped");
+        await expect(failing).toContainText("Stopped");
 
         const log = await fs.readFile(SERVER_LOG_PATH, "utf8");
         // Absence of registration proves the valid managed child was not launched at server startup.
@@ -1037,13 +1017,9 @@ test.describe.serial("Agent management", () => {
         page,
     }) => {
         await page.goto(`${WEB_BASE_URL}/agents`);
-        const row = page.getByRole("row", { name: `Device ${VALID_AGENT}` });
+        const row = deviceRow(page, VALID_AGENT);
         await row
-            .getByRole("button", { name: `Open actions for ${VALID_AGENT}` })
-            .click();
-        await page
-            .getByRole("dialog", { name: `${VALID_AGENT} actions` })
-            .getByRole("button", { name: "Connect", exact: true })
+            .getByRole("button", { name: `Connect ${VALID_AGENT}` })
             .click();
         await expect
             .poll(
@@ -1068,14 +1044,10 @@ test.describe.serial("Agent management", () => {
             .click();
 
         // Shutdown retains the row and switches duration into server-observed last-seen recency.
-        await expect(row).toContainText("stopped", { timeout: 15_000 });
+        await expect(row).toContainText("Stopped", { timeout: 15_000 });
         await expect(row).toContainText(/Last seen .* ago/);
         await row
-            .getByRole("button", { name: `Open actions for ${VALID_AGENT}` })
-            .click();
-        await page
-            .getByRole("dialog", { name: `${VALID_AGENT} actions` })
-            .getByRole("button", { name: "Connect", exact: true })
+            .getByRole("button", { name: `Connect ${VALID_AGENT}` })
             .click();
         await expect
             .poll(
@@ -1086,7 +1058,7 @@ test.describe.serial("Agent management", () => {
             )
             .toBe("connected");
         // Restart returns the same stable managed id to connected state.
-        await expect(row).toContainText("connected");
+        await expect(row).toContainText("Connected for");
     });
 
     test("surfaces failing managed connection issues without blocking the UI", async ({

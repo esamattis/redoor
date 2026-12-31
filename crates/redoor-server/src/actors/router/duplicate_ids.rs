@@ -1,7 +1,8 @@
 //! Detection of several machines that share one device id.
 //!
 //! Copying a home directory, VM image or container image copies a standalone agent's
-//! `<data_dir>/agent-id`, so the clones send the same id in `hello`. A reconnect of an id
+//! `<data_dir>/agent-id` and identity key, so the clones send the same id in `hello` and the
+//! user's approval covers them all. A reconnect of an id
 //! normally replaces the old connection, which would make the clones evict each other forever.
 //! Hostnames cannot tell clones from reconnects (clones usually keep them), so the router
 //! looks at behavior instead: a real reconnect replaces a dead or dying connection once, while
@@ -178,7 +179,7 @@ impl RouterState {
             }
             TakeoverDecision::Refuse { warning_changed } => {
                 let message = format!(
-                    "Another machine is already connected as device '{}' (hostnames seen: {}). Several machines are using the same device id, usually because the agent's data directory was copied. Delete the agent-id file in the data directory on one of them to give it its own identity.",
+                    "Another machine is already connected as device '{}' (hostnames seen: {}). Several machines are using the same device id, usually because the agent's data directory was copied. Delete the agent-id and agent-identity-key files in the data directory on one of them to give it its own identity.",
                     request.agent_id,
                     history.hostnames.join(", ")
                 );

@@ -21,9 +21,9 @@ test.describe("Protocol mismatches", () => {
         await expect(refused).toBeVisible();
         // The agent's own version identifies which installation needs the upgrade.
         await expect(
-            refused.getByRole("row").filter({ hasText: version }),
+            refused.getByRole("listitem").filter({ hasText: version }),
         ).toContainText("redoor.v1");
         // The explanation names the protocol the agent has to speak instead.
-        await expect(refused).toContainText("redoor.v7");
+        await expect(refused).toContainText("redoor.v8");
     });
 });

@@ -12,6 +12,7 @@ use crate::connection::AgentConnection;
 use crate::device_id::DeviceIdSource;
 use crate::language_server::AttachRequest;
 use crate::platform::identity::HostIdentity;
+use crate::server_trust::ServerTrust;
 use crate::transfers::stream::StreamWriter;
 use crate::ws::{LaneReceivers, spawn_read_task, spawn_stdin_task, spawn_write_task};
 use attachments::AttachLink;
@@ -25,6 +26,7 @@ use links::{
 use redoor_core::backoff::Backoff;
 use redoor_core::{log, log_error};
 use redoor_protocol::wire::handshake::RejectReason;
+use redoor_protocol::wire::identity_key::{IdentityKey, IdentityPublicKey};
 use redoor_protocol::wire::registration::{AgentCapabilities, AgentIdentity};
 use redoor_protocol::{
     api::language_servers::LanguageServerEvent,
@@ -38,6 +40,10 @@ use responder::{OutboundFrame, Responder};
 use sessions::Sessions;
 use tokio::sync::{mpsc, watch};
 use tokio::time::Instant;
+
+/// How often an agent that waits for approval asks again, so it connects soon after a user
+/// approved it.
+const APPROVAL_RETRY: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// Internal events consumed by the single agent runtime actor.
 pub(crate) enum AgentMsg {
@@ -186,6 +192,10 @@ pub(crate) struct AgentProfile {
     pub(crate) default_directory: String,
     /// Shared secret presented during the websocket upgrade so the server can reject impostors.
     pub(crate) token: String,
+    /// The agent's own key, which the server knows the device by.
+    pub(crate) identity_key: IdentityKey,
+    /// Which server key the agent accepts.
+    pub(crate) server_trust: ServerTrust,
     /// Keepalive and stale-detection timings chosen at process start.
     pub(crate) ws_timeouts: redoor_core::websocket::WebSocketTimeouts,
     /// Who owns the process and therefore its recovery.
@@ -235,6 +245,19 @@ pub(crate) struct AgentRuntime {
     /// because the monotonic clock stops while a phone or laptop sleeps and would stretch
     /// the orphan limit. `None` while the server has accepted the daemon.
     orphaned_since: Option<std::time::SystemTime>,
+    /// Identity key of the server of the current connection, pinned once it accepts the agent.
+    server_key: Option<IdentityPublicKey>,
+    /// Set while the server refuses the agent because a user has not approved it, or denied it.
+    refused_approval: Option<RefusedApproval>,
+}
+
+/// What a user has decided about an agent the server does not let in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RefusedApproval {
+    /// Nothing yet.
+    Pending,
+    /// The agent was denied.
+    Denied,
 }
 
 /// What a managed daemon's own timers and signals ask of the event loop.
@@ -304,6 +327,8 @@ impl AgentRuntime {
             connected_at: None,
             disconnected_since: Instant::now(),
             orphaned_since: Some(std::time::SystemTime::now()),
+            server_key: None,
+            refused_approval: None,
         }
     }
 
@@ -632,12 +657,30 @@ impl AgentRuntime {
                 // Only an accepted connection stops the orphan clock; a socket the server
                 // then refuses does not.
                 self.orphaned_since = None;
+                self.refused_approval = None;
+                if let Some(server_key) = &self.server_key {
+                    self.profile.server_trust.remember(server_key).await;
+                }
                 self.schedule_startup_notification(handle);
             }
             ServerToAgent::Rejected {
                 reason: RejectReason::DuplicateId,
                 message,
             } => self.retry_after_duplicate_id(handle, &message).await,
+            ServerToAgent::Rejected {
+                reason: RejectReason::PendingApproval,
+                message,
+            } => {
+                self.retry_after_refused_approval(handle, RefusedApproval::Pending, &message)
+                    .await
+            }
+            ServerToAgent::Rejected {
+                reason: RejectReason::Denied,
+                message,
+            } => {
+                self.retry_after_refused_approval(handle, RefusedApproval::Denied, &message)
+                    .await
+            }
             ServerToAgent::Rejected { reason, message } => {
                 self.handle_rejection(handle, reason, message).await
             }
@@ -699,9 +742,11 @@ impl AgentRuntime {
     /// backoff lets this agent take over once that machine is gone or has been given its own
     /// id, without the operator having to restart anything here.
     async fn retry_after_duplicate_id(&mut self, handle: AgentHandle, message: &str) {
+        // Only an approved agent gets this far, so the approval's retry pace no longer applies.
+        self.refused_approval = None;
         let fix = match &self.profile.id_source {
             DeviceIdSource::File(path) => format!(
-                "delete '{}' on one of the machines and restart that agent so it gets its own device id",
+                "delete '{}' and the agent-identity-key file next to it on one of the machines and restart that agent so it gets its own identity",
                 path.display()
             ),
             DeviceIdSource::Assigned => {
@@ -717,6 +762,36 @@ impl AgentRuntime {
         );
         self.reconnect_after_refusal(handle, "Server refused the duplicate device id")
             .await;
+    }
+
+    /// Keeps asking a server whose users have not approved this agent's key, or denied it.
+    ///
+    /// Relayed agents wait too: their tunnel works, so exiting would only make the relay
+    /// rebuild the SSH session over and over. The fingerprint is logged for the user to compare
+    /// with the one the web UI shows, once per state so waiting for days does not fill the log.
+    async fn retry_after_refused_approval(
+        &mut self,
+        handle: AgentHandle,
+        refused: RefusedApproval,
+        message: &str,
+    ) {
+        if self.refused_approval.replace(refused) != Some(refused) {
+            log!(
+                Level::Warning,
+                "{message}. This agent's key fingerprint is {}. Retrying in the background until it is approved",
+                self.profile.identity_key.public_key().fingerprint()
+            );
+        }
+        self.reconnect_after_refusal(handle, "Not approved").await;
+    }
+
+    /// Level of the messages every connection attempt logs; quiet while the agent repeats them
+    /// every few seconds because it waits for approval.
+    fn attempt_level(&self) -> Level {
+        match self.refused_approval {
+            Some(_) => Level::Debug,
+            None => Level::Info,
+        }
     }
 
     /// Reacts to the server ending this agent's accepted connection.
@@ -755,7 +830,8 @@ impl AgentRuntime {
     /// A relayed agent exits: its relay restarts it with its own backoff and shows the
     /// problem. A managed daemon exits when it is `stopped` or `superseded`, which is the
     /// server ending it on purpose; for the other reasons it keeps retrying like a standalone
-    /// agent while its orphan clock runs. A standalone agent has nobody to restart it, so it
+    /// agent while its orphan clock runs. An `unknown_key` keeps the normal backoff, because
+    /// the server learns a daemon's key within seconds of starting it. A standalone agent has nobody to restart it, so it
     /// keeps retrying at the slowest pace and connects as soon as an operator fixes the name
     /// or the server.
     async fn handle_rejection(
@@ -764,6 +840,9 @@ impl AgentRuntime {
         reason: RejectReason,
         message: String,
     ) {
+        // The server refuses for another reason than a missing approval now, so that reason
+        // decides the retry pace and is logged like any other.
+        self.refused_approval = None;
         let ends_daemon = matches!(self.profile.role, AgentRole::ManagedDaemon { .. })
             && matches!(reason, RejectReason::Stopped | RejectReason::Superseded);
         if self.leaves_recovery_to_relay() || ends_daemon {
@@ -778,7 +857,9 @@ impl AgentRuntime {
             anyhow::anyhow!("{message} ({reason:?})"),
             "Server rejected the agent. Retrying in the background until it is accepted"
         );
-        self.backoff.saturate();
+        if reason != RejectReason::UnknownKey {
+            self.backoff.saturate();
+        }
         self.reconnect_after_refusal(handle, "Server rejected the agent")
             .await;
     }
@@ -968,6 +1049,10 @@ impl AgentRuntime {
     /// the next wait would end past the window, rather than sleeping over it. A managed
     /// daemon keeps retrying: the server rebuilds its tunnel on its own and wakes it.
     fn schedule_reconnect(&mut self, handle: AgentHandle, reason: &str) {
+        if let Some(refused) = self.refused_approval {
+            self.schedule_approval_retry(handle, refused);
+            return;
+        }
         let delay = self
             .profile
             .ws_timeouts
@@ -985,6 +1070,28 @@ impl AgentRuntime {
             return;
         }
         log!(Level::Warning, "{}, reconnecting in {:?}", reason, delay);
+        Self::connect_after(handle, delay);
+    }
+
+    /// Schedules the next question for approval. The server and the tunnel to it work, so a
+    /// relayed agent's window for giving up does not apply.
+    fn schedule_approval_retry(&mut self, handle: AgentHandle, refused: RefusedApproval) {
+        let delay = self
+            .profile
+            .ws_timeouts
+            .reconnect_delay
+            .unwrap_or_else(|| match refused {
+                RefusedApproval::Pending => APPROVAL_RETRY,
+                RefusedApproval::Denied => {
+                    self.backoff.saturate();
+                    self.backoff.next_delay()
+                }
+            });
+        Self::connect_after(handle, delay);
+    }
+
+    /// Queues a connection attempt after `delay`.
+    fn connect_after(handle: AgentHandle, delay: std::time::Duration) {
         tokio::spawn(async move {
             tokio::time::sleep(delay).await;
             // Awaits bounded mailbox capacity so a due reconnect cannot be silently discarded.
@@ -1047,8 +1154,9 @@ impl AgentRuntime {
     /// agent logs the error and keeps retrying at the slowest pace instead, so it connects
     /// once the token or the server is fixed without anyone restarting it.
     async fn connect(&mut self, handle: AgentHandle) -> Option<AgentExit> {
+        let attempt_level = self.attempt_level();
         log!(
-            Level::Info,
+            attempt_level,
             "Attempting to connect to {} as agent '{}'",
             self.connection.server_url(),
             self.profile.agent_name
@@ -1057,10 +1165,18 @@ impl AgentRuntime {
         let stale_timeout = self.profile.ws_timeouts.stale_timeout;
         let connection_result = tokio::time::timeout(
             stale_timeout,
-            self.connection
-                .connect_authenticated(self.connection.server_url(), &self.profile.token),
+            self.connection.connect_authenticated(
+                self.connection.server_url(),
+                &self.profile.token,
+                &self.profile.server_trust,
+            ),
         )
         .await;
+        if !matches!(connection_result, Ok(Ok(_))) {
+            // The server is out of reach, which the ordinary retry rules handle: a relayed
+            // agent must give up then so its relay rebuilds the tunnel.
+            self.refused_approval = None;
+        }
         let connected = match connection_result {
             Ok(Ok(connected)) => connected,
             // The reason is in the message too: line logs omit error details, and an operator
@@ -1096,9 +1212,14 @@ impl AgentRuntime {
             }
         };
         self.connected_at = Some(Instant::now());
-        log!(Level::Info, "Connected to {}", self.connection.server_url());
         log!(
-            Level::Info,
+            attempt_level,
+            "Connected to {}",
+            self.connection.server_url()
+        );
+        self.server_key = Some(connected.server_key);
+        log!(
+            attempt_level,
             "Agent connected: agent_id={}, agent_name={}, server={}",
             self.profile.agent_id,
             self.profile.agent_name,
@@ -1158,6 +1279,12 @@ impl AgentRuntime {
             agent_id: self.profile.agent_id.clone(),
             agent_name: self.profile.agent_name.clone(),
             token_proof: connected.hello_proof.as_str().to_string(),
+            agent_key: self.profile.identity_key.public_key(),
+            agent_signature: self.profile.identity_key.sign_as_agent(
+                &connected.nonces,
+                &connected.server_key,
+                &self.profile.agent_id,
+            ),
             identity: Box::new(AgentIdentity {
                 os: host.os,
                 arch: host.arch,
@@ -1187,7 +1314,7 @@ impl AgentRuntime {
             },
         };
         log!(
-            Level::Info,
+            attempt_level,
             "Sending hello: agent_id={}, agent_name={}",
             self.profile.agent_id,
             self.profile.agent_name
@@ -1280,6 +1407,8 @@ mod tests {
                 agent_name: "agent".to_string(),
                 default_directory: "/tmp".to_string(),
                 token: "test-token".to_string(),
+                identity_key: IdentityKey::from_seed(&[1; 32]),
+                server_trust: ServerTrust::new(None, None),
                 ws_timeouts: redoor_core::websocket::WebSocketTimeouts::production(),
                 role,
             },
@@ -1540,6 +1669,61 @@ mod tests {
         }
     }
 
+    /// An agent nobody approved keeps asking at a steady pace whoever started it, because
+    /// exiting would make a relay rebuild its SSH session every few seconds.
+    #[tokio::test(start_paused = true)]
+    async fn missing_approval_is_retried_and_never_exits() {
+        for (reason, delay) in [
+            (RejectReason::PendingApproval, APPROVAL_RETRY),
+            (RejectReason::Denied, redoor_core::backoff::MAX_BACKOFF),
+        ] {
+            for id_source in [standalone(), DeviceIdSource::Assigned] {
+                let mut runtime = runtime_with_source(id_source);
+                let (handle, mut receiver, _lifecycle_receiver) = AgentHandle::channel(4);
+                // Longer than any relayed agent's window for giving up.
+                for _ in 0..20 {
+                    let (_control_rx, _bulk_rx) = attach_links(&mut runtime);
+                    let refused_at = Instant::now();
+                    runtime
+                        .handle_server_frame(
+                            handle.clone(),
+                            ServerToAgent::Rejected {
+                                reason,
+                                message: "not approved".to_string(),
+                            },
+                        )
+                        .await;
+                    // The next event is a new attempt, not an exit.
+                    assert!(matches!(receiver.recv().await, Some(AgentMsg::Connect)));
+                    // An approval takes effect within seconds; a denied agent asks rarely.
+                    assert!(refused_at.elapsed() <= delay && refused_at.elapsed() >= delay / 2);
+                }
+            }
+        }
+    }
+
+    /// Once approved, another refusal must not keep the quick pace of waiting for approval.
+    #[tokio::test(start_paused = true)]
+    async fn other_refusals_end_the_wait_for_approval() {
+        for reason in [RejectReason::DuplicateName, RejectReason::DuplicateId] {
+            let mut runtime = runtime_with_source(standalone());
+            let (handle, mut receiver, _lifecycle_receiver) = AgentHandle::channel(4);
+            for reason in [RejectReason::PendingApproval, reason] {
+                let (_control_rx, _bulk_rx) = attach_links(&mut runtime);
+                let message = "refused".to_string();
+                runtime
+                    .handle_server_frame(
+                        handle.clone(),
+                        ServerToAgent::Rejected { reason, message },
+                    )
+                    .await;
+                assert!(matches!(receiver.recv().await, Some(AgentMsg::Connect)));
+            }
+            // Attempts are logged normally again and use the ordinary backoff.
+            assert_eq!(runtime.refused_approval, None);
+        }
+    }
+
     /// A supervised agent leaves a dead tunnel to its owner after its window; a standalone
     /// agent keeps retrying however long the outage lasts.
     #[tokio::test(start_paused = true)]
@@ -1638,6 +1822,8 @@ mod tests {
             (RejectReason::Superseded, true),
             (RejectReason::DuplicateName, false),
             (RejectReason::InvalidIdentity, false),
+            // The server may simply not have read this daemon's report yet.
+            (RejectReason::UnknownKey, false),
         ];
         for (reason, exits) in cases {
             let mut runtime = daemon(std::time::Duration::from_secs(3600));

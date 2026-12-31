@@ -2,6 +2,18 @@
 
 Run Redoor behind an HTTPS reverse proxy when exposing it outside a trusted network, or let it serve HTTPS itself with [`[server.tls]`](config.md#servertls-built-in-https), using your own certificate or a self-signed one it creates.
 
+## Agents behind a proxy
+
+Agents and the server prove their [identity keys](config.md#agent-trust) to each other, also through a proxy. That does not protect against the proxy itself: a proxy that ends the TLS connection sees and could change all traffic after the handshake, including the commands agents run. Secure the proxy host like the Redoor server itself.
+
+## Backing up the server
+
+Back up the server's data directory (`~/.local/share/redoor` by default). Besides the users' workspaces it holds `server-identity-key`, the key agents recognize the server by. Restore it when you move or reinstall the server. Without it the server creates a new key, and every standalone agent and relay refuses the server until you run `redoor agent forget-server` on that device or correct its `server_fingerprint`. Managed devices need nothing.
+
+Keep the backup private. Whoever has the key and an agent token can pose as the server.
+
+If the file is damaged, the server refuses to start instead of replacing it. Restore it from the backup, or delete it to accept a new identity.
+
 ## Sessions behind a proxy
 
 Browser sessions last the length picked on the login page (1 hour by default) without activity, and the page keeps them alive with `POST /api/v1/session/activity` while it is used. Proxies need no special configuration for this. The server enforces the length; the session cookie itself lasts a year, restarted by activity. When a session ends, Redoor closes the page's WebSockets with close code 4401, which the page answers by showing the login form. Upgrading to the release that introduced session lengths signs every browser out once.

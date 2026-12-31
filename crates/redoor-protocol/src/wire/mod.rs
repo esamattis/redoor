@@ -8,6 +8,7 @@ pub mod agent_auth;
 pub mod command;
 pub mod exec;
 pub mod handshake;
+pub mod identity_key;
 pub mod log;
 pub mod managed;
 pub mod partials;
@@ -156,6 +157,12 @@ pub enum AgentToServer {
         /// [`agent_auth`](crate::wire::agent_auth)). The upgrade proof alone is replayable, so
         /// the session is only accepted once this one matches.
         token_proof: String,
+        /// The agent's identity key (see [`identity_key`]), which decides together with the
+        /// device id whether the server knows this agent.
+        agent_key: identity_key::IdentityPublicKey,
+        /// The agent's signature over this handshake, its device id and the server key it saw,
+        /// which proves that it holds `agent_key`.
+        agent_signature: String,
         /// Platform, account and binary; flattened so the JSON keeps its flat field names, and
         /// boxed because it dwarfs every other frame.
         #[serde(flatten)]
@@ -378,7 +385,7 @@ mod tests {
     /// Verifies flattening keeps the flat hello JSON that agents and fixtures send.
     #[test]
     fn hello_round_trips_its_flat_json() {
-        let json = r#"{"type":"hello","agent_id":"a","agent_name":"n","token_proof":"p","os":"linux","arch":"x86_64","hostname":"h","username":"u","cwd":"/home/u","binary":{"version":"0.0.0","git_rev":"r","git_dirty":false,"version_dirty":false,"build_mode":"debug","build_date":"d"},"uid":1000,"is_root":false,"supports_native_open":false,"supports_trash":true,"supports_move_to_trash":false,"supports_upload_preconditions":true,"systemd":{"status":"available"}}"#;
+        let json = r#"{"type":"hello","agent_id":"a","agent_name":"n","token_proof":"p","agent_key":"0101010101010101010101010101010101010101010101010101010101010101","agent_signature":"s","os":"linux","arch":"x86_64","hostname":"h","username":"u","cwd":"/home/u","binary":{"version":"0.0.0","git_rev":"r","git_dirty":false,"version_dirty":false,"build_mode":"debug","build_date":"d"},"uid":1000,"is_root":false,"supports_native_open":false,"supports_trash":true,"supports_move_to_trash":false,"supports_upload_preconditions":true,"systemd":{"status":"available"}}"#;
         let hello: AgentToServer = serde_json::from_str(json).unwrap();
         let AgentToServer::Hello {
             identity,

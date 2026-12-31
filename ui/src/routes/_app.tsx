@@ -1,7 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
 
 import { AppShell } from "#ui/shell/app-shell.tsx";
-import { agentsQueryOptions } from "#ui/features/agents/agent-queries.ts";
+import {
+    agentApprovalsQueryOptions,
+    agentsQueryOptions,
+} from "#ui/features/agents/agent-queries.ts";
 import { currentUserQueryOptions } from "#ui/features/account/account-queries.ts";
 import { fetchQueryUncancelled } from "#ui/api/query-cache.ts";
 import { serverInfoQueryOptions } from "#ui/features/server/server-queries.ts";
@@ -38,6 +41,11 @@ export const Route = createFileRoute("/_app")({
             fetchQueryUncancelled(
                 context.queryClient,
                 userStateQueryOptions(context.api),
+            ),
+            // Prefetching never throws: no page may stay unavailable because the approval
+            // notification could not load.
+            context.queryClient.prefetchQuery(
+                agentApprovalsQueryOptions(context.api),
             ),
             // Primes the list the terminal tabs are restored from.
             fetchQueryUncancelled(

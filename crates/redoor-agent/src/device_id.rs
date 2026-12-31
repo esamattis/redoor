@@ -8,10 +8,9 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
-use redoor_core::atomic_rename::{AtomicRenameOutcome, rename_without_replacement};
+use redoor_core::atomic_rename::AtomicRenameOutcome;
 use redoor_core::log;
 use redoor_protocol::{ids::AgentId, wire::log::Level};
-use tokio::io::AsyncWriteExt;
 
 /// File name of the id inside the agent's data directory.
 const ID_FILE_NAME: &str = "agent-id";
@@ -51,9 +50,10 @@ impl DeviceIdFile {
 
     /// Reuses the stored id, or creates and stores a new one on first start.
     ///
-    /// Deleting the file is the documented way to give a cloned machine its own identity, so
-    /// a missing file is normal; a file with something else in it is an error, because
-    /// silently replacing it would turn the device into a new one.
+    /// Deleting the file, together with the identity key next to it, is the documented way to
+    /// give a cloned machine its own identity, so a missing file is normal; a file with
+    /// something else in it is an error, because silently replacing it would turn the device
+    /// into a new one.
     pub(crate) async fn load_or_create(&self) -> Result<AgentId> {
         if let Some(id) = self.load().await? {
             return Ok(id);
@@ -101,36 +101,11 @@ impl DeviceIdFile {
         Ok(Some(id))
     }
 
-    /// Writes the id to a private temporary file and publishes it without replacing an id
-    /// another process stored meanwhile, so a crash can never leave a half-written file.
+    /// Publishes the id without replacing one another process stored meanwhile.
     async fn create(&self, id: &AgentId) -> Result<AtomicRenameOutcome> {
-        let parent = self
-            .path
-            .parent()
-            .with_context(|| format!("Device id path '{}' has no parent", self.path.display()))?;
-        tokio::fs::create_dir_all(parent)
+        redoor_core::private_file::create(&self.path, &format!("{id}\n"))
             .await
-            .with_context(|| format!("Failed to create data directory '{}'", parent.display()))?;
-        let temp_path = parent.join(format!(
-            ".{ID_FILE_NAME}.{}.{}.tmp",
-            std::process::id(),
-            uuid::Uuid::new_v4()
-        ));
-        let mut options = tokio::fs::OpenOptions::new();
-        options.write(true).create_new(true);
-        #[cfg(unix)]
-        options.mode(0o600);
-        let result = async {
-            let mut file = options.open(&temp_path).await?;
-            file.write_all(format!("{id}\n").as_bytes()).await?;
-            file.sync_all().await?;
-            rename_without_replacement(&temp_path, &self.path).await
-        }
-        .await;
-        if !matches!(result, Ok(AtomicRenameOutcome::Renamed)) {
-            let _ = tokio::fs::remove_file(&temp_path).await;
-        }
-        result.with_context(|| format!("Failed to store device id file '{}'", self.path.display()))
+            .with_context(|| format!("Failed to store device id file '{}'", self.path.display()))
     }
 }
 
