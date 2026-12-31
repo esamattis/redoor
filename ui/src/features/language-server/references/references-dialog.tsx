@@ -21,10 +21,10 @@ import type { ReferenceSearch } from "./reference-searches.ts";
 import { missingCodeRequest, referenceRows } from "./references.ts";
 import type { FoundReference, ReferenceRow } from "./references.ts";
 import { lineExcerptsQueryOptions } from "#ui/features/search/search-queries.ts";
-import { shortcutPriority, useShortcut } from "#ui/utils/shortcuts.ts";
+import { shortcutPriority } from "#ui/utils/shortcuts.ts";
+import { useCommandShortcut } from "#ui/state/keybindings.ts";
 import { getOpenFileKey } from "#ui/features/editor/open-files/open-file-list.ts";
-import { isPlainKey, isTypingTarget } from "#ui/utils/keyboard.ts";
-import { useArrayKeyboardFocus } from "#ui/utils/use-array-keyboard-focus.ts";
+import { useArrayKeyboardFocus } from "#ui/state/use-array-keyboard-focus.ts";
 import { useTextFilter } from "#ui/utils/use-text-filter.ts";
 
 const rootRouteApi = getRouteApi("__root__");
@@ -181,15 +181,9 @@ function OpenReferencesDialog(props: {
     useArrayKeyboardFocus(getResults, true, shortcutPriority.modal);
 
     // The device search replaces the history entry it opens on, which would lose this list.
-    useShortcut({
-        name: "references-keep-list",
+    useCommandShortcut("search.open", {
         phase: "bubble",
         priority: shortcutPriority.modal,
-        match: (event) =>
-            (event.key.toLowerCase() === "k" &&
-                (event.ctrlKey || event.metaKey)) ||
-            (isPlainKey(event, "s", { allowShift: true }) &&
-                !isTypingTarget(event.target)),
         run: () => undefined,
     });
 

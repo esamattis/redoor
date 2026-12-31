@@ -241,11 +241,17 @@ console.log("Running cargo build to update Cargo.lock...");
 
 await $`cargo build`;
 
+const keybindingsDocPath = "docs/keybindings.md";
+
+// The default shortcuts may have changed since the last release, and the tag must carry a
+// document that matches the UI it ships.
+await $`node scripts/generate-keybindings-docs.mts`;
+
 // Date the notes only after the build succeeded, so a failed build leaves the
 // Unreleased section in place for a retry.
 await changelog.release(newTag);
 
-await $`git add ${cargoTomlPath} Cargo.lock ${changelogPath}`;
+await $`git add ${cargoTomlPath} Cargo.lock ${changelogPath} ${keybindingsDocPath}`;
 
 const stagedOutput = await $`git diff --cached --name-only`.nothrow();
 

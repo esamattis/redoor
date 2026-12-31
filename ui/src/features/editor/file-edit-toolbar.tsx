@@ -37,6 +37,7 @@ import {
     openSideMenuAtom,
     sideMenuDrawerIds,
 } from "#ui/state/side-menu-state.ts";
+import { useCommandHints, withHints } from "#ui/state/keybindings.ts";
 import { useUserState } from "#ui/state/user-state.ts";
 import { cn } from "#ui/utils/cn.ts";
 
@@ -80,6 +81,8 @@ function FileEditActions(props: {
     onDiscard: () => void;
     onPreviewChange?: (preview: boolean) => void;
 }) {
+    const saveHints = useCommandHints("editor.save");
+
     const showsPreviewToggle =
         props.preview !== undefined &&
         props.previewKind !== null &&
@@ -107,7 +110,7 @@ function FileEditActions(props: {
             ) : null}
             {props.readOnly ? null : (
                 <Button
-                    tooltip="Save file (Ctrl+S)"
+                    tooltip={withHints("Save file", saveHints)}
                     type="button"
                     aria-label="Save file"
                     onClick={props.onSave}

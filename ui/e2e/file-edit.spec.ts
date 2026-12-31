@@ -1140,7 +1140,7 @@ const b = 2;`,
             .hover();
         // The plus action advertises both terminal shortcuts.
         await expect(page.getByRole("tooltip")).toHaveText(
-            `New terminal in ${ctx.agentName} (t, Alt+t)`,
+            `New terminal in ${ctx.agentName} (t, Alt+T)`,
         );
         await page.mouse.move(0, 0);
         await terminalInput.click();

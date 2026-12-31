@@ -28,8 +28,12 @@ import { ToggleButton } from "#ui/components/toggle-button.tsx";
 import type { Agent } from "#ui/api/api-client.ts";
 import { joinBrowserPath } from "#ui/utils/path.ts";
 import { getDirectoryArchiveName } from "#ui/features/transfers/archive.ts";
-import { shortcutPriority, useShortcut } from "#ui/utils/shortcuts.ts";
-import { isPlainKey } from "#ui/utils/keyboard.ts";
+import { shortcutPriority } from "#ui/utils/shortcuts.ts";
+import {
+    useCommandHints,
+    useCommandShortcut,
+    withHints,
+} from "#ui/state/keybindings.ts";
 import { getBaseName } from "#ui/utils/path.ts";
 import { PersistentPathActions } from "./path-actions.tsx";
 import { useRefreshBrowserPath } from "./refresh.tsx";
@@ -241,26 +245,27 @@ function DirectoryNewAction(props: {
         "file" | "directory" | null
     >(null);
 
+    const newFileHints = useCommandHints("files.newFile");
+    const newDirectoryHints = useCommandHints("files.newDirectory");
+
     // A dialog is already open, or about to be, so the keys must not stack a second one.
-    useShortcut(
+    useCommandShortcut(
+        "files.newFile",
         {
-            name: "new-file",
             phase: "bubble",
             priority: shortcutPriority.view,
             skipTypingTargets: true,
-            match: (event) => isPlainKey(event, "n", { allowShift: true }),
             run: () => setDialogType("file"),
         },
         dialogType === null && !props.disabled,
     );
 
-    useShortcut(
+    useCommandShortcut(
+        "files.newDirectory",
         {
-            name: "new-directory",
             phase: "bubble",
             priority: shortcutPriority.view,
             skipTypingTargets: true,
-            match: (event) => isPlainKey(event, "d", { allowShift: true }),
             run: () => setDialogType("directory"),
         },
         dialogType === null && !props.disabled,
@@ -277,7 +282,10 @@ function DirectoryNewAction(props: {
                 {(close) => (
                     <>
                         <Tooltip
-                            content="Create a new file (n)"
+                            content={withHints(
+                                "Create a new file",
+                                newFileHints,
+                            )}
                             className="w-full"
                         >
                             <ActionMenuButton
@@ -291,7 +299,10 @@ function DirectoryNewAction(props: {
                             </ActionMenuButton>
                         </Tooltip>
                         <Tooltip
-                            content="Create a new directory (d)"
+                            content={withHints(
+                                "Create a new directory",
+                                newDirectoryHints,
+                            )}
                             className="w-full"
                         >
                             <ActionMenuButton

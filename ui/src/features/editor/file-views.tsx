@@ -6,6 +6,7 @@ import { Image as ImageIcon, X } from "lucide-react";
 import type { Agent } from "#ui/api/api-client.ts";
 import type { GitContextResponse } from "#bindings/GitContextResponse";
 import { shortcutPriority, useShortcut } from "#ui/utils/shortcuts.ts";
+import { useCommandShortcut } from "#ui/state/keybindings.ts";
 import { BrowserViewCard } from "#ui/components/browser-view-card.tsx";
 import { ViewCardHeader } from "#ui/components/view-card-header.tsx";
 import { Button } from "#ui/components/button.tsx";
@@ -32,7 +33,6 @@ import {
     isPlainKey,
     isTerminalInputTarget,
 } from "#ui/utils/keyboard.ts";
-import type { KeyChord } from "#ui/utils/keyboard.ts";
 import { useAgentSearchNavigation } from "#ui/features/search/search-navigation.ts";
 import { getOpenFileKey } from "#ui/features/editor/open-files/open-file-list.ts";
 import { usePreviewApproval } from "#ui/features/preview/preview-approval.ts";
@@ -62,16 +62,6 @@ import { isVaultPath } from "#ui/features/vault/vault-path.ts";
 import { useSystemdReloadOffer } from "#ui/features/systemd/systemd-reload-banner.tsx";
 
 const rootRouteApi = getRouteApi("__root__");
-
-/**
- * Searches the selection in the file's directory. Shift+S because plain Mod+S saves, and the
- * shortcut binding below matches this chord so the menu hint stays truthful.
- */
-export const directorySearchChord: KeyChord = {
-    mod: true,
-    shift: true,
-    key: "s",
-};
 
 /**
  * Where a search for the editor's selection starts. The repository is offered beside the
@@ -236,31 +226,24 @@ function usePreviewControls(args: {
 }
 
 /**
- * The single owner of Mod-S, whether or not CodeMirror has focus, so the browser's save-page
+ * The single owner of the save key, whether or not CodeMirror has focus, so the browser's save-page
  * dialog never opens over the editor. The capture phase runs before the editor's own handlers,
  * which is why CodeMirror needs no binding of its own. The terminal keeps its keystrokes.
  */
 function useFileSaveShortcut(onSave: () => void) {
-    useShortcut({
-        name: "editor-save",
+    useCommandShortcut("editor.save", {
         phase: "capture",
         priority: shortcutPriority.editor,
         effect: "swallow",
-        match: (event) =>
-            (event.ctrlKey || event.metaKey) &&
-            !event.altKey &&
-            // Mod+Shift+S is the editor's directory search, and macOS reports it as "s".
-            !event.shiftKey &&
-            event.key === "s" &&
-            !event.defaultPrevented &&
-            !isTerminalInputTarget(event.target),
+        when: (event) =>
+            !event.defaultPrevented && !isTerminalInputTarget(event.target),
         run: onSave,
     });
 }
 
 /**
  * Searches the editor's selected text in file contents, for the editor's context menu, the
- * toolbar's actions menu (which phones can reach) and Mod+Shift+S. The shortcut starts from
+ * toolbar's actions menu (which phones can reach) and its shortcut. The shortcut starts from
  * the file's directory, since the search dialog can widen the search to the Git repository
  * root; the menus offer both. Returns null for encrypted vault files, which never offer
  * it: the search runs on the agent, which must never see their plaintext.
@@ -294,19 +277,14 @@ function useSelectionSearch(args: {
     };
 
     // Only from inside the editor, since the key acts on the editor's selection.
-    useShortcut(
+    useCommandShortcut(
+        "editor.searchSelection",
         {
-            name: "editor-search-directory",
             phase: "capture",
             priority: shortcutPriority.editor,
             effect: "swallow",
-            match: (event) =>
-                (event.ctrlKey || event.metaKey) &&
-                event.shiftKey &&
-                !event.altKey &&
-                event.key.toLowerCase() === directorySearchChord.key &&
-                !event.defaultPrevented &&
-                isEditorInputTarget(event.target),
+            when: (event) =>
+                !event.defaultPrevented && isEditorInputTarget(event.target),
             run: () => search("directory"),
         },
         args.enabled && available,

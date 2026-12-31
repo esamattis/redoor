@@ -55,8 +55,13 @@ import type { FileSortColumn } from "./browser-search.ts";
 import { browserRoute } from "#ui/state/browser-route.ts";
 import { formatSize } from "#ui/utils/path.ts";
 import { shortcutPriority, useShortcut } from "#ui/utils/shortcuts.ts";
+import {
+    useCommandHints,
+    useCommandShortcut,
+    withHints,
+} from "#ui/state/keybindings.ts";
 import { isPlainKey } from "#ui/utils/keyboard.ts";
-import { useArrayKeyboardFocus } from "#ui/utils/use-array-keyboard-focus.ts";
+import { useArrayKeyboardFocus } from "#ui/state/use-array-keyboard-focus.ts";
 import {
     buildUnarchiveCommand,
     getArchiveInfo,
@@ -136,12 +141,10 @@ function useFileListShortcuts(props: {
 }) {
     // Both keys stay out of text controls, so typing an f or leaving the filter box with
     // Escape never triggers them; Escape clears the filter only once focus is elsewhere.
-    useShortcut({
-        name: "file-list-focus-filter",
+    useCommandShortcut("files.filter", {
         phase: "bubble",
         priority: shortcutPriority.view,
         skipTypingTargets: true,
-        match: (event) => isPlainKey(event, "f"),
         run: () => {
             props.filterInputRef.current?.focus();
         },
@@ -269,6 +272,8 @@ export function FileList(props: {
           ? orderRowsWithoutSort(rows)
           : rows;
 
+    const filterHints = useCommandHints("files.filter");
+
     useFileListShortcuts({
         filterInputRef,
         filter,
@@ -321,7 +326,7 @@ export function FileList(props: {
                         onKeyDown={(event) => {
                             void handleFilterKeyDown(event);
                         }}
-                        placeholder="Filter files (f)"
+                        placeholder={withHints("Filter files", filterHints)}
                         className="w-full bg-slate-900 py-1.5 pl-9 text-sm placeholder:text-slate-500 focus:ring-1 focus:ring-blue-500 @xl:py-2"
                     />
                 </label>

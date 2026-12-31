@@ -1,5 +1,9 @@
-import { isPlainKey } from "./keyboard.ts";
-import { shortcutPriority, useShortcut } from "./shortcuts.ts";
+import {
+    isEditorInputTarget,
+    isTerminalInputTarget,
+} from "#ui/utils/keyboard.ts";
+import { shortcutPriority } from "#ui/utils/shortcuts.ts";
+import { useCommandShortcut } from "./keybindings.ts";
 
 /**
  * Moves focus through the current ordered elements returned by a component. A modal list
@@ -12,7 +16,7 @@ export function useArrayKeyboardFocus(
     priority: number = shortcutPriority.view,
 ) {
     /** Advances without wrapping so repeated keys remain at list boundaries. */
-    const moveFocus = (event: KeyboardEvent) => {
+    const moveFocus = (step: 1 | -1) => {
         const elements = getElements();
 
         if (elements.length === 0) {
@@ -24,7 +28,7 @@ export function useArrayKeyboardFocus(
         );
 
         const nextIndex =
-            event.key === "j"
+            step === 1
                 ? Math.min(focusedIndex + 1, elements.length - 1)
                 : focusedIndex === -1
                   ? elements.length - 1
@@ -33,15 +37,25 @@ export function useArrayKeyboardFocus(
         elements[nextIndex]?.focus();
     };
 
-    useShortcut(
-        {
-            name: "array-focus-next-previous",
-            phase: "bubble",
-            priority,
-            skipTypingTargets: true,
-            match: (event) => isPlainKey(event, "j") || isPlainKey(event, "k"),
-            run: moveFocus,
-        },
+    const shared = {
+        phase: "bubble",
+        priority,
+        // A search field may give focus to its results, but the shell and the editor keep
+        // every key that is not meant for them.
+        when: (event: KeyboardEvent) =>
+            !isTerminalInputTarget(event.target) &&
+            !isEditorInputTarget(event.target),
+    } as const;
+
+    useCommandShortcut(
+        "list.next",
+        { ...shared, run: () => moveFocus(1) },
+        enabled,
+    );
+
+    useCommandShortcut(
+        "list.previous",
+        { ...shared, run: () => moveFocus(-1) },
         enabled,
     );
 }

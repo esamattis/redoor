@@ -1,6 +1,8 @@
 import React from "react";
 import type { EditorState } from "@codemirror/state";
-import type { EditorView, ViewUpdate } from "@codemirror/view";
+import { EditorView } from "@codemirror/view";
+import type { ViewUpdate } from "@codemirror/view";
+import { toggleComment } from "@codemirror/commands";
 import { getRouteApi } from "@tanstack/react-router";
 import { useAtomValue } from "jotai";
 import { EditorContextMenu } from "./editor-context-menu.tsx";
@@ -16,6 +18,12 @@ import type {
 import type { GitGutterSource } from "#ui/features/editor/codemirror/git-line-marks.ts";
 import type { StoredBuffer } from "#ui/features/editor/open-files/stored-buffer.ts";
 import { shortcutPriority, useShortcut } from "#ui/utils/shortcuts.ts";
+import {
+    useCommandMatcher,
+    useCommandShortcut,
+} from "#ui/state/keybindings.ts";
+import { languageServerActions } from "#ui/features/language-server/editor/editor-actions.ts";
+import type { LanguageServerActions } from "#ui/features/language-server/editor/editor-actions.ts";
 import { resolvedThemeAtom } from "#ui/state/theme-state.ts";
 import { useTerminals } from "#ui/features/terminal/use-terminals.ts";
 import type { OpenFileReveal } from "#ui/state/user-state.ts";
@@ -23,33 +31,33 @@ import {
     isEditorInputTarget,
     isTerminalInputTarget,
     isTextEntryElement,
-    isUnmodifiedAltKey,
 } from "#ui/utils/keyboard.ts";
 
 const rootRouteApi = getRouteApi("__root__");
 
 /**
- * Focuses the editor with Alt-e from anywhere on the page, the shell included, so the
+ * Focuses the editor from anywhere on the page, the shell included, so the
  * keyboard gets back to the file without a click. Other text fields keep the chord for their
  * own typing, and the editor itself keeps it, since it already has focus. A pending delayed
  * correction is dropped when a newer terminal activation arrives, which must win.
  */
 function useFocusEditorShortcut(view: EditorView | null) {
     const terminals = useTerminals();
+    const opensTerminal = useCommandMatcher("terminal.open");
+    const focusesTerminal = useCommandMatcher("terminal.focus");
     const focusCorrectionTimer = React.useRef<number | undefined>(undefined);
 
     React.useEffect(() => {
         return () => window.clearTimeout(focusCorrectionTimer.current);
     }, []);
 
-    // A watcher in the observer tier, so it still sees `t` after the terminal shortcut claims it.
+    // A watcher in the observer tier, so it still sees keys that the terminal shortcuts claim.
     useShortcut(
         {
             name: "editor-cancel-focus-correction",
             phase: "capture",
             priority: shortcutPriority.observer,
-            match: (event) =>
-                isUnmodifiedAltKey(event, "t") || event.key === "t",
+            match: (event) => opensTerminal(event) || focusesTerminal(event),
             run: () => {
                 window.clearTimeout(focusCorrectionTimer.current);
 
@@ -59,12 +67,11 @@ function useFocusEditorShortcut(view: EditorView | null) {
         view !== null,
     );
 
-    useShortcut(
+    useCommandShortcut(
+        "editor.focus",
         {
-            name: "editor-reclaim-focus",
             phase: "capture",
             priority: shortcutPriority.editor,
-            match: (event) => isUnmodifiedAltKey(event, "e"),
             run: (event) => {
                 // Whatever the key's target, the user went back to the editor, so a terminal
                 // that finishes connecting later must not take focus again.
@@ -92,6 +99,56 @@ function useFocusEditorShortcut(view: EditorView | null) {
         },
         view !== null,
     );
+}
+
+/**
+ * Runs the editor's own commands from the text. They are taken in the capture phase, because
+ * Vim's key handling would otherwise consume a chord such as Alt+C first.
+ */
+function useEditorCommandShortcuts(view: EditorView | null) {
+    const shared = {
+        phase: "capture",
+        priority: shortcutPriority.editor,
+        effect: "swallow",
+        // Vim's command line is a text field inside the editor.
+        when: (event: KeyboardEvent) =>
+            isEditorInputTarget(event.target) &&
+            !isTextEntryElement(event.target),
+    } as const;
+
+    /** Asks about the caret's symbol; without a language server the key stays unclaimed. */
+    const askLanguageServer = (action: keyof LanguageServerActions) => {
+        const actions = view?.state.facet(languageServerActions) ?? null;
+
+        if (view === null || actions === null) {
+            return false;
+        }
+
+        actions[action](view, view.state.selection.main.head);
+
+        return true;
+    };
+
+    useCommandShortcut("editor.goToDefinition", {
+        ...shared,
+        run: () => askLanguageServer("goToDefinition"),
+    });
+
+    useCommandShortcut("editor.showReferences", {
+        ...shared,
+        run: () => askLanguageServer("showReferences"),
+    });
+
+    useCommandShortcut("editor.toggleComment", {
+        ...shared,
+        run: () => {
+            if (view === null || !view.state.facet(EditorView.editable)) {
+                return false;
+            }
+
+            toggleComment(view);
+        },
+    });
 }
 
 /** Reads the main selection's text, which the selection actions outside the editor act on. */
@@ -312,6 +369,7 @@ export function CodeEditor(props: CodeEditorProps) {
     }, [props.bufferKey, props.isBehindPreview, workspace]);
 
     useFocusEditorShortcut(view);
+    useEditorCommandShortcuts(view);
 
     return (
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden">

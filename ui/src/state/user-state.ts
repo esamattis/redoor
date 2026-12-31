@@ -108,6 +108,26 @@ export const previewApprovalSchema = z.object({
 
 export type PreviewApproval = z.infer<typeof previewApprovalSchema>;
 
+/** A recorded key chord; see `KeyChord` for what the fields mean. */
+const keyChordSchema = z.object({
+    key: z.string().min(1),
+    mod: z.boolean().optional(),
+    alt: z.boolean().optional(),
+    shift: z.boolean().optional(),
+});
+
+/**
+ * The shortcuts the user changed, by command id. Commands left at their defaults are absent,
+ * so they follow later changes of the defaults; an empty list turns a command's keys off. A
+ * malformed entry falls back to the defaults without losing the others.
+ */
+const keybindingsSchema = z.record(
+    z.string(),
+    z.array(keyChordSchema).optional().catch(undefined),
+);
+
+export type KeybindingOverrides = z.infer<typeof keybindingsSchema>;
+
 /** Shortest auto-close delay, so a file is never closed while the user steps away briefly. */
 export const MIN_AUTO_CLOSE_HOURS = 1;
 
@@ -155,6 +175,7 @@ export const userStateSchema = z.object({
     terminalTabs: terminalTabsSchema.catch({ order: [], active: null }),
     previewApprovals: z.array(previewApprovalSchema).catch([]),
     languageServers: languageServerListSchema,
+    keybindings: keybindingsSchema.catch({}),
 });
 
 export type UserState = z.infer<typeof userStateSchema>;

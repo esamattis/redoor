@@ -799,7 +799,7 @@ test.describe.serial("Terminal panel lifecycle", () => {
         // The plus action advertises the equivalent keyboard shortcut.
         await expect(
             page.getByRole("tooltip", {
-                name: `New terminal in ${ctx.agentName} (t, Alt+t)`,
+                name: `New terminal in ${ctx.agentName} (t, Alt+T)`,
             }),
         ).toBeVisible();
         await page.mouse.move(0, 0);

@@ -25,7 +25,7 @@ import { IconButton } from "#ui/components/icon-button.tsx";
 import { SortableItem, SortableList } from "#ui/components/sortable-list.tsx";
 import { Tab, TabList } from "#ui/components/tabs.tsx";
 import { terminalSessionsQueryOptions } from "./terminal-queries.ts";
-import { formatKeyChord } from "#ui/utils/keyboard.ts";
+import { useCommandHints, withHints } from "#ui/state/keybindings.ts";
 import type { ItemMove } from "#ui/utils/reorder.ts";
 
 const rootRouteApi = getRouteApi("__root__");
@@ -71,6 +71,8 @@ export function TerminalTabActions(props: {
     /** `focusShell` is set for pointer clicks, which move the keyboard into the shell. */
     onSelect: (tabId: number, focusShell: boolean) => void;
 }) {
+    const openHints = useCommandHints("terminal.open");
+    const focusHints = useCommandHints("terminal.focus");
     const listRef = React.useRef<HTMLDivElement>(null);
     const { api } = rootRouteApi.useRouteContext();
     // The same list the tabs are restored from; the server refreshes it when activity changes.
@@ -119,7 +121,10 @@ export function TerminalTabActions(props: {
                 <IconButton
                     type="button"
                     label="New terminal"
-                    tooltip={`New terminal in ${props.activeTarget.agent.name} (t, Alt+t)`}
+                    tooltip={withHints(
+                        `New terminal in ${props.activeTarget.agent.name}`,
+                        [...openHints, ...focusHints],
+                    )}
                     variant="ghost"
                     size="lg"
                     className="shrink-0"
@@ -140,7 +145,7 @@ export function TerminalTabActions(props: {
                 tooltip={
                     props.activeTarget
                         ? "New terminal on another device"
-                        : "Choose device for new terminal (t)"
+                        : withHints("Choose device for new terminal", openHints)
                 }
                 icon={<MoreHorizontal className="h-4 w-4" />}
                 variant="icon"
@@ -291,6 +296,11 @@ function TerminalTabDetails(props: {
 }) {
     const shellTitle = props.activity?.title ?? null;
 
+    const switchHints = [
+        ...useCommandHints("terminal.previousTab"),
+        ...useCommandHints("terminal.nextTab"),
+    ];
+
     return (
         <span className="flex max-w-[min(20rem,calc(100vw-2.5rem))] flex-col gap-1 text-left">
             <span className="font-semibold">{props.title}</span>
@@ -306,10 +316,11 @@ function TerminalTabDetails(props: {
                 </TerminalTabDetail>
             ) : null}
             {/* The tabs are where switching is learned, and the keys work from the shell. */}
-            <span className="opacity-70">
-                Switch tabs: {formatKeyChord({ key: "h", alt: true })} /{" "}
-                {formatKeyChord({ key: "l", alt: true })}
-            </span>
+            {switchHints.length === 0 ? null : (
+                <span className="opacity-70">
+                    Switch tabs: {switchHints.join(" / ")}
+                </span>
+            )}
         </span>
     );
 }

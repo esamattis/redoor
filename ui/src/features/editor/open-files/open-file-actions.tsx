@@ -10,7 +10,8 @@ import { IconButton } from "#ui/components/icon-button.tsx";
 import type { EditorPosition } from "#ui/utils/editor-position.ts";
 import { editorBufferQueryOptions } from "./stored-buffer.ts";
 import { queryKeys } from "#ui/api/query-cache.ts";
-import { shortcutPriority, useShortcut } from "#ui/utils/shortcuts.ts";
+import { shortcutPriority } from "#ui/utils/shortcuts.ts";
+import { useCommandShortcut } from "#ui/state/keybindings.ts";
 import { useAgents } from "#ui/features/agents/use-agents.ts";
 import { useBrowserLocation } from "#ui/features/files/use-browser-location.ts";
 import type { BrowserLocation } from "#ui/features/files/use-browser-location.ts";
@@ -28,7 +29,6 @@ import { getErrorMessage } from "#ui/utils/error.ts";
 import {
     isTerminalInputTarget,
     isTextEntryElement,
-    isUnmodifiedAltKey,
 } from "#ui/utils/keyboard.ts";
 
 const rootRouteApi = getRouteApi("__root__");
@@ -259,34 +259,9 @@ export function useCloseOpenFiles() {
 }
 
 /**
- * Reads which way an open-files shortcut moves through the list: Alt (Option) with j or the
- * down arrow goes to the next file, with k or the up arrow to the previous one, matching the
- * list's top-to-bottom order. Returns null for any other key.
- */
-function openFileStep(event: KeyboardEvent): 1 | -1 | null {
-    if (isUnmodifiedAltKey(event, "j")) {
-        return 1;
-    }
-
-    if (isUnmodifiedAltKey(event, "k")) {
-        return -1;
-    }
-
-    if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
-        return null;
-    }
-
-    if (event.key === "ArrowDown") {
-        return 1;
-    }
-
-    return event.key === "ArrowUp" ? -1 : null;
-}
-
-/**
- * Moves between the open files with Alt (Option on macOS) and j/k or the arrow keys, and
- * closes the file on screen with Alt+w, which goes to its directory, so the working set can
- * be handled without reaching for the sidebar. The editor of the file moved to gets focus, so typing can go on at once,
+ * Moves between the open files in the list's top-to-bottom order, and closes the file on
+ * screen, which goes to its directory, so the working set can be handled without reaching for
+ * the sidebar. The editor of the file moved to gets focus, so typing can go on at once,
  * except when the file opens in its preview. The keys run in the editor's capture tier and
  * are swallowed, because the editor itself would otherwise move lines with Alt+arrows. Text
  * fields keep them for their own caret movement and the terminal keeps them for the shell's
@@ -349,53 +324,52 @@ export function useOpenFileShortcuts() {
         return true;
     };
 
-    const isShortcutTarget = (event: KeyboardEvent) =>
-        !isTextEntryElement(event.target) &&
-        !isTerminalInputTarget(event.target);
+    /** Goes to the next available file in a direction, and reports whether there are any files. */
+    const moveBy = (step: 1 | -1) => {
+        const count = openFiles.length;
 
-    useShortcut({
-        name: "cycle-open-files",
+        if (count === 0) {
+            return false;
+        }
+
+        const active = activeIndex();
+        // Outside the list, the next file is the first and the previous one the last.
+        const fallbackIndex = step === 1 ? count - 1 : 0;
+        const startIndex = active === -1 ? fallbackIndex : active;
+
+        for (let offset = 1; offset <= count; offset += 1) {
+            const index = (startIndex + step * offset + count * 2) % count;
+
+            if (index !== active && goTo(openFiles[index])) {
+                break;
+            }
+        }
+
+        // The key is taken even with nothing else to switch to, so Alt+arrows never fall
+        // through to the editor's line moving just because the list is short.
+        return true;
+    };
+
+    const shared = {
         phase: "capture",
         priority: shortcutPriority.editor,
         effect: "swallow",
-        match: (event) =>
-            openFileStep(event) !== null && isShortcutTarget(event),
-        run: (event) => {
-            const step = openFileStep(event);
-            const count = openFiles.length;
+        when: (event: KeyboardEvent) =>
+            !isTextEntryElement(event.target) &&
+            !isTerminalInputTarget(event.target),
+    } as const;
 
-            if (step === null || count === 0) {
-                return false;
-            }
+    useCommandShortcut("openFiles.next", { ...shared, run: () => moveBy(1) });
 
-            const active = activeIndex();
-            // Outside the list, the next file is the first and the previous one the last.
-            const fallbackIndex = step === 1 ? count - 1 : 0;
-            const startIndex = active === -1 ? fallbackIndex : active;
-
-            for (let offset = 1; offset <= count; offset += 1) {
-                const index = (startIndex + step * offset + count * 2) % count;
-
-                if (index !== active && goTo(openFiles[index])) {
-                    return;
-                }
-            }
-
-            // Nothing else to switch to. The key is still taken, so Alt+arrows never fall
-            // through to the editor's line moving just because the list is short.
-        },
+    useCommandShortcut("openFiles.previous", {
+        ...shared,
+        run: () => moveBy(-1),
     });
 
-    useShortcut({
-        name: "close-open-file",
-        phase: "capture",
-        priority: shortcutPriority.editor,
-        effect: "swallow",
-        match: (event) =>
-            isUnmodifiedAltKey(event, "w") && isShortcutTarget(event),
+    useCommandShortcut("openFiles.close", {
+        ...shared,
         run: () => {
-            const active = activeIndex();
-            const file = openFiles[active];
+            const file = openFiles[activeIndex()];
 
             if (file === undefined) {
                 return false;

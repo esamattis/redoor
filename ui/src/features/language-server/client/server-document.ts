@@ -9,7 +9,6 @@ import type { Extension } from "@codemirror/state";
 import {
     EditorView,
     hoverTooltip,
-    keymap,
     tooltips,
     ViewPlugin,
 } from "@codemirror/view";
@@ -470,26 +469,6 @@ const sharedExtension: Extension = [
             void showHover(view, position);
         },
     }),
-    keymap.of([
-        {
-            key: "F12",
-            preventDefault: true,
-            run: (view) => {
-                void goToDefinition(view, view.state.selection.main.head);
-
-                return true;
-            },
-        },
-        {
-            key: "Shift-F12",
-            preventDefault: true,
-            run: (view) => {
-                showReferences(view, view.state.selection.main.head);
-
-                return true;
-            },
-        },
-    ]),
 ];
 
 /**

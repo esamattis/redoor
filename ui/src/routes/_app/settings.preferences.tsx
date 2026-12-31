@@ -4,6 +4,7 @@ import { useStore } from "jotai";
 import {
     Braces,
     CircleCheck,
+    Command,
     FileClock,
     GitCompare,
     Keyboard,
@@ -11,6 +12,7 @@ import {
 } from "lucide-react";
 
 import { Checkbox } from "#ui/components/checkbox.tsx";
+import { KeybindingSettings } from "#ui/features/keybindings/keybinding-settings.tsx";
 import { LanguageServerConfigList } from "#ui/features/language-server/config/config-list.tsx";
 import { parseVimConfig } from "#ui/features/editor/codemirror/vim-config.ts";
 import { TextareaControl } from "#ui/components/textarea-control.tsx";
@@ -252,6 +254,20 @@ function PreferencesPage() {
                         or restarted afterwards.
                     </p>
                     <LanguageServerConfigList />
+                </PreferenceSection>
+                <PreferenceSection
+                    title="Keyboard shortcuts"
+                    icon={<Command className="h-5 w-5" aria-hidden="true" />}
+                >
+                    <KeybindingSettings
+                        overrides={userState.keybindings}
+                        onChange={(change) => {
+                            setUserState((current) => ({
+                                ...current,
+                                keybindings: change(current.keybindings),
+                            }));
+                        }}
+                    />
                 </PreferenceSection>
             </div>
         </div>

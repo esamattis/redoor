@@ -35,10 +35,10 @@ import { useAgentSearchNavigation } from "./search-navigation.ts";
 import { useBrowserLocation } from "#ui/features/files/use-browser-location.ts";
 import type { BrowserLocation } from "#ui/features/files/use-browser-location.ts";
 import { useUserState } from "#ui/state/user-state.ts";
-import { shortcutPriority, useShortcut } from "#ui/utils/shortcuts.ts";
-import { isPlainKey } from "#ui/utils/keyboard.ts";
+import { shortcutPriority } from "#ui/utils/shortcuts.ts";
+import { useCommandShortcut } from "#ui/state/keybindings.ts";
 import { cn } from "#ui/utils/cn.ts";
-import { useArrayKeyboardFocus } from "#ui/utils/use-array-keyboard-focus.ts";
+import { useArrayKeyboardFocus } from "#ui/state/use-array-keyboard-focus.ts";
 
 const agentRoute = getRouteApi("/_app/agents/$deviceName");
 
@@ -120,37 +120,18 @@ function useSearchQuery(urlQuery: string | undefined) {
     return { query, setQuery, debouncedQuery };
 }
 
-/** Cmd/Ctrl+K stays available in text controls; unmodified s does not intercept typing. */
+/** Opens the search from anywhere. An open dialog leaves its keys to the page behind it. */
 function useOpenSearchShortcut(isOpen: boolean) {
     const { openSearch } = useAgentSearchNavigation();
 
-    const open = () => {
-        void openSearch();
-    };
-
-    useShortcut(
+    useCommandShortcut(
+        "search.open",
         {
-            name: "open-search-command-k",
             phase: "bubble",
             priority: shortcutPriority.app,
-            match: (event) =>
-                event.key.toLowerCase() === "k" &&
-                !event.altKey &&
-                !event.shiftKey &&
-                (event.metaKey || event.ctrlKey),
-            run: open,
-        },
-        !isOpen,
-    );
-
-    useShortcut(
-        {
-            name: "open-search-s",
-            phase: "bubble",
-            priority: shortcutPriority.app,
-            skipTypingTargets: true,
-            match: (event) => isPlainKey(event, "s", { allowShift: true }),
-            run: open,
+            run: () => {
+                void openSearch();
+            },
         },
         !isOpen,
     );

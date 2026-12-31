@@ -26,6 +26,11 @@ import {
     useHistoryEntryState,
 } from "#ui/state/history-entry-state.ts";
 import { shortcutPriority, useShortcut } from "#ui/utils/shortcuts.ts";
+import {
+    useCommandHints,
+    useCommandShortcut,
+    withHints,
+} from "#ui/state/keybindings.ts";
 import { isTerminalInputTarget } from "#ui/utils/keyboard.ts";
 
 export type EditorSearchHandle = {
@@ -374,36 +379,29 @@ function useEditorSearchWindowShortcuts(props: {
         props.captureFindKeys &&
         !event.defaultPrevented &&
         !isTerminalInputTarget(event.target) &&
-        !event.altKey &&
         document.querySelector("dialog[open]") === null;
 
-    const isMod = (event: KeyboardEvent) => event.ctrlKey || event.metaKey;
-
-    useShortcut({
-        name: "editor-find",
+    const shared = {
         phase: "capture",
         priority: shortcutPriority.editor,
         effect: "swallow",
-        match: (event) =>
-            canClaim(event) && isMod(event) && event.key.toLowerCase() === "f",
-        run: props.openSearch,
+        when: canClaim,
+    } as const;
+
+    useCommandShortcut("find.open", { ...shared, run: props.openSearch });
+
+    // Taken without a match to go to as well, so the browser's own search never opens.
+    useCommandShortcut("editor.findNext", {
+        ...shared,
+        run: () => {
+            props.findNextMatch();
+        },
     });
 
-    useShortcut({
-        name: "editor-find-next-previous",
-        phase: "capture",
-        priority: shortcutPriority.editor,
-        effect: "swallow",
-        match: (event) =>
-            canClaim(event) &&
-            ((isMod(event) && event.key.toLowerCase() === "g") ||
-                event.key === "F3"),
-        run: (event) => {
-            if (event.shiftKey) {
-                props.findPreviousMatch();
-            } else {
-                props.findNextMatch();
-            }
+    useCommandShortcut("editor.findPrevious", {
+        ...shared,
+        run: () => {
+            props.findPreviousMatch();
         },
     });
 
@@ -413,7 +411,8 @@ function useEditorSearchWindowShortcuts(props: {
         phase: "capture",
         priority: shortcutPriority.editor,
         effect: "swallow",
-        match: (event) => canClaim(event) && event.key === "Escape",
+        match: (event) =>
+            canClaim(event) && !event.altKey && event.key === "Escape",
         run: () => props.closeSearch(),
     });
 }
@@ -442,6 +441,8 @@ function SearchReplaceFields(props: {
     onClose: () => void;
 }) {
     const { searchInputRef } = props;
+    const previousHints = useCommandHints("editor.findPrevious");
+    const nextHints = useCommandHints("editor.findNext");
 
     return (
         <div className="space-y-2">
@@ -477,14 +478,14 @@ function SearchReplaceFields(props: {
                 </label>
                 <SearchActionButton
                     label="Find previous"
-                    tooltip="Find previous (Shift+Ctrl+G)"
+                    tooltip={withHints("Find previous", previousHints)}
                     icon={<ChevronUp className="h-4 w-4" aria-hidden="true" />}
                     disabled={!props.canSearch}
                     onClick={props.onFindPrevious}
                 />
                 <SearchActionButton
                     label="Find next"
-                    tooltip="Find next (Ctrl+G)"
+                    tooltip={withHints("Find next", nextHints)}
                     icon={
                         <ChevronDown className="h-4 w-4" aria-hidden="true" />
                     }

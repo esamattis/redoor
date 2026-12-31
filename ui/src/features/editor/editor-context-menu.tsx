@@ -25,9 +25,8 @@ import {
 import { repositoryRelativePath } from "#ui/components/copy-path-menu.tsx";
 import { Toast } from "#ui/components/toast.tsx";
 import { Tooltip } from "#ui/components/tooltip.tsx";
-import { directorySearchChord } from "./file-views.tsx";
 import type { SelectionSearch } from "./file-views.tsx";
-import { toggleCommentChord } from "#ui/features/editor/codemirror/editor-extensions.ts";
+import { useCommandHints } from "#ui/state/keybindings.ts";
 import { formatEditorPosition } from "#ui/utils/editor-position.ts";
 import type { EditorPosition } from "#ui/utils/editor-position.ts";
 import { languageServerActions } from "#ui/features/language-server/editor/editor-actions.ts";
@@ -259,6 +258,9 @@ class EditorMenuActions {
 function LanguageServerItems(props: {
     onAsk: (action: keyof LanguageServerActions) => void;
 }) {
+    const [definitionHint] = useCommandHints("editor.goToDefinition");
+    const [referencesHint] = useCommandHints("editor.showReferences");
+
     return (
         <>
             <Tooltip
@@ -266,7 +268,7 @@ function LanguageServerItems(props: {
             >
                 <ContextMenuItem
                     icon={<CornerRightDown className="h-4 w-4" />}
-                    shortcut="F12"
+                    shortcut={definitionHint}
                     onClick={() => props.onAsk("goToDefinition")}
                 >
                     Go to definition
@@ -274,10 +276,7 @@ function LanguageServerItems(props: {
             </Tooltip>
             <ContextMenuItem
                 icon={<ListTree className="h-4 w-4" />}
-                shortcut={formatKeyChord({
-                    shift: true,
-                    key: "F12",
-                })}
+                shortcut={referencesHint}
                 onClick={() => props.onAsk("showReferences")}
             >
                 Show references
@@ -357,6 +356,9 @@ export function EditorContextMenu(props: {
     onSearchSelection: SelectionSearch | null;
 }) {
     const router = useRouter();
+    const [findHint] = useCommandHints("find.open");
+    const [searchHint] = useCommandHints("editor.searchSelection");
+    const [commentHint] = useCommandHints("editor.toggleComment");
 
     /** Links to the shown file, at its revision if it is one, without the reader's own view. */
     const linkTo = (position: EditorPosition) => {
@@ -458,7 +460,7 @@ export function EditorContextMenu(props: {
                         ) : null}
                         <ContextMenuItem
                             icon={<TextSearch className="h-4 w-4" />}
-                            shortcut={formatKeyChord({ mod: true, key: "f" })}
+                            shortcut={findHint}
                             onClick={() => {
                                 props.onClose();
                                 props.onFindInFile();
@@ -469,7 +471,7 @@ export function EditorContextMenu(props: {
                         <Tooltip content="Search the selected text in file contents">
                             <ContextMenuItem
                                 icon={<Search className="h-4 w-4" />}
-                                shortcut={formatKeyChord(directorySearchChord)}
+                                shortcut={searchHint}
                                 disabled={
                                     !hasSelection ||
                                     props.onSearchSelection === null
@@ -502,7 +504,7 @@ export function EditorContextMenu(props: {
                         <ContextMenuSeparator />
                         <ContextMenuItem
                             icon={<MessageSquareCode className="h-4 w-4" />}
-                            shortcut={formatKeyChord(toggleCommentChord)}
+                            shortcut={commentHint}
                             disabled={!props.editable}
                             onClick={() => {
                                 props.onClose();

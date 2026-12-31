@@ -25,6 +25,7 @@ Here's the thing. Today I work on multiple different devices: Servers, laptops, 
 ### Documentation
 
 - [Configuration](docs/config.md)
+- [Keyboard shortcuts](docs/keybindings.md)
 - [Remote CLI](docs/remote-cli.md)
 - [MCP](docs/mcp.md)
 - [Vault and encrypted files](docs/vault.md)

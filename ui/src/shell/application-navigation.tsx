@@ -53,7 +53,7 @@ import {
     isOpenFileShown,
     useCloseOpenFiles,
 } from "#ui/features/editor/open-files/open-file-actions.tsx";
-import { formatKeyChord } from "#ui/utils/keyboard.ts";
+import { useCommandHints } from "#ui/state/keybindings.ts";
 import { changedFilesOutlineAtom } from "#ui/features/git/changes/changed-files-outline.tsx";
 import { ChangedFiles } from "#ui/features/git/changes/changed-files-list.tsx";
 import {
@@ -799,21 +799,29 @@ function KeyCap(props: { children: React.ReactNode }) {
 }
 
 /**
- * Shows the open-files keys under the list, where they are learned. Only the letter chords
- * are shown; the arrow alternatives stay a bonus, since listing both made a cluttered line.
+ * Shows the open-files keys under the list, where they are learned. Only the first key of each
+ * command is shown, since listing the arrow alternatives too made a cluttered line.
  */
 function OpenFileShortcutTip() {
-    return (
+    const next = useCommandHints("openFiles.next").slice(0, 1);
+    const previous = useCommandHints("openFiles.previous").slice(0, 1);
+    const close = useCommandHints("openFiles.close").slice(0, 1);
+
+    const tips = [
+        { label: "switch", keys: [...next, ...previous] },
+        { label: "close", keys: close },
+    ].filter((tip) => tip.keys.length > 0);
+
+    return tips.length === 0 ? null : (
         <p className="mt-2 flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 px-1 text-[11px] text-slate-500">
-            <span className="flex items-center gap-1">
-                <KeyCap>{formatKeyChord({ key: "j", alt: true })}</KeyCap>
-                <KeyCap>{formatKeyChord({ key: "k", alt: true })}</KeyCap>
-                <span>switch</span>
-            </span>
-            <span className="flex items-center gap-1">
-                <KeyCap>{formatKeyChord({ key: "w", alt: true })}</KeyCap>
-                <span>close</span>
-            </span>
+            {tips.map((tip) => (
+                <span key={tip.label} className="flex items-center gap-1">
+                    {tip.keys.map((key) => (
+                        <KeyCap key={key}>{key}</KeyCap>
+                    ))}
+                    <span>{tip.label}</span>
+                </span>
+            ))}
         </p>
     );
 }

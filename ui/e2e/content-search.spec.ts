@@ -306,7 +306,7 @@ last line`,
         // The launcher advertises the cross-platform chord rather than hiding the workflow.
         await expect(
             page.getByRole("tooltip", {
-                name: "Search device (s, Cmd/Ctrl+K)",
+                name: "Search device (s, Ctrl+K)",
             }),
         ).toBeVisible();
         await launcher.click();

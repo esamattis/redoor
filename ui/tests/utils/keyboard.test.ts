@@ -23,4 +23,13 @@ describe("formatKeyChord", () => {
             ),
         ).toBe("⌥⇧⌘C");
     });
+
+    test("shows keys pressed alone without suggesting Shift", () => {
+        // An upper case letter would read as Shift+F.
+        expect(formatKeyChord({ key: "f" }, false)).toBe("f");
+        // Arrow keys are known by their symbols, not by their DOM names.
+        expect(formatKeyChord({ alt: true, key: "ArrowUp" }, false)).toBe(
+            "Alt+↑",
+        );
+    });
 });

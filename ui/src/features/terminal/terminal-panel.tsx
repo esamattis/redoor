@@ -14,7 +14,8 @@ import { TerminalTabActions } from "./terminal-tabs.tsx";
 import { TerminalToolbar } from "./terminal-toolbar.tsx";
 import { Toast } from "#ui/components/toast.tsx";
 import { useAgentSearchNavigation } from "#ui/features/search/search-navigation.ts";
-import { shortcutPriority, useShortcut } from "#ui/utils/shortcuts.ts";
+import { shortcutPriority } from "#ui/utils/shortcuts.ts";
+import { useCommandShortcut } from "#ui/state/keybindings.ts";
 import { resolvedThemeAtom } from "#ui/state/theme-state.ts";
 import type {
     TerminalSession,
@@ -30,10 +31,8 @@ import { cn } from "#ui/utils/cn.ts";
 import {
     formatKeyChord,
     isApplePlatform,
-    isPlainKey,
     isTerminalInputTarget,
     isTextEntryElement,
-    isUnmodifiedAltKey,
 } from "#ui/utils/keyboard.ts";
 
 /**
@@ -54,12 +53,10 @@ const terminalPasteShortcut = formatKeyChord({
 });
 
 /**
- * Registers the open-terminal shortcuts: `t` outside text entry, and Alt+t from anywhere but
- * text fields and the shell itself, so the terminal is one chord away even from the editor,
- * where `t` would be typed. Alt+t focuses the visible shell when there is one. The shell keeps Alt+t for its own bindings, since it already has
- * the focus the shortcut would give it. The registry runs them in the capture phase, so
- * Alt+t reaches the terminal action before Vim consumes the key. The registrations are
- * stable, because the registry reads the target and picker state through the latest render.
+ * Registers the terminal's shortcuts. Text fields keep every chord for their own typing, and so
+ * does the shell with those that lead to it, since it already has the focus they would give it.
+ * The registry runs them in the capture phase, so they reach the terminal before Vim consumes
+ * the key.
  */
 function useTerminalShortcuts(
     terminals: TerminalSessions,
@@ -75,57 +72,45 @@ function useTerminalShortcuts(
         terminals.openOrFocus(activeTarget);
     };
 
-    useShortcut({
-        name: "open-terminal",
+    const opening = {
         phase: "capture",
         priority: shortcutPriority.app,
-        skipTypingTargets: true,
-        match: (event) => isPlainKey(event, "t"),
-        run: openTerminal,
-    });
+        when: (event: KeyboardEvent) => !isTextEntryElement(event.target),
+    } as const;
 
-    // Alt+h/l step through the tabs like Vim's left and right. They also work from inside the
-    // shell, which is where the user is when switching, so they are swallowed before it sees
-    // them; other text fields keep them for their own typing.
-    useShortcut({
-        name: "switch-terminal-tab",
-        phase: "capture",
-        priority: shortcutPriority.app,
-        effect: "swallow",
-        match: (event) =>
-            terminalTabStep(event) !== null &&
-            (!isTextEntryElement(event.target) ||
-                isTerminalInputTarget(event.target)),
-        run: (event) => {
-            const step = terminalTabStep(event);
+    useCommandShortcut("terminal.open", { ...opening, run: openTerminal });
 
-            return step !== null && terminals.selectAdjacent(step);
-        },
-    });
-
-    // Unlike t, Alt+t goes back into the shell already on screen whatever the route is, so
-    // it is a dependable way back to the terminal from the editor.
-    useShortcut({
-        name: "open-terminal-with-alt",
-        phase: "capture",
-        priority: shortcutPriority.app,
-        match: (event) =>
-            isUnmodifiedAltKey(event, "t") && !isTextEntryElement(event.target),
+    // This one goes back into the shell already on screen whatever the route is, so it is a
+    // dependable way back to the terminal from the editor.
+    useCommandShortcut("terminal.focus", {
+        ...opening,
         run: () => {
             if (!terminals.focusVisible()) {
                 return openTerminal();
             }
         },
     });
-}
 
-/** Reads which way a terminal tab shortcut moves: Alt+l to the next tab, Alt+h back. */
-function terminalTabStep(event: KeyboardEvent): 1 | -1 | null {
-    if (isUnmodifiedAltKey(event, "l")) {
-        return 1;
-    }
+    // The tab keys also work from inside the shell, which is where the user is when switching,
+    // so they are swallowed before it sees them.
+    const switching = {
+        phase: "capture",
+        priority: shortcutPriority.app,
+        effect: "swallow",
+        when: (event: KeyboardEvent) =>
+            !isTextEntryElement(event.target) ||
+            isTerminalInputTarget(event.target),
+    } as const;
 
-    return isUnmodifiedAltKey(event, "h") ? -1 : null;
+    useCommandShortcut("terminal.nextTab", {
+        ...switching,
+        run: () => terminals.selectAdjacent(1),
+    });
+
+    useCommandShortcut("terminal.previousTab", {
+        ...switching,
+        run: () => terminals.selectAdjacent(-1),
+    });
 }
 
 /** Owns the terminal chrome only; the shells and tabs belong to the application's owner. */

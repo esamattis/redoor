@@ -26,8 +26,12 @@ import { useViewToolbarSlotRef } from "./view-toolbar-slot.tsx";
 import type { PathLoadError } from "./path-load-error.ts";
 import { browserRoute } from "#ui/state/browser-route.ts";
 import { gitContextQueryOptions } from "#ui/features/git/git-queries.ts";
-import { shortcutPriority, useShortcut } from "#ui/utils/shortcuts.ts";
-import { isPlainKey } from "#ui/utils/keyboard.ts";
+import { shortcutPriority } from "#ui/utils/shortcuts.ts";
+import {
+    useCommandHints,
+    useCommandShortcut,
+    withHints,
+} from "#ui/state/keybindings.ts";
 import { cn } from "#ui/utils/cn.ts";
 
 /** Names the representations of a path that the view tabs switch between. */
@@ -470,12 +474,12 @@ export function BrowserHeader(props: {
         void navigate(browserRoute(props.agent, props.parentPath));
     };
 
-    useShortcut({
-        name: "browser-go-up",
+    const goUpHints = useCommandHints("files.goUp");
+
+    useCommandShortcut("files.goUp", {
         phase: "bubble",
         priority: shortcutPriority.view,
         skipTypingTargets: true,
-        match: (event) => isPlainKey(event, "Backspace", { allowShift: true }),
         run: goUp,
     });
 
@@ -490,7 +494,7 @@ export function BrowserHeader(props: {
                 <IconLinkButton
                     {...browserRoute(props.agent, props.parentPath ?? "/")}
                     label="Go to the parent directory"
-                    tooltip="Go to the parent directory (Backspace)"
+                    tooltip={withHints("Go to the parent directory", goUpHints)}
                     variant="ghost"
                     size="lg"
                     disabled={props.parentPath === null}

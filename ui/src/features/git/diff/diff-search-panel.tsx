@@ -23,7 +23,14 @@ import {
     gitDiffQueryOptions,
     prefetchGitDiffs,
 } from "#ui/features/git/git-queries.ts";
-import { shortcutPriority, useShortcut } from "#ui/utils/shortcuts.ts";
+import { shortcutPriority } from "#ui/utils/shortcuts.ts";
+import {
+    commandChords,
+    useCommandHints,
+    useCommandShortcut,
+    withHints,
+} from "#ui/state/keybindings.ts";
+import { useUserState } from "#ui/state/user-state.ts";
 import { parseDiff } from "./diff-parse.ts";
 import type { DiffFile } from "./diff-parse.ts";
 import { diffMatchKey, findDiffMatches } from "./diff-search.ts";
@@ -32,7 +39,11 @@ import type {
     DiffSearchMatch,
     DiffSearchResult,
 } from "./diff-search.ts";
-import { formatKeyChord, isTerminalInputTarget } from "#ui/utils/keyboard.ts";
+import {
+    formatKeyChord,
+    isSameChord,
+    isTerminalInputTarget,
+} from "#ui/utils/keyboard.ts";
 import {
     DiffSearchHighlighter,
     firstMatchOnScreen,
@@ -781,15 +792,7 @@ function DiffSearchBar(props: {
                     <X className="h-5 w-5" aria-hidden="true" />
                 </IconButton>
             </div>
-            {/*
-              The bar takes the find shortcut, so readers who want the browser's own find in page
-              are told the key still reaches it. It shows only while typing in the bar, where a
-              second press goes to the browser, and only with a keyboard at hand.
-            */}
-            <p className="hidden px-1 text-xs text-slate-400 pointer-fine:group-has-[input:focus]:block">
-                Press {formatKeyChord({ key: "f", mod: true })} again to search
-                the page
-            </p>
+            <PageFindTip />
             {/* Files that cannot be searched are named, so no match never means "not looked at". */}
             {unsearchable === 0 ? null : (
                 <p className="px-1 text-xs text-slate-500">
@@ -802,9 +805,32 @@ function DiffSearchBar(props: {
     );
 }
 
+/** The browsers' own find in page, which no setting of ours can move. */
+const browserFindChord = { key: "f", mod: true };
+
+/**
+ * The bar takes the find shortcut, so readers who want the browser's own find in page are told
+ * the key still reaches it. It shows only while typing in the bar, where a second press goes to
+ * the browser, only with a keyboard at hand, and only if the bar uses the browser's key.
+ */
+function PageFindTip() {
+    const [userState] = useUserState();
+
+    const takesBrowserKey = commandChords(
+        userState.keybindings,
+        "find.open",
+    ).some((chord) => isSameChord(chord, browserFindChord));
+
+    return takesBrowserKey ? (
+        <p className="hidden px-1 text-xs text-slate-400 pointer-fine:group-has-[input:focus]:block">
+            Press {formatKeyChord(browserFindChord)} again to search the page
+        </p>
+    ) : null;
+}
+
 /**
  * The search of a diff list: a floating button, or the open bar, pinned to the bottom of the
- * screen while the list is in view. Ctrl/Cmd+F opens it, and a second Ctrl/Cmd+F while its
+ * screen while the list is in view. The find shortcut opens it, and pressing it again while its
  * input has focus falls through to the browser's own find in page, for text outside the
  * diffs. The query, the current match and whether the bar is open are kept per history entry,
  * so back from a file shows the search as it was.
@@ -829,6 +855,7 @@ export function DiffSearch(props: {
         }),
     });
 
+    const openHints = useCommandHints("find.open");
     const inputRef = React.useRef<HTMLInputElement>(null);
     const typedQuery = React.useRef<RequestedQuery | null>(null);
     const [focusRequested, setFocusRequested] = React.useState(false);
@@ -875,16 +902,12 @@ export function DiffSearch(props: {
         [props.store],
     );
 
-    useShortcut(
+    useCommandShortcut(
+        "find.open",
         {
-            name: "diff-search-open",
             phase: "bubble",
             priority: shortcutPriority.view,
-            match: (event) =>
-                (event.ctrlKey || event.metaKey) &&
-                !event.altKey &&
-                !event.shiftKey &&
-                event.key.toLowerCase() === "f" &&
+            when: (event) =>
                 !event.defaultPrevented &&
                 !isTerminalInputTarget(event.target) &&
                 // Pressed again in the search, the key goes to the browser's find in page.
@@ -937,7 +960,7 @@ export function DiffSearch(props: {
                         variant="outline"
                         size="xl"
                         label="Search in diffs"
-                        tooltip="Search in diffs (Ctrl/Cmd+F)"
+                        tooltip={withHints("Search in diffs", openHints)}
                         className="pointer-events-auto h-11 w-11 rounded-full bg-surface-raised shadow-lg shadow-black/40"
                         onClick={open}
                     >
