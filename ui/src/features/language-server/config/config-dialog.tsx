@@ -23,6 +23,7 @@ import { useAgents } from "#ui/features/agents/use-agents.ts";
 import {
     deleteLanguageServerConfig,
     isSameLanguageServerDefinition,
+    isScopeTaken,
     setLanguageServerConfig,
 } from "./config-scopes.ts";
 import {
@@ -461,6 +462,8 @@ function buildValidatedConfig(input: {
     mode: "add" | "edit";
     initialId: string;
     existingConfigs: readonly LanguageServerConfig[];
+    /** The saved entry that is edited, if any. */
+    savedKey: LanguageServerConfigKey | null;
     text: LanguageServerConfigText;
     scopeKind: ScopeKind;
     scopeAgentId: string;
@@ -500,30 +503,35 @@ function buildValidatedConfig(input: {
         ...input.existingConfigs.map((entry) => entry.id),
     ]);
 
-    return {
-        ok: true,
-        config: {
-            id:
-                input.mode === "add"
-                    ? slugifyServerId(parsed.value.name, existingIds)
-                    : input.initialId,
-            name: parsed.value.name,
-            group: parsed.value.group,
-            agentId: input.scopeKind === "account" ? null : input.scopeAgentId,
-            path:
-                input.scopeKind === "directory"
-                    ? normalizeScopePath(input.scopePath)
-                    : null,
-            command: parsed.value.command,
-            languages: parsed.value.languages,
-            rootMarkers: parsed.value.rootMarkers,
-            settingsSections: parsed.value.settingsSections,
-            watchFiles: input.watchFiles,
-            suggest: input.suggest,
-            env: parsed.value.env,
-            settings: parsed.value.settings,
-        },
+    const config: LanguageServerConfig = {
+        id:
+            input.mode === "add"
+                ? slugifyServerId(parsed.value.name, existingIds)
+                : input.initialId,
+        name: parsed.value.name,
+        group: parsed.value.group,
+        agentId: input.scopeKind === "account" ? null : input.scopeAgentId,
+        path:
+            input.scopeKind === "directory"
+                ? normalizeScopePath(input.scopePath)
+                : null,
+        command: parsed.value.command,
+        languages: parsed.value.languages,
+        rootMarkers: parsed.value.rootMarkers,
+        settingsSections: parsed.value.settingsSections,
+        watchFiles: input.watchFiles,
+        suggest: input.suggest,
+        env: parsed.value.env,
+        settings: parsed.value.settings,
     };
+
+    return isScopeTaken(input.existingConfigs, config, input.savedKey)
+        ? {
+              ok: false,
+              errors: {},
+              scopeError: `${config.name} already has a saved configuration for this scope. Edit that one instead.`,
+          }
+        : { ok: true, config };
 }
 
 /**
@@ -589,6 +597,7 @@ export function LanguageServerConfigDialog(props: {
             mode: props.mode,
             initialId: props.initialConfig.id,
             existingConfigs: userState.languageServers,
+            savedKey: props.savedKey,
             text,
             scopeKind,
             scopeAgentId,

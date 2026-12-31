@@ -2,6 +2,7 @@ import { expect, test } from "vitest";
 import {
     deleteLanguageServerConfig,
     effectiveLanguageServerConfigs,
+    isScopeTaken,
     resolveLanguageServerConfig,
     resolveServerConfig,
     setLanguageServerConfig,
@@ -188,6 +189,27 @@ test("a run finds the config it was started with, also one limited to a part of 
     expect(scopeOf([at("/ws/crates/x")], null)).toBeNull();
     // A config added for the project after the start is the one that applies now.
     expect(scopeOf([at("/"), at("/ws")], "/")).toBe("/ws");
+});
+
+test("a config cannot take the scope of another one", () => {
+    const rust = premadeLanguageServer("rust_analyzer");
+
+    if (rust === null) {
+        throw new Error("missing premade rust-analyzer config");
+    }
+
+    const device = { ...rust, agentId: "dev1" };
+    const directory = { ...device, path: "/ws" };
+    const configs = [device, directory];
+
+    // Its settings would be gone although the user edited something else.
+    expect(isScopeTaken(configs, device, directory)).toBe(true);
+    expect(isScopeTaken(configs, { ...device, path: "/ws/" }, null)).toBe(true);
+    // Saving an entry in its own place is what editing is.
+    expect(isScopeTaken(configs, directory, directory)).toBe(false);
+    expect(isScopeTaken(configs, { ...device, agentId: "dev2" }, device)).toBe(
+        false,
+    );
 });
 
 test("groups are kept, and saved premade servers from before groups get theirs", () => {

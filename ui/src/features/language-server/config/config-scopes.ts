@@ -233,6 +233,23 @@ export function setLanguageServerConfig(
     return [...others, normalized];
 }
 
+/**
+ * Whether saving `next` in place of the entry `savedKey` would replace yet another entry,
+ * whose command, environment and settings the user would lose without having seen them.
+ */
+export function isScopeTaken(
+    configs: readonly LanguageServerConfig[],
+    next: LanguageServerConfigKey,
+    savedKey: LanguageServerConfigKey | null,
+): boolean {
+    return configs.some(
+        (config) =>
+            isSameLanguageServerConfigKey(config, next) &&
+            (savedKey === null ||
+                !isSameLanguageServerConfigKey(config, savedKey)),
+    );
+}
+
 /** Deletes a saved configuration entry by its exact key. */
 export function deleteLanguageServerConfig(
     configs: readonly LanguageServerConfig[],

@@ -207,16 +207,22 @@ export function LanguageServerConfigList(props: {
         [filterAgentId, userState.languageServers],
     );
 
-    // Built-ins that have no account-wide override yet are shown so they can be inspected or customized.
+    // Built-ins without an override for the account, or for the device this list is about, are
+    // shown so they can be inspected or customized. An override has a card of its own.
     const unoverriddenBuiltins = React.useMemo(
         () =>
             PREMADE_LANGUAGE_SERVERS.filter(
                 (premade) =>
-                    !userState.languageServers.some((saved) =>
-                        isSameLanguageServerConfigKey(saved, premade),
+                    !userState.languageServers.some(
+                        (saved) =>
+                            isSameLanguageServerConfigKey(saved, premade) ||
+                            isSameLanguageServerConfigKey(saved, {
+                                ...premade,
+                                agentId: filterAgentId,
+                            }),
                     ),
             ),
-        [userState.languageServers],
+        [filterAgentId, userState.languageServers],
     );
 
     const defaultScope =
