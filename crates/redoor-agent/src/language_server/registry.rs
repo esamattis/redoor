@@ -26,6 +26,7 @@ use std::sync::{
     Arc, Mutex, MutexGuard, PoisonError,
     atomic::{AtomicBool, Ordering},
 };
+use tokio::sync::OwnedMutexGuard;
 
 /// Servers one agent runs at once. Each can take gigabytes, so a forgotten project must not
 /// exhaust the device before the idle limits stop its server.
@@ -100,13 +101,13 @@ impl LanguageServers {
         mut request: StartLanguageServerRequest,
     ) -> Result<LanguageServerInfo, CommandError> {
         validate(&mut request).await?;
-        let _starting = self.starting.lock().await;
+        let starting = self.starting.clone().lock_owned().await;
         let live = self.live(&request);
         if let Some(server) = live.iter().find(|server| !server.is_stopping()) {
             return Ok(server.info());
         }
         let start = self.prepare(request).await?;
-        self.replace(live, start).await
+        self.replace(starting, live, start).await
     }
 
     /// Live runs of the project a request is about: at most one, plus one that is ending.
@@ -141,14 +142,35 @@ impl LanguageServers {
 
     /// Stops the project's previous runs, because two servers must not work on one project,
     /// and starts the new one.
+    ///
+    /// Runs in a task of its own: the command is dropped when the connection to the redoor
+    /// server ends, and dropped between the two steps it would cost the project its server.
+    /// `starting` is held until the end, as another start must not see the state in between.
     async fn replace(
         &self,
+        starting: OwnedMutexGuard<()>,
         previous: Vec<ServerHandle>,
         start: PreparedStart,
     ) -> Result<LanguageServerInfo, CommandError> {
-        for server in previous {
-            server.stop().await;
-        }
+        let servers = self.clone();
+        redoor_core::logging::spawn_in_user_scope(async move {
+            let _starting = starting;
+            for server in previous {
+                server.stop().await;
+            }
+            servers.launch(start)
+        })
+        .await
+        .map_err(|error| {
+            CommandError::new(
+                CommandErrorKind::ServiceUnavailable,
+                format!("The start was interrupted: {error}"),
+            )
+        })?
+    }
+
+    /// Starts a prepared run and lists it, unless the agent ends or runs too many already.
+    fn launch(&self, start: PreparedStart) -> Result<LanguageServerInfo, CommandError> {
         let mut servers = self.servers();
         if self.closed.load(Ordering::Acquire) {
             return Err(CommandError::new(
@@ -216,7 +238,7 @@ impl LanguageServers {
         if info.config_id != request.config_id || info.project_root != request.project_root {
             return Err(invalid("The language server belongs to another project"));
         }
-        let _starting = self.starting.lock().await;
+        let starting = self.starting.clone().lock_owned().await;
         // Everything that can be wrong is checked while the old server still runs, so a typo
         // does not cost its loaded project.
         let start = self.prepare(request).await?;
@@ -228,7 +250,7 @@ impl LanguageServers {
                 format!("{program} was not found or is not executable; the server keeps running"),
             ));
         }
-        self.replace(live, start).await
+        self.replace(starting, live, start).await
     }
 
     /// Stops a live run, keeping its entry, or forgets a stopped one. Returns whether the run
@@ -582,6 +604,46 @@ mod tests {
         // The first run is lost to its caller within a moment.
         assert_ne!(second.id, first.id);
         assert!(handle.is_stopped());
+        servers.kill_all();
+    }
+
+    /// The connection to the redoor server may drop while the old run ends.
+    #[tokio::test]
+    async fn abandoned_restart_still_starts_the_new_run() {
+        let servers = registry();
+        let directory = redoor_core::test_support::TempDir::create();
+        let root = directory.path();
+        // Ignoring SIGTERM keeps the process long enough to give up in between.
+        let script = "trap '' TERM; while :; do sleep 300; done";
+        let first = servers
+            .start(request(root, &["sh", "-c", script]))
+            .await
+            .unwrap();
+        let handle = servers.get(first.id).unwrap();
+        let limit = std::time::Duration::from_secs(20);
+        let stopping = tokio::time::timeout(limit, async {
+            while !handle.is_stopping() {
+                tokio::task::yield_now().await;
+            }
+        });
+        tokio::select! {
+            _ = servers.restart(first.id, request(root, &["sleep", "300"])) => {
+                panic!("the first run cannot have ended yet")
+            }
+            stopping = stopping => stopping.expect("a restart stops the old run"),
+        }
+        let live = tokio::time::timeout(limit, async {
+            loop {
+                let live = servers.live(&request(root, &["sleep"]));
+                if let Some(server) = live.iter().find(|server| server.info().id != first.id) {
+                    return server.info();
+                }
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("the project gets its server back");
+        assert_eq!(live.command[1], "300");
         servers.kill_all();
     }
 
