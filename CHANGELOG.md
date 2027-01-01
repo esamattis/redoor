@@ -1,10 +1,12 @@
 # Changelog
 
-## Unreleased
+## v3.0.0
+
+_2027-01-01_
 
 ### Breaking changes
 
-- Standalone agents and relays must be upgraded together with the server, and each one must be approved once on the Devices page before it can connect again. Compare the fingerprint shown there with the output of `redoor agent fingerprint` on the device. Server-managed local and SSH devices need no approval.
+- Standalone agents and relays must be upgraded together with the server, and each one must be approved once on the Devices page before it can connect again. Compare the fingerprint shown there with the output of `redoor agent fingerprint` on the device. Server-managed local and SSH devices need no approval. The new release also sends command output in a more compact format that older agents do not speak, so the server refuses them until they are upgraded.
 - Back up `server-identity-key` in the server's data directory (in Docker, the `redoor-home` volume). Without it a reinstalled server gets a new identity, and standalone agents and relays refuse it until you run `redoor agent forget-server` on each device.
 
 ### Features
@@ -14,10 +16,32 @@
 - The agent token can now be rotated without editing files on the server. Connected devices stay connected; standalone agents and relays need the new token for their next connection.
 - New commands `redoor agent fingerprint` and `redoor agent forget-server`.
 - Standalone agents now log a warning when they reach a server on another machine without TLS.
+- The editor now supports language servers, with diagnostics, completion, hover, signature help and go to definition. It offers the project's own TypeScript 7 or rust-analyzer, and you can configure any other server for a directory, a device or your whole account. Redoor ships no language servers, and none starts before you click Start.
+- Several language servers can run for the same file, for example a linter beside a type checker.
+- Running language servers are listed for each device with their memory, CPU, activity and logs. By default they stop after an hour without use or ten minutes without a window, and you can change both times in Preferences.
+- Go to a definition with Cmd/Ctrl+click, `F12` or `gd` in Vim mode, and return with `gb` in Vim mode.
+- A references list shows where code is used, with the surrounding code and a filter.
+- Keyboard shortcuts can be changed or removed in Preferences. They are saved for your user and apply in every browser you sign in from.
+- Links can point to exact lines, columns and ranges in a file with GitHub's format, such as `#L10-L20`, including links in Markdown files. Old `?line=` links still open the file but no longer go to the line.
+- Files and directories can be dragged from the file list to a local folder in Chromium browsers. Several selected entries are delivered as one archive.
+- Recently viewed files stay in Open Files as dimmed previews, up to five at a time. Editing or double-clicking one keeps it there.
+- The editor can search for the selected text in the whole repository, not only in the file's directory.
+- Downloads and command output are faster from devices on slow or distant connections, and command output takes less network traffic and agent CPU.
+- Mount capacity is now shown as used / total instead of used / available.
 
 ### Fixes
 
 - Starting or stopping a managed device through MCP while the device is being edited no longer makes the edit fail halfway, with the new settings saved but the device still running the old ones.
+- Editing a file with Windows line endings no longer changes every line of it when it is saved.
+- Settings saved in one window are no longer undone by another window that was already open.
+- Starting a managed device right after stopping it no longer silently does nothing. `redoor remote cp` reported this as "was stopped during startup".
+- A device page no longer stays on "Connecting…" without a Connect button when the connection is lost before the device details have loaded.
+- Listing very large directories no longer stalls other work on the same device.
+- Commands started through MCP that print a lot are no longer slowed down by saving their status. A server crash can lose up to the last second of their output.
+- Going back now restores the find in file panel, the current match of a diff search and the place in search results, even when a result was opened while the search was still running.
+- Escape now closes an open search dialog instead of the find panel behind it.
+- The diff filter now finds code that contains a dash, such as `->`, instead of treating it as an exclusion.
+- The terminal handles soft keyboards on phones better, and no longer shows seams between box-drawing characters or blank bands when scrolling fast.
 
 ## v2.22.0
 
