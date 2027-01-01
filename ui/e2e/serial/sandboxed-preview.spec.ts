@@ -90,18 +90,30 @@ async function storedApprovals(api: ApiClient) {
     }));
 }
 
-/** Whether the frame's image finished with pixels, which only happens when it was allowed. */
-async function remoteImageLoaded(page: Page) {
-    const frame = page
+/**
+ * Waits until the frame's image has finished, with pixels only when it was allowed. The image
+ * toggle navigates the frame, and a read that hits that moment throws. `toPass` reads again
+ * from the new document, while `expect.poll` would fail the test.
+ */
+async function expectRemoteImage(page: Page, expected: "loaded" | "blocked") {
+    const image = page
         .getByRole("region", { name: "HTML preview" })
         .getByTitle("HTML preview frame", { exact: true })
-        .contentFrame();
+        .contentFrame()
+        .locator("#remote");
 
-    return frame
-        .locator("#remote")
-        .evaluate((image: HTMLImageElement) =>
-            image.complete ? image.naturalWidth > 0 : null,
-        );
+    await expect(async () => {
+        const outcome = await image.evaluate((element: HTMLImageElement) => {
+            if (!element.complete) {
+                return "loading";
+            }
+
+            return element.naturalWidth > 0 ? "loaded" : "blocked";
+        });
+
+        // An unfinished image has no pixels either, so it must not count as blocked.
+        expect(outcome).toBe(expected);
+    }).toPass({ timeout: 15_000 });
 }
 
 test.describe.serial("Sandboxed HTML and SVG preview", () => {
@@ -217,12 +229,12 @@ test.describe.serial("Sandboxed HTML and SVG preview", () => {
 
         // Without approval the policy refuses the image, so it ends without any pixels.
         await expect(images).toHaveAttribute("aria-pressed", "false");
-        await expect.poll(() => remoteImageLoaded(page)).toBe(false);
+        await expectRemoteImage(page, "blocked");
 
         await images.click();
 
         // Approving lets the same page load its image from the network.
-        await expect.poll(() => remoteImageLoaded(page)).toBe(true);
+        await expectRemoteImage(page, "loaded");
         await expect(
             preview.getByText("Sandboxed, images load from the network"),
         ).toBeVisible();
@@ -239,13 +251,13 @@ test.describe.serial("Sandboxed HTML and SVG preview", () => {
 
         // The approval outlives the visit, so the image loads again without asking.
         await expect(images).toHaveAttribute("aria-pressed", "true");
-        await expect.poll(() => remoteImageLoaded(page)).toBe(true);
+        await expectRemoteImage(page, "loaded");
 
         await images.click();
 
         // Revoking removes the stored approval and blocks the image again at once.
         await expect.poll(() => storedApprovals(api)).toEqual([]);
-        await expect.poll(() => remoteImageLoaded(page)).toBe(false);
+        await expectRemoteImage(page, "blocked");
     });
 
     test("renders SVG as an image and inline when scripts are enabled", async ({
