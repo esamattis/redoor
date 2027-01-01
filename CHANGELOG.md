@@ -4,6 +4,16 @@
 
 _2027-01-01_
 
+### Highlight: language servers in the editor
+
+The editor now supports the Language Server Protocol (LSP), so you get help from your project's own tools while editing code in the browser, on any of your devices.
+
+- See errors and warnings as you type, with completion, hover information and signature help.
+- Go to a definition with Cmd/Ctrl+click, `F12` or `gd` in Vim mode, and return with `gb` in Vim mode.
+- Find where code is used in a references list that shows the surrounding code and has a filter.
+- Use the project's own TypeScript 7 or rust-analyzer, or configure any other server for a directory, a device or your whole account. Several can run for the same file, for example a linter beside a type checker.
+- Stay in control of what runs. Redoor ships no language servers, and none starts before you click Start. Each device lists its running servers with their memory, CPU, activity and logs. By default they stop after an hour without use or ten minutes without a window, and you can change both times in Preferences.
+
 ### Breaking changes
 
 - Standalone agents and relays must be upgraded together with the server, and each one must be approved once on the Devices page before it can connect again. Compare the fingerprint shown there with the output of `redoor agent fingerprint` on the device. Server-managed local and SSH devices need no approval. The new release also sends command output in a more compact format that older agents do not speak, so the server refuses them until they are upgraded.
@@ -16,11 +26,6 @@ _2027-01-01_
 - The agent token can now be rotated without editing files on the server. Connected devices stay connected; standalone agents and relays need the new token for their next connection.
 - New commands `redoor agent fingerprint` and `redoor agent forget-server`.
 - Standalone agents now log a warning when they reach a server on another machine without TLS.
-- The editor now supports language servers, with diagnostics, completion, hover, signature help and go to definition. It offers the project's own TypeScript 7 or rust-analyzer, and you can configure any other server for a directory, a device or your whole account. Redoor ships no language servers, and none starts before you click Start.
-- Several language servers can run for the same file, for example a linter beside a type checker.
-- Running language servers are listed for each device with their memory, CPU, activity and logs. By default they stop after an hour without use or ten minutes without a window, and you can change both times in Preferences.
-- Go to a definition with Cmd/Ctrl+click, `F12` or `gd` in Vim mode, and return with `gb` in Vim mode.
-- A references list shows where code is used, with the surrounding code and a filter.
 - Keyboard shortcuts can be changed or removed in Preferences. They are saved for your user and apply in every browser you sign in from.
 - Links can point to exact lines, columns and ranges in a file with GitHub's format, such as `#L10-L20`, including links in Markdown files. Old `?line=` links still open the file but no longer go to the line.
 - Files and directories can be dragged from the file list to a local folder in Chromium browsers. Several selected entries are delivered as one archive.
