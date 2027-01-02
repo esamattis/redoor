@@ -64,7 +64,7 @@ If it reports that FUSE is missing, install your distribution's FUSE 2 library o
 
 - **No login.** The app signs its own windows in. Opening its address in a browser does not give access, because other programs and users of the computer can reach that address too.
 - **This computer is always there.** Its device starts with the app and can be restarted, but not stopped or deleted. Other devices are added over SSH and start when you start them.
-- **Quit stops everything.** Terminals, language servers, the server and its agents end, also on SSH devices. Quit in the menu first asks if there are unsaved files, transfers or open terminals. On macOS, closing the last window leaves the app running in the Dock; on Linux it quits.
+- **Quit stops everything.** Terminals, language servers, the server and its agents end, also on SSH devices. Quit in the menu first asks if there are unsaved files, transfers or commands running in terminals. Quitting from the macOS Dock or logging out does not ask. On macOS, closing the last window leaves the app running in the Dock; on Linux it quits.
 - **Only this computer can connect.** The server listens on `127.0.0.1` without TLS, so standalone agents and browsers on other machines cannot reach it. Use the [server](../README.md#server) for that.
 - **The vault opens with a passphrase only.** Passkeys do not work in the app. See [Vault and encrypted files](vault.md).
 - **There is no `config.toml`.** The app neither reads nor creates one.
