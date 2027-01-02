@@ -602,6 +602,7 @@ describe("Raw Upload API", () => {
                 name: "fake",
                 cwd: "/tmp",
                 managed: false,
+                built_in: false,
                 configuration_editable: false,
                 ssh_target: null,
                 status: "disconnected",

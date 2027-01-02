@@ -1,5 +1,5 @@
 import * as React from "react";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
     CalendarClock,
@@ -13,6 +13,7 @@ import {
 
 import type { BrowserSession } from "#bindings";
 import { browserSessionsQueryOptions } from "#ui/features/account/account-queries.ts";
+import { serverInfoQueryOptions } from "#ui/features/server/server-queries.ts";
 import { queryKeys } from "#ui/api/query-cache.ts";
 import { Button } from "#ui/components/button.tsx";
 import { ConfirmationDialog } from "#ui/components/confirmation-dialog.tsx";
@@ -25,6 +26,15 @@ import { describeUserAgent } from "#ui/utils/user-agent.ts";
 
 export const Route = createFileRoute("/_app/settings/sessions")({
     loader: async ({ context }) => {
+        const serverInfo = await context.queryClient.ensureQueryData(
+            serverInfoQueryOptions(context.api),
+        );
+
+        // The desktop app signs its own windows in, so there is nothing to manage.
+        if (serverInfo.desktop) {
+            throw redirect({ to: "/", replace: true });
+        }
+
         await context.queryClient.ensureQueryData(
             browserSessionsQueryOptions(context.api),
         );

@@ -44,6 +44,7 @@ const agentInfo: AgentInfoResponse = {
     name: "Agent One",
     cwd: "/home/agent",
     managed: false,
+    built_in: false,
     configuration_editable: false,
     ssh_target: null,
     status: "connected",

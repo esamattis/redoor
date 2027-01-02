@@ -149,6 +149,8 @@ impl From<AgentListEntry> for AgentInfoResponse {
             name: agent.name,
             cwd: agent.default_directory,
             managed: agent.managed,
+            // Filled in by the HTTP layer, which knows the server's mode.
+            built_in: false,
             configuration_editable: agent.configuration_editable,
             ssh_target: agent.ssh_target,
             status: agent.status,

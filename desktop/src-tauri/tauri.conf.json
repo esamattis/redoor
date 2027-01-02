@@ -1,0 +1,59 @@
+{
+    "$schema": "../../node_modules/@tauri-apps/cli/config.schema.json",
+    "productName": "Redoor",
+    "mainBinaryName": "redoor-desktop",
+    "identifier": "fi.esamatti.redoor",
+    "app": {
+        "windows": [],
+        "security": {
+            "csp": "default-src 'none'",
+            "capabilities": []
+        }
+    },
+    "bundle": {
+        "active": true,
+        "targets": ["app", "dmg", "deb", "rpm", "appimage"],
+        "externalBin": ["binaries/redoor-sidecar"],
+        "icon": [
+            "icons/32x32.png",
+            "icons/128x128.png",
+            "icons/128x128@2x.png",
+            "icons/512x512.png",
+            "icons/icon.icns"
+        ],
+        "category": "DeveloperTool",
+        "publisher": "Esa-Matti Suuronen",
+        "homepage": "https://github.com/esamattis/redoor",
+        "license": "AGPL-3.0-only",
+        "copyright": "Copyright Esa-Matti Suuronen",
+        "shortDescription": "Files, terminals and code of all your devices",
+        "longDescription": "Redoor manages the files, terminals, editors and Git repositories of this computer and your other devices in one app.",
+        "macOS": {
+            "minimumSystemVersion": "12.0",
+            "signingIdentity": "-",
+            "hardenedRuntime": true,
+            "entitlements": "Entitlements.plist",
+            "infoPlist": "Info.plist"
+        },
+        "linux": {
+            "deb": {
+                "section": "utils",
+                "recommends": ["git", "xdg-utils"],
+                "files": {
+                    "/usr/share/doc/redoor/copyright": "../../LICENSE"
+                }
+            },
+            "rpm": {
+                "recommends": ["git", "xdg-utils"],
+                "files": {
+                    "/usr/share/licenses/redoor/LICENSE": "../../LICENSE"
+                }
+            },
+            "appimage": {
+                "files": {
+                    "/usr/share/doc/redoor/copyright": "../../LICENSE"
+                }
+            }
+        }
+    }
+}

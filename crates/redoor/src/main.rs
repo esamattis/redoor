@@ -1,5 +1,6 @@
 //! Redoor binary entry point: dispatches the server, agent, and remote CLI roles.
 
+mod daemon_sessions;
 mod examples;
 mod managed;
 mod process_control;
@@ -379,6 +380,9 @@ async fn run_server_command(
         }
         None => {
             let daemon = args.run.daemon;
+            // The desktop app is noticed through the end of stdin, which allows an orderly
+            // shutdown. Linux would report the end of the app's spawning thread, not of the app.
+            let parent = (!args.run.desktop).then_some(parent);
             return run_role(ProcessSlot::Server, daemon, &context, parent, || {
                 redoor_server::startup::run_server(args.run, context.clone())
             })
@@ -440,7 +444,7 @@ async fn run_agent_command(
                 // Import a missing config now: detaching closes the terminal's stdin.
                 redoor_agent::locate_config(&args.run, paths).await?;
             }
-            return run_role(ProcessSlot::Agent, daemon, &context, parent, || {
+            return run_role(ProcessSlot::Agent, daemon, &context, Some(parent), || {
                 redoor_agent::run(args.run, context.clone())
             })
             .await;
@@ -522,12 +526,13 @@ async fn run_named_relay(
     Ok(ExitCode::SUCCESS)
 }
 
-/// Applies daemon and PID-file behavior consistently around a long-lived role.
+/// Applies daemon and PID-file behavior consistently around a long-lived role. The process
+/// ends with `parent` when there is one.
 async fn run_role<F, Fut>(
     slot: ProcessSlot,
     daemon: bool,
     context: &RuntimeContext,
-    parent: LaunchParent,
+    parent: Option<LaunchParent>,
     run: F,
 ) -> Result<ExitCode>
 where
@@ -538,7 +543,9 @@ where
         process_control::spawn_daemon(slot, &context.paths).await?;
         return Ok(ExitCode::SUCCESS);
     }
-    parent.bind_lifetime();
+    if let Some(parent) = parent {
+        parent.bind_lifetime();
+    }
     // Held for the role's lifetime; its Drop removes the claim on success and failure alike.
     let _pid_file = process_control::acquire(slot, &context.paths).await?;
     run().await

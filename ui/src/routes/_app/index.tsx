@@ -20,7 +20,11 @@ import { BinaryIdentityFields } from "#ui/features/server/binary-identity.tsx";
 import { Button } from "#ui/components/button.tsx";
 import { ChangePasswordButton } from "#ui/features/account/change-password-dialog.tsx";
 import { RotateAgentTokenButton } from "#ui/features/server/rotate-agent-token-button.tsx";
-import { ServerUpdateButton } from "#ui/features/server/server-update-button.tsx";
+import {
+    DesktopReleasesLink,
+    ServerUpdateButton,
+} from "#ui/features/server/server-update-button.tsx";
+import { useIsDesktopApp } from "#ui/features/server/use-desktop-app.ts";
 import {
     SignedInUser,
     useCurrentUser,
@@ -153,6 +157,7 @@ function Index() {
     const agents = useAgents();
     const { data: serverInfo } = useSuspenseQuery(serverInfoQueryOptions(api));
     const user = useCurrentUser();
+    const isDesktopApp = useIsDesktopApp();
 
     const serverProtocol =
         window.location.protocol === "https:" ? "https:" : "http:";
@@ -194,13 +199,15 @@ ${insecureTls}`;
                             </p>
                         </div>
                     </div>
-                    <PathField
-                        icon={<FileCode2 className="h-5 w-5" />}
-                        label="Config file"
-                        value={serverInfo.config_path}
-                        copyAriaLabel="Copy config file path"
-                        bordered
-                    />
+                    {serverInfo.config_path === null ? null : (
+                        <PathField
+                            icon={<FileCode2 className="h-5 w-5" />}
+                            label="Config file"
+                            value={serverInfo.config_path}
+                            copyAriaLabel="Copy config file path"
+                            bordered
+                        />
+                    )}
                     <PathField
                         icon={<HardDrive className="h-5 w-5" />}
                         label="Binary path"
@@ -219,23 +226,28 @@ ${insecureTls}`;
                             </p>
                         </div>
                     </div>
-                    <div className="flex items-start gap-3 border-t border-slate-800 pt-4">
-                        <KeyRound className="mt-0.5 h-5 w-5 shrink-0 text-slate-400" />
-                        <div className="min-w-0 flex-1">
-                            <h2 className="text-sm font-medium text-slate-400">
-                                Authentication
-                            </h2>
-                            {user ? (
-                                <SignedInUser user={user} className="mt-1" />
-                            ) : null}
-                            {/* OIDC passwords belong to the identity provider. */}
-                            {user?.method === "password" ? (
-                                <div className="mt-2">
-                                    <ChangePasswordButton />
-                                </div>
-                            ) : null}
+                    {isDesktopApp ? null : (
+                        <div className="flex items-start gap-3 border-t border-slate-800 pt-4">
+                            <KeyRound className="mt-0.5 h-5 w-5 shrink-0 text-slate-400" />
+                            <div className="min-w-0 flex-1">
+                                <h2 className="text-sm font-medium text-slate-400">
+                                    Authentication
+                                </h2>
+                                {user ? (
+                                    <SignedInUser
+                                        user={user}
+                                        className="mt-1"
+                                    />
+                                ) : null}
+                                {/* OIDC passwords belong to the identity provider. */}
+                                {user?.method === "password" ? (
+                                    <div className="mt-2">
+                                        <ChangePasswordButton />
+                                    </div>
+                                ) : null}
+                            </div>
                         </div>
-                    </div>
+                    )}
                     <BinaryIdentityFields
                         binary={{
                             version: serverInfo.version,
@@ -246,37 +258,44 @@ ${insecureTls}`;
                             build_date: serverInfo.build_date,
                         }}
                         versionAction={
-                            <ServerUpdateButton
-                                currentVersion={serverInfo.version}
-                                exePath={serverInfo.exe_path}
-                            />
+                            isDesktopApp ? (
+                                <DesktopReleasesLink />
+                            ) : (
+                                <ServerUpdateButton
+                                    currentVersion={serverInfo.version}
+                                    exePath={serverInfo.exe_path}
+                                />
+                            )
                         }
                     />
                 </div>
-                <div className="mt-6">
-                    <div className="mb-3">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                            <h2 className="text-lg font-semibold text-slate-100">
-                                Connect a device
-                            </h2>
-                            <RotateAgentTokenButton />
+                {/* Nothing on another machine can reach the desktop app's server. */}
+                {isDesktopApp ? null : (
+                    <div className="mt-6">
+                        <div className="mb-3">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <h2 className="text-lg font-semibold text-slate-100">
+                                    Connect a device
+                                </h2>
+                                <RotateAgentTokenButton />
+                            </div>
+                            <p className="mt-1 text-sm text-slate-400">
+                                Save this as config.toml on the device and run{" "}
+                                <code className="font-mono text-slate-200">
+                                    redoor agent --config config.toml
+                                </code>
+                                . The device name defaults to its hostname. A
+                                new device waits until you approve it here.
+                            </p>
                         </div>
-                        <p className="mt-1 text-sm text-slate-400">
-                            Save this as config.toml on the device and run{" "}
-                            <code className="font-mono text-slate-200">
-                                redoor agent --config config.toml
-                            </code>
-                            . The device name defaults to its hostname. A new
-                            device waits until you approve it here.
-                        </p>
+                        <CopyableCodeRow
+                            label="config.toml"
+                            value={agentConfig}
+                            copyAriaLabel="Copy agent config"
+                            multiline
+                        />
                     </div>
-                    <CopyableCodeRow
-                        label="config.toml"
-                        value={agentConfig}
-                        copyAriaLabel="Copy agent config"
-                        multiline
-                    />
-                </div>
+                )}
             </div>
         </div>
     );

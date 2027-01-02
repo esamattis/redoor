@@ -5,6 +5,7 @@ import { Button } from "#ui/components/button.tsx";
 import { Checkbox } from "#ui/components/checkbox.tsx";
 import { Password } from "#ui/components/password.tsx";
 import { RadioCardGroup, RadioCardOption } from "#ui/components/radio-card.tsx";
+import { useIsDesktopApp } from "#ui/features/server/use-desktop-app.ts";
 import { TextField } from "#ui/components/text-field.tsx";
 import type {
     ManagedAgentFormConfiguration,
@@ -293,7 +294,8 @@ function sshKeyAction(args: {
 export function ManagedAgentForm(props: {
     mode: "add" | "edit";
     configuration?: ManagedAgentFormConfiguration;
-    configPath: string;
+    /** Shown as the place the settings go to; the desktop app has no config file. */
+    configPath: string | null;
     isSubmitting: boolean;
     isDisabled?: boolean;
     submitLabel?: string;
@@ -569,7 +571,7 @@ function FormHeader(props: { mode: "add" | "edit"; kind: ManagedAgentKind }) {
 function FormActions(props: {
     mode: "add" | "edit";
     kind: ManagedAgentKind;
-    configPath: string;
+    configPath: string | null;
     isSubmitting: boolean;
     isDisabled: boolean;
     submitLabel?: string;
@@ -592,10 +594,14 @@ function FormActions(props: {
     return (
         <div className="flex flex-col gap-4 border-t border-slate-800 pt-6 @xl:flex-row @xl:items-end @xl:justify-between">
             <p className="min-w-0 text-xs text-slate-500">
-                Device connection settings will be saved to
-                <code className="mt-1 block break-all text-slate-400">
-                    {props.configPath}
-                </code>
+                {props.configPath === null ? null : (
+                    <>
+                        Device connection settings will be saved to
+                        <code className="mt-1 block break-all text-slate-400">
+                            {props.configPath}
+                        </code>
+                    </>
+                )}
                 {props.submitDescription ? (
                     <span className="mt-2 block text-amber-300/80">
                         {props.submitDescription}
@@ -1004,6 +1010,7 @@ function AdvancedFields(props: {
     onDirectConnectChange: (checked: boolean) => void;
 }) {
     const directConnectDescriptionId = React.useId();
+    const isDesktopApp = useIsDesktopApp();
 
     return (
         <section className="border-t border-slate-800 pt-6">
@@ -1011,44 +1018,48 @@ function AdvancedFields(props: {
                 Advanced
             </h2>
             <div className="mt-4 space-y-5">
-                <div>
-                    <Checkbox
-                        role="checkbox"
-                        label="Connect directly via HTTP"
-                        title={false}
-                        aria-describedby={directConnectDescriptionId}
-                        checked={props.directConnect}
-                        disabled={props.disabled}
-                        onCheckedChange={props.onDirectConnectChange}
-                        className="-ml-1 font-medium text-slate-200"
-                    >
-                        Connect directly via HTTP
-                    </Checkbox>
-                    <p
-                        id={directConnectDescriptionId}
-                        className="mt-1 text-xs text-slate-500"
-                    >
-                        Connect the remote agent directly to this server over
-                        HTTP(S) instead of through an SSH reverse tunnel. Avoids
-                        SSH encryption overhead for a more responsive
-                        connection.
-                    </p>
-                    {props.directConnect ? (
-                        <TextField
-                            label="Callback address"
-                            value={props.form.callbackUrl}
-                            placeholder="https://redoor.example.com"
-                            description="HTTP(S) or WS(S) address the remote agent connects back to."
-                            required
-                            codeMode
-                            className="mt-4"
+                {/* A device cannot reach the desktop app's server without the tunnel. A device
+                    of a shared installed server may still have the option to turn off. */}
+                {isDesktopApp && !props.directConnect ? null : (
+                    <div>
+                        <Checkbox
+                            role="checkbox"
+                            label="Connect directly via HTTP"
+                            title={false}
+                            aria-describedby={directConnectDescriptionId}
+                            checked={props.directConnect}
                             disabled={props.disabled}
-                            onChange={(value) =>
-                                props.onChange("callbackUrl", value)
-                            }
-                        />
-                    ) : null}
-                </div>
+                            onCheckedChange={props.onDirectConnectChange}
+                            className="-ml-1 font-medium text-slate-200"
+                        >
+                            Connect directly via HTTP
+                        </Checkbox>
+                        <p
+                            id={directConnectDescriptionId}
+                            className="mt-1 text-xs text-slate-500"
+                        >
+                            Connect the remote agent directly to this server
+                            over HTTP(S) instead of through an SSH reverse
+                            tunnel. Avoids SSH encryption overhead for a more
+                            responsive connection.
+                        </p>
+                        {props.directConnect ? (
+                            <TextField
+                                label="Callback address"
+                                value={props.form.callbackUrl}
+                                placeholder="https://redoor.example.com"
+                                description="HTTP(S) or WS(S) address the remote agent connects back to."
+                                required
+                                codeMode
+                                className="mt-4"
+                                disabled={props.disabled}
+                                onChange={(value) =>
+                                    props.onChange("callbackUrl", value)
+                                }
+                            />
+                        ) : null}
+                    </div>
+                )}
                 <TextField
                     label="Install directory"
                     value={props.form.installDir}

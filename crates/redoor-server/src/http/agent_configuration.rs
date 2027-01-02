@@ -16,7 +16,7 @@ use redoor_core::config::{AgentConfig, LocalAgentConfig, SshBackedAgentConfig};
 
 use super::{
     access::{Principal, ResolvedDevice},
-    agents::list_agent_snapshots,
+    agents::{current_agent_snapshot, list_agent_snapshots},
     error::ApiError,
     state::ServerState,
 };
@@ -322,6 +322,11 @@ async fn update_local_agent(
         edit.replace_runtime(agent_id, agent_config, None).await
     })
     .await?;
+    if state.is_built_in(agent_id) {
+        // The desktop app offers no start for it, because it always runs.
+        edit.start(agent_id).await?;
+        return current_agent_snapshot(state, agent_id).await;
+    }
     Ok(stopped_agent_response(
         agent_id.id.clone(),
         name,
@@ -359,6 +364,8 @@ async fn delete_managed_agent(
             return Err(expected_kind.not_found(&agent_id.id));
         }
     }
+
+    state.refuse_built_in(agent_id)?;
 
     let removal = match &configured {
         Some(AgentConfig::SshBacked(config)) if config.managed_ssh_key => {
@@ -520,6 +527,7 @@ fn stopped_agent_response(
         name,
         cwd: home,
         managed: true,
+        built_in: false,
         configuration_editable: true,
         ssh_target,
         status: AgentConnectionStatus::Stopped,

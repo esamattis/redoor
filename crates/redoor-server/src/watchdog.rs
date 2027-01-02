@@ -725,6 +725,24 @@ impl WatchdogHandle {
         !snapshot.desired_running && snapshot.attempt_generation == 0
     }
 
+    /// Whether a daemon of this device may run, so stopping the device must reach out to it.
+    pub fn daemon_may_run(&self) -> bool {
+        self.daemon_may_run
+            .load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// Waits until the ensure step of the current cycle, if one is running, has reported its
+    /// daemon. A daemon that is just starting cannot be found by a stop yet.
+    ///
+    /// Callers bound the wait: a failing ensure step never reports.
+    pub async fn ensure_reported(&self) {
+        // Subscribed first, so a report between the check and the wait is not missed.
+        let mut reported = self.daemon_key.subscribe();
+        if self.snapshot().desired_running && self.expected().is_none() {
+            let _ = reported.changed().await;
+        }
+    }
+
     /// Records whether a daemon of this device may run; see `daemon_may_run`.
     fn set_daemon_may_run(&self, may_run: bool) {
         self.daemon_may_run
@@ -733,10 +751,7 @@ impl WatchdogHandle {
 
     /// Keeps `stop` only when a daemon of this device may run.
     fn stop_if_needed(&self, stop: Option<RemoteJob>) -> Option<RemoteJob> {
-        stop.filter(|_| {
-            self.daemon_may_run
-                .load(std::sync::atomic::Ordering::SeqCst)
-        })
+        stop.filter(|_| self.daemon_may_run())
     }
 
     /// The latest ensure report, if the current cycle has one.

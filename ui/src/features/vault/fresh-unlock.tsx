@@ -7,6 +7,7 @@ import type { VaultUnlockMaterialResponse } from "#bindings";
 import { Button } from "#ui/components/button.tsx";
 import { Password } from "#ui/components/password.tsx";
 import { queryKeys } from "#ui/api/query-cache.ts";
+import { useIsDesktopApp } from "#ui/features/server/use-desktop-app.ts";
 import { vaultDebug } from "./vault-debug.ts";
 import { vaultErrorMessage } from "./vault-errors.ts";
 import { passphraseSlot } from "./vault-keys.ts";
@@ -70,6 +71,19 @@ type FreshUnlockMaterial = Pick<
 >;
 
 /**
+ * Why the desktop app cannot open a vault without a passphrase, which only happens when it
+ * uses the data of an installed server.
+ */
+export function NoPassphraseInApp() {
+    return (
+        <p role="alert" className="text-sm text-amber-300">
+            This vault has no passphrase, and the desktop app needs one to open
+            it. Add one on the server the vault was created on.
+        </p>
+    );
+}
+
+/**
  * Fields for a fresh unlock with any slot: one prompt for every passkey of this hostname,
  * or the passphrase. Flows that wrap the vault key again need it even while the vault is
  * unlocked, because the session only holds non-extractable keys.
@@ -86,6 +100,7 @@ export function FreshUnlockFields(props: {
     passphraseDescription?: string;
 }) {
     const material = props.material;
+    const isDesktopApp = useIsDesktopApp();
     const passkeys = material === undefined ? [] : usablePasskeySlots(material);
 
     const prompt = useMutation({
@@ -152,7 +167,13 @@ export function FreshUnlockFields(props: {
                     Unlock with passkey
                 </Button>
             ) : null}
-            {!offerPasskey && !offerPassphrase && props.showPasskeyButton ? (
+            {isDesktopApp && passphraseSlot(material) === null ? (
+                <NoPassphraseInApp />
+            ) : null}
+            {!isDesktopApp &&
+            !offerPasskey &&
+            !offerPassphrase &&
+            props.showPasskeyButton ? (
                 <p role="alert" className="text-sm text-amber-300">
                     {otherHosts.length > 0
                         ? `The passkeys belong to ${otherHosts.join(", ")}, and you are on ${currentRpId()}. Open redoor there to continue.`

@@ -1,6 +1,6 @@
 ---
 name: generate-logo-assets
-description: Use when changing Redoor logo SVGs, manifest icons, logo192.png, logo512.png, favicon.ico, or when asked to regenerate application icon assets.
+description: Use when changing Redoor logo SVGs, manifest icons, logo192.png, logo512.png, favicon.ico, desktop app icons, or when asked to regenerate application icon assets.
 ---
 
 # Generate Logo Assets
@@ -12,7 +12,8 @@ Keep `ui/public/logo-dark.svg` as the source of truth for raster application ico
 1. Confirm GraphicsMagick is available with `mise exec -- gm version`.
 2. Make the intended SVG edits before generating raster files.
 3. Run `mise exec -- pn generate-icons` from the repository root.
-4. Keep all generated files in `ui/public`.
+4. Keep all generated web files in `ui/public`.
+5. Run `mise exec -- pnpm exec node desktop/generate-icons.mts` to make the desktop app icons in `desktop/src-tauri/icons` from the same SVG.
 
 The generator creates:
 

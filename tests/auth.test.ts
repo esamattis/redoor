@@ -69,7 +69,7 @@ describe("HTTP authentication", () => {
     it("offers only the password login when OIDC is not configured", async () => {
         const methods = await new ApiClient(baseUrl).getLoginMethods();
         // Servers without an OIDC section keep the plain password form.
-        expect(methods).toEqual({ oidc: null });
+        expect(methods).toEqual({ oidc: null, desktop: false });
 
         const start = await fetch(`${baseUrl}/api/v1/auth/oidc/login`, {
             redirect: "manual",
@@ -125,8 +125,9 @@ describe("HTTP authentication", () => {
         // The authenticated home page must receive the real secret for its copyable agent config.
         expect(serverInfo.agent_token).toBe(TEST_AGENT_TOKEN);
         // Home UI needs an absolute config path so operators can find the file they edited.
-        expect(serverInfo.config_path.startsWith("/")).toBe(true);
-        expect(serverInfo.config_path.endsWith(".toml")).toBe(true);
+        expect(serverInfo.config_path).toMatch(/^\/.*\.toml$/);
+        // Only the desktop app's server hides accounts, signing out and upgrades.
+        expect(serverInfo.desktop).toBe(false);
         // Home UI needs an absolute binary path so operators can verify upgrades.
         expect(serverInfo.exe_path.startsWith("/")).toBe(true);
         // Test servers sign in with the username/password shorthand from the TOML file.

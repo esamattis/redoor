@@ -184,7 +184,7 @@ test.describe("CLI login approval", () => {
         // The page says the CLI is done, since the secret goes to the CLI only.
         await expect(
             page.getByRole("status").filter({
-                hasText: "You can close this tab; the CLI has its token.",
+                hasText: "You can close this page; the CLI has its token.",
             }),
         ).toBeVisible();
 

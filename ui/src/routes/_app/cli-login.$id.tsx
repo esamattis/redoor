@@ -244,7 +244,7 @@ function CliLoginPage() {
                         request={outcome.request}
                         search={search}
                         agents={agents}
-                        needsSignIn={freshLogin.needsSignIn}
+                        signInHint={freshLogin.signInHint}
                         isApproving={approve.isPending}
                         isDenying={deny.isPending}
                         errorMessage={
@@ -278,7 +278,7 @@ function ApprovalForm(props: {
     request: CliLoginResponse;
     search: CliLoginSearch;
     agents: TokenAgents;
-    needsSignIn: boolean;
+    signInHint: string | null;
     isApproving: boolean;
     isDenying: boolean;
     errorMessage: string | null;
@@ -408,10 +408,9 @@ function ApprovalForm(props: {
                         they are left out: {requestedDevices.unknown.join(", ")}
                     </p>
                 ) : null}
-                {props.needsSignIn ? (
+                {props.signInHint !== null ? (
                     <p className="rounded-md border border-blue-500/30 bg-blue-500/10 px-3 py-2 text-sm text-blue-200">
-                        You'll be asked to sign in again before the login is
-                        approved.
+                        {props.signInHint} before the login is approved.
                     </p>
                 ) : null}
                 {props.errorMessage ? (
@@ -504,19 +503,19 @@ function outcomeContent(
             return {
                 tone: "success",
                 title: "Login approved",
-                body: "You can close this tab; the CLI has its token.",
+                body: "You can close this page; the CLI has its token.",
             };
         case "denied-here":
             return {
                 tone: "neutral",
                 title: "Login denied",
-                body: "The CLI was told and stopped waiting. You can close this tab.",
+                body: "The CLI was told and stopped waiting. You can close this page.",
             };
         case "approved":
             return {
                 tone: "success",
                 title: "This login was already approved",
-                body: "The CLI has its token or picks it up shortly. You can close this tab.",
+                body: "The CLI has its token or picks it up shortly. You can close this page.",
             };
         case "denied":
             return {

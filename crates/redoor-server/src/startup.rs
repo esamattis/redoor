@@ -4,7 +4,8 @@
 //! [`ServerConfig::resolve`] is a pure precedence function (CLI > env > file > default),
 //! [`ServerRuntime::build`] performs the fallible side effects (logging, credential
 //! storage, actors, listener, managed inventory), and [`ServerRuntime::serve_until_restart`]
-//! runs until the restart route or the `redoor upgrade` signal asks for a re-exec.
+//! runs until the restart route or the `redoor upgrade` signal asks for a re-exec, or until
+//! the desktop app quits.
 
 use std::future::IntoFuture;
 use std::net::SocketAddr;
@@ -16,10 +17,13 @@ use anyhow::{Context, Result};
 use axum::serve::ListenerExt;
 
 use crate::actors::router::spawn_router;
+use crate::desktop_shell::{ShellChannel, TerminationSignals};
 use crate::http::auth::AuthState;
+use crate::http::desktop::{self, DesktopMode};
+use crate::http::restart::{ServerStop, StopReason};
 use crate::http::routes::build_app;
 use crate::http::state::{CoordinatorArgs, ServerState};
-use crate::http::watchdog::ManagedLauncher;
+use crate::http::watchdog::{ManagedLauncher, OrphanTimeouts};
 use crate::one_time_token_registry::OneTimeTokenRegistry;
 use crate::watchdog::WatchdogRegistry;
 use redoor_core::config::{AgentConfig, LocalServerEndpoint, RedoorConfig, ServerTls};
@@ -62,6 +66,9 @@ fn deny_same_user_memory_access() {
     }
 }
 
+/// Exit code that asks the desktop app to start the server again (`EX_TEMPFAIL`).
+const DESKTOP_RESTART_EXIT_CODE: u8 = 75;
+
 /// How long a restart waits for open requests before it re-executes regardless.
 const SHUTDOWN_GRACE: std::time::Duration = std::time::Duration::from_secs(5);
 
@@ -71,6 +78,9 @@ const SHUTDOWN_GRACE: std::time::Duration = std::time::Duration::from_secs(5);
 /// a restart re-reads `config.toml` from scratch.
 pub async fn run_server(args: CoordinatorArgs, runtime: RuntimeContext) -> Result<ExitCode> {
     deny_same_user_memory_access();
+    if args.desktop {
+        return run_desktop_server(&args, runtime).await;
+    }
     let location = ConfigLocation::find_or_bootstrap(args.config.clone(), &runtime.paths).await?;
     let file = redoor_core::config::parse_config_file(&location.path).await?;
     let was_created = location.created.is_some();
@@ -90,6 +100,30 @@ pub async fn run_server(args: CoordinatorArgs, runtime: RuntimeContext) -> Resul
     // Only reached after restart. Replace this process with the same binary and
     // arguments so startup re-reads config.toml.
     redoor_core::process::reexec_current_process();
+}
+
+/// Runs the server as the desktop app's sidecar (see [`crate::http::desktop`]).
+///
+/// Returns when the app quits or wants a restart. A restart is left to the app, which starts
+/// a server on [`DESKTOP_RESTART_EXIT_CODE`]: after a re-exec the new process could not tell
+/// what of the control channel the old one had already read.
+async fn run_desktop_server(args: &CoordinatorArgs, runtime: RuntimeContext) -> Result<ExitCode> {
+    let channel = ShellChannel::take_over_stdio()?;
+    let signals = TerminationSignals::listen().context("Failed to listen for signals")?;
+    let config =
+        ServerConfig::for_desktop(args, &ServerEnvironment::from_process(), &runtime.paths)?;
+    let server = ServerRuntime::build(config, runtime).await?;
+    let desktop = server
+        .state
+        .desktop
+        .clone()
+        .context("The server was not built for the desktop app")?;
+    tokio::spawn(signals.run(server.state.stop.clone()));
+    tokio::spawn(channel.run(desktop, server.state.stop.clone()));
+    Ok(match server.serve_until_restart().await? {
+        StopReason::Restart => ExitCode::from(DESKTOP_RESTART_EXIT_CODE),
+        StopReason::Shutdown => ExitCode::SUCCESS,
+    })
 }
 
 /// Where the server's TOML lives and whether this start created it.
@@ -151,23 +185,32 @@ struct ServerEnvironment {
     log_level: Option<String>,
     /// Raw `REDOOR_SERVER_LOG_FORMAT`.
     log_format: Option<String>,
+    /// `REDOOR_DESKTOP_USER` when it is set and not empty.
+    desktop_user: Option<String>,
 }
 
 impl ServerEnvironment {
-    /// Reads the role-specific logging variables from the process environment.
+    /// Reads the server's own variables from the process environment.
     fn from_process() -> Self {
         Self {
             log_level: std::env::var(LOG_LEVEL_ENV).ok(),
             log_format: std::env::var(LOG_FORMAT_ENV).ok(),
+            desktop_user: std::env::var(desktop::DESKTOP_USER_ENV)
+                .ok()
+                .filter(|user| !user.is_empty()),
         }
     }
 }
 
 /// Server settings after applying CLI > env > config file > default precedence.
 struct ServerConfig {
-    /// Canonical config path, shown in the UI and re-validated by the restart route.
-    config_path: PathBuf,
-    /// Listener port.
+    /// Canonical config path, shown in the UI and re-validated by the restart route; `None`
+    /// in desktop mode, which has no config file.
+    config_path: Option<PathBuf>,
+    /// The workspace user of desktop mode; `None` for an ordinary server.
+    desktop_user: Option<String>,
+    /// Listener port; 0 in desktop mode without an explicit port, which
+    /// [`desktop::bind_loopback`] then chooses.
     port: u16,
     /// Listener address.
     bind: String,
@@ -192,8 +235,8 @@ struct ServerConfig {
     has_legacy_agents: bool,
     /// Present on the first run that created the starter `config.toml`.
     bootstrapped: Option<redoor_core::config::CreatedDefaultConfig>,
-    /// Orphan limit passed to managed daemons.
-    managed_orphan_timeout: std::time::Duration,
+    /// Orphan limits passed to managed daemons.
+    orphan_timeouts: OrphanTimeouts,
 }
 
 impl ServerConfig {
@@ -227,7 +270,8 @@ impl ServerConfig {
             server.log_format,
         )?;
         Ok(Self {
-            config_path,
+            config_path: Some(config_path),
+            desktop_user: None,
             port: args.port.or(server.port).unwrap_or(DEFAULT_PORT),
             bind: args
                 .bind
@@ -245,9 +289,59 @@ impl ServerConfig {
             mcp_allowed_origins: server.mcp_allowed_origins,
             has_legacy_agents: !file.agents.is_empty(),
             bootstrapped,
-            managed_orphan_timeout: args
-                .managed_orphan_timeout
-                .unwrap_or(crate::http::watchdog::DEFAULT_ORPHAN_TIMEOUT),
+            orphan_timeouts: OrphanTimeouts::uniform(
+                args.managed_orphan_timeout
+                    .unwrap_or(crate::http::watchdog::DEFAULT_ORPHAN_TIMEOUT),
+            ),
+        })
+    }
+
+    /// Settings of desktop mode: CLI > env > default, never a config file, and always plain
+    /// HTTP on loopback.
+    fn for_desktop(
+        args: &CoordinatorArgs,
+        env: &ServerEnvironment,
+        paths: &AppPaths,
+    ) -> Result<Self> {
+        Ok(Self {
+            config_path: None,
+            desktop_user: Some(
+                env.desktop_user
+                    .clone()
+                    .unwrap_or_else(|| desktop::DEFAULT_DESKTOP_USER.to_string()),
+            ),
+            port: args.port.unwrap_or(0),
+            bind: desktop::LOOPBACK.to_string(),
+            log: match args.log.clone() {
+                Some(log) => log,
+                None => paths.process_log_path(ProcessSlot::Server)?,
+            },
+            log_max_size: None,
+            log_level: redoor_core::logging::resolve_level_sources(
+                args.log_level,
+                LOG_LEVEL_ENV,
+                env.log_level.as_deref(),
+                None,
+            )?,
+            log_format: redoor_core::logging::resolve_format_sources(
+                args.log_format,
+                LOG_FORMAT_ENV,
+                env.log_format.as_deref(),
+                None,
+            )?,
+            cookie_secure: false,
+            tls: None,
+            oidc: None,
+            mcp_allowed_origins: Vec::new(),
+            has_legacy_agents: false,
+            bootstrapped: None,
+            orphan_timeouts: match args.managed_orphan_timeout {
+                Some(limit) => OrphanTimeouts::uniform(limit),
+                None => OrphanTimeouts {
+                    local: desktop::LOCAL_ORPHAN_TIMEOUT,
+                    ssh: crate::http::watchdog::DEFAULT_ORPHAN_TIMEOUT,
+                },
+            },
         })
     }
 
@@ -297,10 +391,8 @@ struct ServerRuntime {
     app: axum::Router,
     /// Bound listener; held so the port is ours before managed agents are told about it.
     listener: crate::tls::ServerListener,
-    /// Fired by the restart route to stop serving before re-exec.
-    shutdown: tokio::sync::oneshot::Receiver<()>,
-    /// Supervisors that must stop their children before the process image is replaced.
-    watchdogs: WatchdogRegistry,
+    /// Tells when and why to stop serving, and holds the devices to let go of then.
+    state: ServerState,
     /// Printed address, also used for the first-run login URL.
     bind: String,
     /// Listener port, also used for the first-run login URL.
@@ -311,7 +403,7 @@ struct ServerRuntime {
 
 impl ServerRuntime {
     /// Initializes logging, credential stores, actors and the listener, then registers inventory.
-    async fn build(config: ServerConfig, runtime: RuntimeContext) -> Result<Self> {
+    async fn build(mut config: ServerConfig, runtime: RuntimeContext) -> Result<Self> {
         redoor_core::logging::init_with_options(
             Some(redoor_core::rotating_log::LogFileSpec::new(
                 &config.log,
@@ -321,14 +413,21 @@ impl ServerRuntime {
             config.log_format,
         )
         .await?;
-        log!(
-            Level::Info,
-            "Loaded server config: path={}",
-            config.config_path.display()
-        );
+        match &config.config_path {
+            Some(path) => log!(Level::Info, "Loaded server config: path={}", path.display()),
+            None => log!(Level::Info, "Running without a config file"),
+        }
 
-        let address = config.listen_address();
         let data_dir = runtime.paths.data_dir()?;
+        // Bound this early because only the listener knows the port everything below needs.
+        let desktop_listener = match &config.desktop_user {
+            Some(_) => Some(desktop::bind_loopback(config.port, &data_dir).await?),
+            None => None,
+        };
+        if let Some(listener) = &desktop_listener {
+            config.port = listener.local_addr()?.port();
+        }
+        let address = config.listen_address();
         // A damaged key fails startup: with a new one every agent would refuse this server.
         let identity_key =
             Arc::new(identity_key_file::load_or_create(&data_dir, IdentityRole::Server).await?);
@@ -347,13 +446,18 @@ impl ServerRuntime {
             port: config.port,
             tls: tls_acceptor.is_some(),
         };
-        let auth = AuthState::new(
-            config.config_path.clone(),
-            config.oidc.as_ref(),
-            config.cookie_secure,
-            &data_dir,
-        )
-        .await
+        let auth = match &config.config_path {
+            Some(path) => {
+                AuthState::new(
+                    path.clone(),
+                    config.oidc.as_ref(),
+                    config.cookie_secure,
+                    &data_dir,
+                )
+                .await
+            }
+            None => AuthState::for_desktop(&data_dir).await,
+        }
         .context("Failed to initialize authentication")?;
         let oidc = config
             .oidc
@@ -370,11 +474,13 @@ impl ServerRuntime {
             .context("Failed to initialize OIDC sign-in")?;
 
         crate::workspaces::ensure_layout_version(&runtime.paths).await?;
-        if config.has_legacy_agents {
+        if let Some(path) = &config.config_path
+            && config.has_legacy_agents
+        {
             log!(
                 Level::Warning,
                 "Ignoring [[agents]] entries in '{}': devices are stored per user and added in the UI",
-                config.config_path.display()
+                path.display()
             );
         }
 
@@ -383,7 +489,17 @@ impl ServerRuntime {
             .context("Failed to load user accounts")?;
         let user_agents = crate::workspaces::UserAgentsStore::new(runtime.paths.clone());
 
-        if let Some(created) = &config.bootstrapped {
+        let desktop = match &config.desktop_user {
+            Some(user) => {
+                desktop::check_user(user, &accounts).await?;
+                let built_in =
+                    desktop::ensure_built_in_device(user, &accounts, &user_agents).await?;
+                Some(Arc::new(DesktopMode::new(built_in, config.port)))
+            }
+            None => None,
+        };
+
+        if let (Some(path), Some(created)) = (&config.config_path, &config.bootstrapped) {
             let agent_token = match accounts.existing_agent_token(&created.username).await {
                 Some(existing) => existing,
                 None => {
@@ -405,7 +521,7 @@ impl ServerRuntime {
                     token
                 }
             };
-            print_bootstrap_secrets(&config.config_path, created, &agent_token);
+            print_bootstrap_secrets(path, created, &agent_token);
         }
 
         let usernames = accounts.usernames().await;
@@ -439,12 +555,9 @@ impl ServerRuntime {
                 // device never hash the debug build.
                 local_build: Default::default(),
             },
-            config.managed_orphan_timeout,
+            config.orphan_timeouts,
         );
 
-        // Oneshot so restart can drop the axum listener before self-exec; keeping
-        // the listen FD open would race the restarted process on the same port.
-        let (shutdown_tx, shutdown) = tokio::sync::oneshot::channel::<()>();
         // Caught from now on, so `redoor upgrade` restarts the server instead of killing it.
         let reexec_requests = redoor_core::process::listen_for_reexec()
             .context("Failed to listen for the upgrade re-exec signal")?;
@@ -459,8 +572,14 @@ impl ServerRuntime {
             crate::http::agent_client::AgentClient::new(router.clone()),
             crate::terminals::TerminalsChangedNotifier::new(router.clone()),
         );
+        // A desktop app sharing an installed server's data serves one user, so the devices of
+        // the others stay as that server left them.
+        let served_users = match &config.desktop_user {
+            Some(user) => std::slice::from_ref(user),
+            None => usernames.as_slice(),
+        };
         let all_user_agents = user_agents
-            .load_all(&usernames)
+            .load_all(served_users)
             .await
             .context("Failed to load per-user managed devices")?;
         let agent_approvals =
@@ -490,6 +609,7 @@ impl ServerRuntime {
             cli_logins: Default::default(),
             mcp,
             config_path: config.config_path,
+            desktop,
             self_signed_tls: matches!(config.tls, Some(ServerTls::SelfSigned)),
             device_control: Default::default(),
             user_state_lock: Default::default(),
@@ -497,17 +617,20 @@ impl ServerRuntime {
             held_ssh_keys,
             ssh_key_operations: crate::http::ssh_keys::SshKeyOperations::default(),
             manual_ssh_keys: crate::http::ssh_keys::ManualSshKeys::default(),
-            shutdown_tx: Arc::new(tokio::sync::Mutex::new(Some(shutdown_tx))),
+            stop: ServerStop::new(),
             upgrade_lock: Arc::default(),
             boot_id: uuid::Uuid::new_v4().to_string().into(),
             agent_upgrades: Default::default(),
         };
         state.clone().restart_on_reexec_signal(reexec_requests);
-        let app = build_app(state);
+        let app = build_app(state.clone());
 
-        let tcp = tokio::net::TcpListener::bind(&address)
-            .await
-            .with_context(|| format!("Failed to bind to address {address}"))?;
+        let tcp = match desktop_listener {
+            Some(listener) => listener,
+            None => tokio::net::TcpListener::bind(&address)
+                .await
+                .with_context(|| format!("Failed to bind to address {address}"))?,
+        };
         let listener = crate::tls::ServerListener::new(tcp, tls_acceptor);
         if let Err(error) = redoor_core::systemd_notify::ready().await {
             log!(
@@ -517,7 +640,7 @@ impl ServerRuntime {
         }
         let scheme = if server_endpoint.tls { "https" } else { "http" };
         println!("Server running on {scheme}://{address}");
-        if !all_user_agents.is_empty() {
+        if !all_user_agents.is_empty() && state.desktop.is_none() {
             tokio::spawn(warn_if_restart_kills_managed_daemons());
         }
 
@@ -529,12 +652,14 @@ impl ServerRuntime {
                 .await
                 .with_context(|| format!("Failed to register managed agents for user '{owner}'"))?;
         }
+        if let Some(desktop) = state.desktop.clone() {
+            desktop.start_built_in(&state).await?;
+        }
 
         Ok(Self {
             app,
             listener,
-            shutdown,
-            watchdogs,
+            state,
             bind: config.bind,
             port: config.port,
             tls: server_endpoint.tls,
@@ -582,41 +707,50 @@ impl ServerRuntime {
         });
     }
 
-    /// Serves HTTP until the restart route fires, then drops every managed session.
+    /// Serves HTTP until a stop is requested, then lets go of every managed device and returns
+    /// why the server stops.
     ///
     /// Exec preserves process memory rather than dropping Rust values, so the sessions are
-    /// ended here. Their daemons keep running with their shells, and the new process starts
-    /// a session to every device that was running. A failed serve drops them too.
+    /// ended here. On a restart their daemons keep running with their shells, and the new
+    /// process starts a session to every device that was running. A failed serve drops them
+    /// too. When the desktop app quits, the daemons are stopped instead.
     ///
-    /// Graceful shutdown stops accepting at once but then waits for every open request. A
-    /// long download or a slow agent command would keep the server unreachable for its whole
-    /// duration, so the wait is capped at [`SHUTDOWN_GRACE`]; the re-exec ends what is left.
-    async fn serve_until_restart(self) -> Result<()> {
-        let shutdown = self.shutdown;
-        let (stopping_tx, mut stopping) = tokio::sync::watch::channel(false);
+    /// The listener is dropped before the re-exec; an open one would race the restarted
+    /// process on the same port. Graceful shutdown stops accepting at once but then waits for
+    /// every open request. A long download or a slow agent command would keep the server
+    /// unreachable for its whole duration, so the wait is capped at [`SHUTDOWN_GRACE`]; the
+    /// re-exec ends what is left. Nobody waits for the requests of an app that quits.
+    async fn serve_until_restart(self) -> Result<StopReason> {
+        let stop = self.state.stop.clone();
+        let stopping = stop.clone();
         // The no-op tap is how axum offers `ConnectInfo<SocketAddr>` for a custom listener;
         // it only implements it directly for its own `TcpListener`.
         let serve = axum::serve(
             self.listener.tap_io(|_| {}),
             self.app.into_make_service_with_connect_info::<SocketAddr>(),
         )
-        .with_graceful_shutdown(async move {
-            shutdown.await.ok();
-            let _ = stopping_tx.send(true);
-        });
-        let grace_expired = async move {
-            if stopping.wait_for(|stopping| *stopping).await.is_err() {
-                // The sender is gone only when serving ended, which the other branch reports.
-                std::future::pending::<()>().await;
-            }
+        .with_graceful_shutdown(async move { stopping.requested().await });
+        let grace_expired = async {
+            stop.requested().await;
             tokio::time::sleep(SHUTDOWN_GRACE).await;
         };
         let served = tokio::select! {
             served = serve.into_future() => served,
             () = grace_expired => Self::abandon_open_requests(),
+            () = stop.shutdown_requested() => Ok(()),
         };
-        self.watchdogs.detach_all().await;
-        served.context("HTTP server failed")
+        if stop.reason() != Some(StopReason::Shutdown) {
+            self.state.watchdog_registry.detach_all().await;
+        }
+        // Checked again, because the app may quit while the server restarts.
+        if stop.reason() == Some(StopReason::Shutdown)
+            && let Some(desktop) = &self.state.desktop
+        {
+            desktop.stop_devices(&self.state).await;
+        }
+        served.context("HTTP server failed")?;
+        stop.reason()
+            .context("The HTTP server ended without being asked to")
     }
 
     /// Gives up on the requests still open after the grace period; the restart drops them.
@@ -708,6 +842,7 @@ log_format = "json"
             &ServerEnvironment {
                 log_level: Some("warn".into()),
                 log_format: Some("json".into()),
+                ..Default::default()
             },
             file(FULL_FILE).await,
         )
@@ -727,6 +862,7 @@ log_format = "json"
             &ServerEnvironment {
                 log_level: Some("warn".into()),
                 log_format: Some("line".into()),
+                ..Default::default()
             },
             file(FULL_FILE).await,
         )
@@ -770,7 +906,7 @@ password = "secret"
             &args(&[]),
             &ServerEnvironment {
                 log_level: Some("loud".into()),
-                log_format: None,
+                ..Default::default()
             },
             file(FULL_FILE).await,
         )
@@ -778,6 +914,52 @@ password = "secret"
         .expect("an unknown level must be rejected");
         // The variable name tells operators which setting to fix.
         assert!(error.to_string().contains(LOG_LEVEL_ENV), "{error}");
+    }
+
+    /// Desktop mode listens on loopback only and gives its daemons their own orphan limits.
+    #[test]
+    fn desktop_settings_need_no_file() {
+        let paths = AppPaths::for_home("redoor-desktop", "/home/test");
+        let config = ServerConfig::for_desktop(&args(&["--desktop"]), &Default::default(), &paths)
+            .expect("config should resolve");
+        // Port 0 stands for the saved one, and nothing but loopback is possible.
+        assert_eq!(config.listen_address(), "127.0.0.1:0");
+        // No file may be read, shown or validated.
+        assert!(config.config_path.is_none());
+        assert_eq!(
+            config.desktop_user.as_deref(),
+            Some(desktop::DEFAULT_DESKTOP_USER)
+        );
+        // Local daemons end soon after a crash; SSH ones must survive a sleeping computer.
+        assert_eq!(config.orphan_timeouts.local.as_secs(), 60);
+        assert_eq!(config.orphan_timeouts.ssh.as_secs(), 24 * 60 * 60);
+
+        let config = ServerConfig::for_desktop(
+            &args(&["--desktop", "--port", "5000"]),
+            &ServerEnvironment {
+                desktop_user: Some("alice".into()),
+                ..Default::default()
+            },
+            &paths,
+        )
+        .expect("config should resolve");
+        // An explicit port and the user of an existing workspace are followed.
+        assert_eq!(config.listen_address(), "127.0.0.1:5000");
+        assert_eq!(config.desktop_user.as_deref(), Some("alice"));
+    }
+
+    /// Flags that would undo what desktop mode guarantees are refused.
+    #[test]
+    fn desktop_conflicts_with_server_flags() {
+        for conflicting in [
+            &["--config", "config.toml"][..],
+            &["--bind", "0.0.0.0"],
+            &["--daemon"],
+        ] {
+            let argv = ["server", "--desktop"].iter().chain(conflicting).copied();
+            // clap reports the conflict before anything starts.
+            assert!(TestCli::try_parse_from(argv).is_err(), "{conflicting:?}");
+        }
     }
 
     /// Agent-only config files cannot start a server.

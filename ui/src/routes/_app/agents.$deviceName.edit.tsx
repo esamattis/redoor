@@ -5,6 +5,7 @@ import { createFileRoute, redirect, useRouter } from "@tanstack/react-router";
 import { Trash2 } from "lucide-react";
 import { Button } from "#ui/components/button.tsx";
 
+import type { Agent } from "#ui/api/api-client.ts";
 import { ConfirmationDialog } from "#ui/components/confirmation-dialog.tsx";
 import { DeviceBreadcrumb } from "#ui/features/agents/device-header.tsx";
 import { ManagedAgentForm } from "#ui/features/agents/managed-agent-form.tsx";
@@ -45,6 +46,52 @@ export const Route = createFileRoute("/_app/agents/$deviceName/edit")({
     },
     component: EditManagedAgentPage,
 });
+
+/**
+ * What the save button says about the device's agent: a running one has to stop first, except
+ * the desktop app's own computer, which the server restarts by itself.
+ */
+function submitTexts(options: {
+    agent: Agent;
+    isBusy: boolean;
+    isRunning: boolean;
+    kindLabel: string;
+}) {
+    const busyTooltip = "Wait for the current save or delete to finish";
+
+    if (options.agent.builtIn) {
+        return {
+            submitLabel: "Save device",
+            submittingLabel: "Saving device...",
+            submitDescription:
+                "This computer's agent restarts with the new settings, which ends its terminals and transfers.",
+            submitTooltip: options.isBusy
+                ? busyTooltip
+                : "Save the settings and restart the agent of this computer",
+        };
+    }
+
+    if (options.isRunning) {
+        return {
+            submitLabel: "Stop agent and save",
+            submittingLabel: "Stopping and saving...",
+            submitDescription:
+                "The agent must stop before its managed configuration can be changed. Saving will stop it automatically.",
+            submitTooltip: options.isBusy
+                ? busyTooltip
+                : "Stop the agent and save the new configuration",
+        };
+    }
+
+    return {
+        submitLabel: "Save device",
+        submittingLabel: "Saving device...",
+        submitDescription: undefined,
+        submitTooltip: options.isBusy
+            ? busyTooltip
+            : `Save the managed ${options.kindLabel} configuration`,
+    };
+}
 
 /** Updates or permanently removes one stopped managed local or SSH agent. */
 function EditManagedAgentPage() {
@@ -187,45 +234,33 @@ function EditManagedAgentPage() {
                 configPath={serverInfo.config_path}
                 isSubmitting={updateMutation.isPending}
                 isDisabled={isBusy}
-                submitLabel={isRunning ? "Stop agent and save" : "Save device"}
-                submittingLabel={
-                    isRunning ? "Stopping and saving..." : "Saving device..."
-                }
-                submitDescription={
-                    isRunning
-                        ? "The agent must stop before its managed configuration can be changed. Saving will stop it automatically."
-                        : undefined
-                }
-                submitTooltip={
-                    isBusy
-                        ? "Wait for the current save or delete to finish"
-                        : isRunning
-                          ? "Stop the agent and save the new configuration"
-                          : `Save the managed ${kindLabel} configuration`
-                }
+                {...submitTexts({ agent, isBusy, isRunning, kindLabel })}
                 mutationError={mutationError}
                 onSubmit={(request) => updateMutation.mutate(request)}
                 onChange={() => updateMutation.reset()}
             >
-                <div className="border-t border-red-950 pt-6">
-                    <Button
-                        tooltip={
-                            isBusy
-                                ? "Wait for the current save or delete to finish"
-                                : isRunning
-                                  ? "Stop the agent and remove this device from Redoor"
-                                  : "Remove this device from Redoor"
-                        }
-                        type="button"
-                        variant="danger"
-                        onClick={() => setIsDeleteOpen(true)}
-                        disabled={isBusy}
-                        className="rounded-md disabled:opacity-60"
-                    >
-                        <Trash2 className="h-4 w-4" aria-hidden="true" />
-                        Remove device
-                    </Button>
-                </div>
+                {/* The desktop app would be left without its computer. */}
+                {agent.builtIn ? null : (
+                    <div className="border-t border-red-950 pt-6">
+                        <Button
+                            tooltip={
+                                isBusy
+                                    ? "Wait for the current save or delete to finish"
+                                    : isRunning
+                                      ? "Stop the agent and remove this device from Redoor"
+                                      : "Remove this device from Redoor"
+                            }
+                            type="button"
+                            variant="danger"
+                            onClick={() => setIsDeleteOpen(true)}
+                            disabled={isBusy}
+                            className="rounded-md disabled:opacity-60"
+                        >
+                            <Trash2 className="h-4 w-4" aria-hidden="true" />
+                            Remove device
+                        </Button>
+                    </div>
+                )}
             </ManagedAgentForm>
             <ConfirmationDialog
                 isOpen={isDeleteOpen}

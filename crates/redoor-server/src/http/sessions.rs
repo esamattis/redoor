@@ -10,14 +10,13 @@ use axum::{
     extract::{Path, State},
 };
 use redoor_core::{log, log_error};
-use redoor_protocol::api::auth::AuthMethod;
 use redoor_protocol::api::sessions::{
     BrowserSession, BrowserSessionListResponse, SignOutSessionsResponse,
 };
 use redoor_protocol::wire::log::Level;
 
 use super::access::Principal;
-use super::auth::{ActiveSession, ListedSession, SessionMethod};
+use super::auth::{ActiveSession, ListedSession};
 use super::error::ApiError;
 use super::state::ServerState;
 
@@ -113,10 +112,7 @@ fn browser_session(session: ListedSession, current: &ActiveSession) -> BrowserSe
         current: session.id == current.id,
         id: session.public_id,
         name: session.user.name,
-        method: match session.user.method {
-            SessionMethod::Password => AuthMethod::Password,
-            SessionMethod::Oidc => AuthMethod::Oidc,
-        },
+        method: session.user.method.into(),
         length: session.length,
         created_at: rfc3339(session.created_at),
         expires_at: rfc3339(session.expires_at),

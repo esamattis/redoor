@@ -1,10 +1,11 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 
 import { AppShell } from "#ui/shell/app-shell.tsx";
 import {
     agentApprovalsQueryOptions,
     agentsQueryOptions,
 } from "#ui/features/agents/agent-queries.ts";
+import { desktopStartRoute } from "#ui/features/agents/desktop-start.ts";
 import { currentUserQueryOptions } from "#ui/features/account/account-queries.ts";
 import { fetchQueryUncancelled } from "#ui/api/query-cache.ts";
 import { serverInfoQueryOptions } from "#ui/features/server/server-queries.ts";
@@ -20,8 +21,8 @@ import { userStateQueryOptions } from "#ui/state/user-state.ts";
 export const Route = createFileRoute("/_app")({
     // The shell only primes the cache; components read the same queries, so server events
     // and mutations refresh the UI by invalidating query keys instead of reloading routes.
-    loader: async ({ context }) => {
-        const [currentUser] = await Promise.all([
+    loader: async ({ context, location }) => {
+        const [currentUser, agents, , serverInfo] = await Promise.all([
             fetchQueryUncancelled(
                 context.queryClient,
                 currentUserQueryOptions(context.api),
@@ -54,6 +55,17 @@ export const Route = createFileRoute("/_app")({
             ),
         ]);
         context.vault.setOwner(currentUser.name);
+
+        const start = desktopStartRoute({
+            serverInfo,
+            agents,
+            pathname: location.pathname,
+            storage: window.sessionStorage,
+        });
+
+        if (start !== null) {
+            throw redirect({ ...start, replace: true });
+        }
     },
     component: AppShell,
 });

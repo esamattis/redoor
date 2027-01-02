@@ -4,6 +4,7 @@ import {
     useMutation,
     useQuery,
     useQueryClient,
+    useSuspenseQuery,
 } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import { Fingerprint, LockKeyhole } from "lucide-react";
@@ -17,10 +18,13 @@ import { Password } from "#ui/components/password.tsx";
 import { Select } from "#ui/components/select.tsx";
 import { TextField } from "#ui/components/text-field.tsx";
 import { queryKeys } from "#ui/api/query-cache.ts";
+import { serverInfoQueryOptions } from "#ui/features/server/server-queries.ts";
+import { useIsDesktopApp } from "#ui/features/server/use-desktop-app.ts";
 import { vaultStatusQueryOptions } from "./vault-queries.ts";
 import { wipe } from "./vault-crypto.ts";
 import { vaultDebug } from "./vault-debug.ts";
 import { vaultErrorMessage } from "./vault-errors.ts";
+import { NoPassphraseInApp } from "./fresh-unlock.tsx";
 import {
     NewPassphraseFields,
     PasswordlessWarning,
@@ -147,28 +151,42 @@ export function useVaultSession() {
     return { session: vault, state };
 }
 
+/** The words that differ where the vault is unlocked: in a browser or in the desktop app. */
+type VaultPlace = { place: string; signOut: string };
+
+const BROWSER_PLACE: VaultPlace = {
+    place: "this browser",
+    signOut: "sign out or your session ends",
+};
+
+const DESKTOP_PLACE: VaultPlace = {
+    place: "this app",
+    signOut: "quit the app",
+};
+
 /**
  * Says that keeping the key needs both halves, so the user does not take the stored key for
  * a usable one: this browser keeps it encrypted, and the server keeps the secret that opens
  * it for this login session only, until the vault locks.
  */
-const KEPT_KEY_HINT =
-    "The key is kept in this browser, encrypted with a secret that only the server holds for this login session. Both are needed to open it, and the server forgets its secret when the vault locks.";
+function keptKeyHint(words: VaultPlace): string {
+    return `The key is kept in ${words.place}, encrypted with a secret that only the server holds for this login session. Both are needed to open it, and the server forgets its secret when the vault locks.`;
+}
 
 /**
  * What the picked lock choice does. Every choice works the same way, so the server enforces
  * the limit even while no redoor tab is open.
  */
-function lockAfterHint(lockAfter: VaultLockAfter): string {
+function lockAfterHint(lockAfter: VaultLockAfter, words: VaultPlace): string {
     if (lockAfter === "never") {
-        return `Stays unlocked until you lock it, sign out, your session ends or the server restarts. ${KEPT_KEY_HINT}`;
+        return `Stays unlocked until you lock it, ${words.signOut} or the server restarts. ${keptKeyHint(words)}`;
     }
 
     const option = LOCK_AFTER_OPTIONS.find(
         (candidate) => candidate.value === lockAfter,
     );
 
-    return `Locks after ${option?.label ?? lockAfter} without use, when you sign out or your session ends, or when the server restarts. ${KEPT_KEY_HINT}`;
+    return `Locks after ${option?.label ?? lockAfter} without use, when you ${words.signOut}, or when the server restarts. ${keptKeyHint(words)}`;
 }
 
 /** How long the vault stays unlocked without use. The default is the shortest choice. */
@@ -177,6 +195,7 @@ function LockOptions(props: {
     disabled: boolean;
     onLockAfterChange: (lockAfter: VaultLockAfter) => void;
 }) {
+    const words = useIsDesktopApp() ? DESKTOP_PLACE : BROWSER_PLACE;
     const selectId = React.useId();
     const hintId = React.useId();
 
@@ -213,7 +232,7 @@ function LockOptions(props: {
                 </Select>
             </div>
             <p id={hintId} className="text-xs text-slate-500">
-                {lockAfterHint(props.lockAfter)}
+                {lockAfterHint(props.lockAfter, words)}
             </p>
         </div>
     );
@@ -231,8 +250,14 @@ function CreateVaultForm(props: {
     const queryClient = useQueryClient();
     const passkeysSupported = isPasskeySupported();
     const hostname = currentRpId();
+    const isDesktopApp = useIsDesktopApp();
+    const { data: serverInfo } = useSuspenseQuery(serverInfoQueryOptions(api));
 
-    const [label, setLabel] = React.useState(`Vault on ${hostname}`);
+    // Every desktop app has the same loopback address, which would name nothing.
+    const [label, setLabel] = React.useState(
+        `Vault on ${isDesktopApp ? serverInfo.hostname : hostname}`,
+    );
+
     const [usePasskey, setUsePasskey] = React.useState(false);
     const [passkeyLabel, setPasskeyLabel] = React.useState("");
     const [usePassphrase, setUsePassphrase] = React.useState(true);
@@ -332,9 +357,13 @@ function CreateVaultForm(props: {
         <form noValidate onSubmit={submit} className="mt-4 grid gap-4">
             <p className="text-sm text-slate-400">
                 The vault encrypts files ending in <code>.redoorencrypted</code>
-                . Its key never leaves this browser; devices only store
-                ciphertext. Without a registered passkey or the passphrase,
-                encrypted files cannot be opened.
+                . Its key never leaves{" "}
+                {isDesktopApp ? "this app" : "this browser"}; devices only store
+                ciphertext. Without{" "}
+                {passkeysSupported
+                    ? "a registered passkey or the passphrase"
+                    : "the passphrase"}
+                , encrypted files cannot be opened.
             </p>
             <TextField
                 label="Vault name"
@@ -433,6 +462,7 @@ function UnlockVaultForm(props: {
     onCancel: () => void;
 }) {
     const { api, vault } = rootRouteApi.useRouteContext();
+    const isDesktopApp = useIsDesktopApp();
     const [passphrase, setPassphrase] = React.useState("");
 
     const [lockAfter, setLockAfter] = React.useState<VaultLockAfter>(
@@ -568,7 +598,10 @@ function UnlockVaultForm(props: {
                     Unlock with passkey
                 </Button>
             ) : null}
-            {otherHostPasskeys.length > 0 && passkeys.length === 0 ? (
+            {isDesktopApp && !hasPassphrase ? <NoPassphraseInApp /> : null}
+            {!isDesktopApp &&
+            otherHostPasskeys.length > 0 &&
+            passkeys.length === 0 ? (
                 <p className="text-xs text-slate-500">
                     The registered passkeys belong to{" "}
                     {[

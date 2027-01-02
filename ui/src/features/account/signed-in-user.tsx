@@ -17,6 +17,8 @@ export function authMethodLabel(method: AuthMethod): string {
             return "Single sign-on";
         case "token":
             return "Access token";
+        case "desktop":
+            return "Desktop app";
     }
 }
 

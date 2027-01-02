@@ -91,6 +91,10 @@ pub(crate) fn build_app(server_state: ServerState) -> Router {
             "/api/v1/auth/methods",
             get(super::oidc::login_methods_handler),
         )
+        .route(
+            "/api/v1/desktop/login",
+            get(super::desktop::desktop_login_handler),
+        )
         .route("/api/v1/auth/me", get(super::auth_me::auth_me_handler))
         .route(
             "/api/v1/session/activity",

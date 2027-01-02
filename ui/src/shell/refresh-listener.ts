@@ -206,8 +206,11 @@ export class RefreshListener {
     /** Connects to the event stream and scopes each event to affected data. */
     private connect() {
         if (!this.started) return;
+        let wasOpen = false;
         this.websocket = new WebSocket(this.api.getUiWebSocketUrl());
         this.websocket.addEventListener("open", () => {
+            wasOpen = true;
+
             if (this.hasConnected) {
                 this.refreshAfterReconnect();
             }
@@ -243,6 +246,13 @@ export class RefreshListener {
             }
 
             if (this.started) {
+                // A refused connection looks the same as an unreachable server. Sessions of
+                // the desktop app end with its server, so an idle page would try forever
+                // after a restart; the 401 of any request leads it to the sign-in.
+                if (!wasOpen) {
+                    void this.api.getCurrentUser().catch(() => undefined);
+                }
+
                 this.reconnectTimer = window.setTimeout(() => {
                     this.reconnectTimer = null;
                     this.connect();

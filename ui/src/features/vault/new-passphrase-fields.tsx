@@ -4,6 +4,7 @@ import { Dices, TriangleAlert } from "lucide-react";
 import { Button } from "#ui/components/button.tsx";
 import { CopyableCodeRow } from "#ui/components/copyable-code-row.tsx";
 import { Password } from "#ui/components/password.tsx";
+import { useIsDesktopApp } from "#ui/features/server/use-desktop-app.ts";
 import { passphraseProblem } from "./vault-keys.ts";
 import { generatePassphrase } from "./vault-passphrase.ts";
 
@@ -34,6 +35,7 @@ export function NewPassphraseFields(props: {
     disabled: boolean;
     onChange: (passphrase: string, repeated: string) => void;
 }) {
+    const isDesktopApp = useIsDesktopApp();
     const [generated, setGenerated] = React.useState<string | null>(null);
     const isGenerated = generated !== null && generated === props.passphrase;
 
@@ -87,9 +89,11 @@ export function NewPassphraseFields(props: {
                             className="h-4 w-4 shrink-0"
                             aria-hidden="true"
                         />
-                        Store it in a password manager now. It is your way back
-                        in if you lose your passkeys, and redoor cannot show it
-                        again.
+                        Store it in a password manager now.{" "}
+                        {isDesktopApp
+                            ? "It is the only way to open the vault"
+                            : "It is your way back in if you lose your passkeys"}
+                        , and redoor cannot show it again.
                     </p>
                 </div>
             ) : null}

@@ -36,6 +36,11 @@ pub(crate) async fn change_password_handler(
     let Principal::Session(user) = principal else {
         return Err(ApiError::forbidden("Requires a browser session"));
     };
+    let Some(config_path) = &state.config_path else {
+        return Err(ApiError::conflict(
+            PasswordChangeError::NotPasswordSession.to_string(),
+        ));
+    };
     let client_ip = client.peer.ip();
     // Shares the login throttle, so a stolen session cannot guess the password faster
     // through this form than through the login page.
@@ -54,7 +59,7 @@ pub(crate) async fn change_password_handler(
     let session = state
         .auth
         .change_password(
-            &state.config_path,
+            config_path,
             &user,
             current_session.length,
             SessionClient::new(&client, &headers),

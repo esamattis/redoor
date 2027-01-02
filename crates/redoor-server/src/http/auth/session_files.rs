@@ -110,8 +110,12 @@ impl SessionFilesEdit<'_> {
         }
     }
 
-    /// Removes every session that `keep` refuses and every file that is not a valid session.
-    pub(super) async fn retain(&self, keep: impl Fn(&SessionFile) -> bool) -> anyhow::Result<()> {
+    /// Removes every session file that `keep` refuses; `None` stands for a file that is not a
+    /// valid session.
+    pub(super) async fn retain(
+        &self,
+        keep: impl Fn(Option<&SessionFile>) -> bool,
+    ) -> anyhow::Result<()> {
         let mut entries = tokio::fs::read_dir(&self.files.directory).await?;
         while let Some(entry) = entries.next_entry().await? {
             let path = entry.path();
@@ -125,7 +129,7 @@ impl SessionFilesEdit<'_> {
                 continue;
             };
             let session = serde_json::from_slice::<SessionFile>(&contents).ok();
-            if !session.is_some_and(|session| keep(&session)) {
+            if !keep(session.as_ref()) {
                 let _ = tokio::fs::remove_file(&path).await;
             }
         }

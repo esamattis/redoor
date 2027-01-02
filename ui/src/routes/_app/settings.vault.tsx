@@ -32,10 +32,12 @@ import {
     RenameVaultDialog,
     RestoreBackupDialog,
 } from "#ui/features/vault/vault-dialogs.tsx";
+import { NoPassphraseInApp } from "#ui/features/vault/fresh-unlock.tsx";
 import { VaultScan } from "#ui/features/vault/vault-scan.tsx";
 import type { ScannedVaultFile } from "#ui/features/vault/vault-scan.tsx";
 import { VaultSshKeys } from "#ui/features/vault/vault-ssh-keys.tsx";
 import { queryKeys } from "#ui/api/query-cache.ts";
+import { useIsDesktopApp } from "#ui/features/server/use-desktop-app.ts";
 import { vaultStatusQueryOptions } from "#ui/features/vault/vault-queries.ts";
 import { rewrapOlderSshKeys } from "#ui/features/vault/ssh-key-vault.ts";
 import { fingerprint } from "#ui/features/vault/vault-crypto.ts";
@@ -73,6 +75,7 @@ function formatDate(value: string | null): string {
  */
 function VaultSettingsPage() {
     const { api, queryClient, vault } = Route.useRouteContext();
+    const isDesktopApp = useIsDesktopApp();
     const statusQuery = useQuery(vaultStatusQueryOptions(api));
     const [dialog, setDialog] = React.useState<OpenDialog | null>(null);
 
@@ -113,7 +116,7 @@ function VaultSettingsPage() {
                     <p className="mt-1 text-sm text-slate-400">
                         Encrypts files ending in <code>.redoorencrypted</code>.
                         Devices only store ciphertext, and the vault key never
-                        leaves your browser.
+                        leaves {isDesktopApp ? "this app" : "your browser"}.
                     </p>
                 </header>
                 {statusQuery.isError ? (
@@ -265,6 +268,7 @@ function VaultSettingsPage() {
 /** Shown before a vault exists: creating one goes through the shared vault dialog. */
 function NoVault(props: { onRestore: () => void }) {
     const { session } = useVaultSession();
+    const isDesktopApp = useIsDesktopApp();
 
     return (
         <div className="flex flex-col items-center rounded-xl border border-dashed border-slate-700 px-6 py-12 text-center">
@@ -276,7 +280,11 @@ function NoVault(props: { onRestore: () => void }) {
             <div className="mt-4 flex flex-wrap justify-center gap-3">
                 <Button
                     type="button"
-                    tooltip="Create a vault protected by a passkey, a passphrase or both"
+                    tooltip={
+                        isDesktopApp
+                            ? "Create a vault protected by a passphrase"
+                            : "Create a vault protected by a passkey, a passphrase or both"
+                    }
                     onClick={() =>
                         void session
                             .requestUnlock("Create a vault to encrypt files")
@@ -302,6 +310,7 @@ function NoVault(props: { onRestore: () => void }) {
 /** The vault's name, fingerprint and lock state with lock and unlock actions. */
 function LockCard(props: { summary: VaultSummary; onRename: () => void }) {
     const { session, state } = useVaultSession();
+    const isDesktopApp = useIsDesktopApp();
     const [error, setError] = React.useState<string | null>(null);
     const unlocked = state.status === "unlocked";
 
@@ -351,7 +360,7 @@ function LockCard(props: { summary: VaultSummary; onRename: () => void }) {
                             className="block text-xs text-slate-500"
                         >
                             {state.lockAfter === "never"
-                                ? "Stays unlocked until you lock it or sign out"
+                                ? `Stays unlocked until you lock it or ${isDesktopApp ? "quit the app" : "sign out"}`
                                 : `Locks after ${lockAfterLabel} without use`}
                         </span>
                     ) : null}
@@ -364,7 +373,11 @@ function LockCard(props: { summary: VaultSummary; onRename: () => void }) {
                     <Button
                         type="button"
                         variant="secondary"
-                        tooltip="Forget the vault key in every tab and in this browser"
+                        tooltip={
+                            isDesktopApp
+                                ? "Forget the vault key in every window of this app"
+                                : "Forget the vault key in every tab and in this browser"
+                        }
                         onClick={() => void session.lock()}
                     >
                         <Lock className="h-4 w-4" aria-hidden="true" />
@@ -373,7 +386,7 @@ function LockCard(props: { summary: VaultSummary; onRename: () => void }) {
                 ) : (
                     <Button
                         type="button"
-                        tooltip="Unlock the vault in this browser"
+                        tooltip={`Unlock the vault in this ${isDesktopApp ? "app" : "browser"}`}
                         onClick={() => {
                             setError(null);
                             session
@@ -410,7 +423,8 @@ function LockCard(props: { summary: VaultSummary; onRename: () => void }) {
 
 /**
  * The passphrase and passkey slots. Any slot can be removed while another remains, because
- * every slot wraps the same key; the last one stays, or nothing could unlock the vault.
+ * every slot wraps the same key; the last one stays, or nothing could unlock the vault. The
+ * desktop app offers no passkeys, which do not work there, and so keeps the passphrase too.
  */
 function SlotsCard(props: {
     summary: VaultSummary;
@@ -424,6 +438,7 @@ function SlotsCard(props: {
         (slot) => slot.type === "passphrase",
     );
 
+    const isDesktopApp = useIsDesktopApp();
     const canRemove = props.summary.slots.length > 1;
 
     return (
@@ -436,43 +451,53 @@ function SlotsCard(props: {
                     <SlotRow
                         key={slot.id}
                         slot={slot}
-                        canRemove={canRemove}
+                        canRemove={
+                            canRemove &&
+                            !(isDesktopApp && slot.type === "passphrase")
+                        }
                         onRename={() => props.onRename(slot)}
                         onRemove={() => props.onRemove(slot)}
                     />
                 ))}
             </ul>
-            {passphrase === undefined ? (
+            {isDesktopApp && passphrase === undefined ? (
+                <NoPassphraseInApp />
+            ) : null}
+            {!isDesktopApp && passphrase === undefined ? (
                 <p className="mt-3 text-xs text-amber-300">
                     No passphrase: only the passkeys unlock this vault, each on
                     its own hostname. Losing them loses every encrypted file.
                 </p>
             ) : null}
             <div className="mt-4 flex flex-wrap gap-3">
-                <Button
-                    type="button"
-                    variant="secondary"
-                    tooltip={
-                        isPasskeySupported()
-                            ? "Register a passkey that can unlock the vault"
-                            : "Passkeys need a secure (HTTPS) page and a supporting browser"
-                    }
-                    disabled={!isPasskeySupported()}
-                    onClick={props.onAddPasskey}
-                >
-                    <Fingerprint className="h-4 w-4" aria-hidden="true" />
-                    Add passkey
-                </Button>
-                {passphrase === undefined ? (
+                {isDesktopApp ? null : (
                     <Button
                         type="button"
                         variant="secondary"
-                        tooltip="Add a passphrase that unlocks the vault on any hostname"
-                        onClick={props.onAddPassphrase}
+                        tooltip={
+                            isPasskeySupported()
+                                ? "Register a passkey that can unlock the vault"
+                                : "Passkeys need a secure (HTTPS) page opened by its host name and a supporting browser"
+                        }
+                        disabled={!isPasskeySupported()}
+                        onClick={props.onAddPasskey}
                     >
-                        <KeyRound className="h-4 w-4" aria-hidden="true" />
-                        Add passphrase
+                        <Fingerprint className="h-4 w-4" aria-hidden="true" />
+                        Add passkey
                     </Button>
+                )}
+                {passphrase === undefined ? (
+                    isDesktopApp ? null : (
+                        <Button
+                            type="button"
+                            variant="secondary"
+                            tooltip="Add a passphrase that unlocks the vault on any hostname"
+                            onClick={props.onAddPassphrase}
+                        >
+                            <KeyRound className="h-4 w-4" aria-hidden="true" />
+                            Add passphrase
+                        </Button>
+                    )
                 ) : (
                     <>
                         <Button
@@ -483,7 +508,7 @@ function SlotsCard(props: {
                         >
                             Change passphrase
                         </Button>
-                        {canRemove ? (
+                        {canRemove && !isDesktopApp ? (
                             <Button
                                 type="button"
                                 variant="secondary"
@@ -628,15 +653,18 @@ function GenerationsCard(props: {
 
 /** Backup download and restore. */
 function BackupCard(props: { backupUrl: string; onRestore: () => void }) {
+    const isDesktopApp = useIsDesktopApp();
+
     return (
         <DetailCard
             title="Backup"
             icon={<Download className="h-5 w-5" aria-hidden="true" />}
         >
             <p className="text-sm text-slate-400">
-                Losing the vault loses every encrypted file, whatever passkeys
-                you have. The backup holds only wrapped keys, so it is safe to
-                store anywhere. Download a new one after every rotation.
+                Losing the vault loses every encrypted file
+                {isDesktopApp ? "" : ", whatever passkeys you have"}. The backup
+                holds only wrapped keys, so it is safe to store anywhere.
+                Download a new one after every rotation.
             </p>
             <div className="mt-4 flex flex-wrap gap-3">
                 <Button

@@ -88,6 +88,7 @@ impl DeviceEdit<'_> {
     /// next browser Start, and later reconnect attempts of the stopping cycle find it locked.
     /// The prepared stop keeps its own copy of the key until it finishes or gives up.
     pub(crate) async fn stop(&self, agent: &AgentKey) -> Result<(), ApiError> {
+        self.state.refuse_built_in(agent)?;
         let (_, watchdog) = self.managed_device(agent).await?;
         let stop = match find_configured_agent(self.state, agent).await? {
             Some(config) => {

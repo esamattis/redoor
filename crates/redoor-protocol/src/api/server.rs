@@ -14,8 +14,12 @@ pub struct ServerInfoResponse {
     /// `SHA256:…` fingerprint of the server's identity key, part of the agent config the UI
     /// renders so an agent can verify even its first connection.
     pub server_fingerprint: String,
-    /// Absolute path of the TOML config file this process loaded.
-    pub config_path: String,
+    /// Absolute path of the TOML config file this process loaded; absent in the desktop app,
+    /// which has none.
+    pub config_path: Option<String>,
+    /// Whether the server runs inside the desktop app, where the UI leaves out accounts,
+    /// signing out and server upgrades.
+    pub desktop: bool,
     /// Absolute path of the signed-in user's UI state file on the server's machine, so the UI
     /// can link to where settings are stored. It may not exist before the first change.
     pub user_state_path: String,

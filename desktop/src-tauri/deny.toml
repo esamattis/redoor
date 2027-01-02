@@ -1,0 +1,64 @@
+# cargo-deny configuration of the desktop shell, which has its own lockfile. See the
+# `deny.toml` in the repository root for the reasons behind the shared choices.
+
+[graph]
+# Only the platforms the app is packaged for, so Windows and mobile crates do not count.
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu",
+    "aarch64-apple-darwin",
+]
+
+[advisories]
+unmaintained = "all"
+yanked = "deny"
+# Each entry must say why the advisory does not apply and when to revisit it.
+ignore = [
+    # zbus 5 still uses these; they were merged into zbus 6 and have no known vulnerability.
+    # The Tauri plugins for opening links and single instances decide the zbus version.
+    # Revisit when tauri-plugin-opener and tauri-plugin-single-instance use zbus 6.
+    { id = "RUSTSEC-2026-0370", reason = "zvariant is merged into zbus 6, which the Tauri plugins do not use yet" },
+    { id = "RUSTSEC-2026-0371", reason = "zbus_names is merged into zbus 6, which the Tauri plugins do not use yet" },
+    { id = "RUSTSEC-2026-0372", reason = "zvariant_derive is merged into zbus 6, which the Tauri plugins do not use yet" },
+]
+
+[licenses]
+# redoor is AGPL-3.0; every license here is compatible with distributing the
+# combined binary under it.
+allow = [
+    "0BSD",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "CC0-1.0",
+    "ISC",
+    "MIT",
+    "MIT-0",
+    "MPL-2.0",
+    "Unicode-3.0",
+    "Unlicense",
+    "Zlib",
+]
+confidence-threshold = 0.93
+
+[licenses.private]
+# The workspace crates are `publish = false` and covered by the repository LICENSE.
+ignore = true
+
+[bans]
+# Duplicate versions only cost binary size, which matters for the Termux and
+# embedded targets, so surface them without failing the check.
+multiple-versions = "warn"
+wildcards = "deny"
+# Path dependencies between workspace crates have no version requirement.
+allow-wildcard-paths = true
+highlight = "all"
+
+[sources]
+# Only crates.io: a git or alternative registry dependency would bypass the
+# advisory database and lockfile checksum guarantees.
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

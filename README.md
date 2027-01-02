@@ -24,6 +24,7 @@ Here's the thing. Today I work on multiple different devices: Servers, laptops, 
 
 ### Documentation
 
+- [Desktop app](docs/desktop.md)
 - [Configuration](docs/config.md)
 - [Keyboard shortcuts](docs/keybindings.md)
 - [Remote CLI](docs/remote-cli.md)
@@ -68,6 +69,10 @@ $HOME/.local/bin/redoor server
 ```
 
 and see `$HOME/.local/bin/redoor --help`
+
+### Desktop app
+
+For using Redoor on one computer there is an app for macOS (Apple Silicon) and Linux (x86_64 and arm64). It needs no configuration and no login, and can still manage your other devices over SSH. Download the `redoor-desktop-*` package from [releases](https://github.com/esamattis/redoor/releases) and see [docs/desktop.md](docs/desktop.md).
 
 ### Docker
 

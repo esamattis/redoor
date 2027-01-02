@@ -10,6 +10,7 @@ export function agentInfo(
         name: id,
         cwd: "/home",
         managed: false,
+        built_in: false,
         configuration_editable: false,
         ssh_target: null,
         status: "connected",

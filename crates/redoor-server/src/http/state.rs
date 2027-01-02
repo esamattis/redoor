@@ -60,8 +60,11 @@ pub(crate) struct ServerState {
     /// Enforces MCP-specific origin, rate, and concurrency policy outside browser auth.
     pub(crate) mcp: McpState,
     /// Absolute path of the TOML config loaded at process start (for the server
-    /// home UI and so restart can re-validate the same file).
-    pub(crate) config_path: PathBuf,
+    /// home UI and so restart can re-validate the same file); `None` in desktop mode, which
+    /// has none.
+    pub(crate) config_path: Option<PathBuf>,
+    /// Present when the server runs as the desktop app's sidecar.
+    pub(crate) desktop: Option<Arc<super::desktop::DesktopMode>>,
     /// Whether the server serves HTTPS with its generated self-signed certificate, so the UI
     /// tells standalone agents to skip certificate verification.
     pub(crate) self_signed_tls: bool,
@@ -83,9 +86,9 @@ pub(crate) struct ServerState {
     pub(crate) ssh_key_operations: super::ssh_keys::SshKeyOperations,
     /// Keys of manual SSH key setups waiting for the user to add them to their device.
     pub(crate) manual_ssh_keys: super::ssh_keys::ManualSshKeys,
-    /// Signals axum graceful shutdown; restart fires this after a successful
-    /// pre-validation so the listener is dropped before exec.
-    pub(crate) shutdown_tx: Arc<tokio::sync::Mutex<Option<tokio::sync::oneshot::Sender<()>>>>,
+    /// Ends serving; a restart uses it after a successful pre-validation, so the listener is
+    /// dropped before exec.
+    pub(crate) stop: super::restart::ServerStop,
     /// Held while `redoor upgrade` installs, so two installs never race over the binary.
     pub(crate) upgrade_lock: Arc<tokio::sync::Mutex<()>>,
     /// Random id of this process image, reported by `GET /api/v1/server` so the UI can tell
@@ -121,6 +124,10 @@ pub struct CoordinatorArgs {
     /// Detach the server from the terminal and continue running in the background.
     #[arg(long)]
     pub daemon: bool,
+    /// Runs as the sidecar of the desktop app, controlled through stdin and stdout. Hidden:
+    /// only the app can use it.
+    #[arg(long, hide = true, conflicts_with_all = ["config", "bind", "daemon"])]
+    pub desktop: bool,
     /// Port to listen on. Overrides `REDOOR_PORT` and `[server].port`.
     /// Defaults to 7666 when not set anywhere.
     #[arg(long, env = "REDOOR_PORT")]

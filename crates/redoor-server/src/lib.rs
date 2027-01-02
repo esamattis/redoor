@@ -5,6 +5,7 @@
 pub mod actors;
 mod agent_approvals;
 mod binaries;
+mod desktop_shell;
 pub mod http;
 mod managed_agent_keys;
 mod managed_session;

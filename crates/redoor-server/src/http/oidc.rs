@@ -553,7 +553,7 @@ fn state_set_cookie(state: &ServerState, value: &str, max_age: Duration) -> Head
 }
 
 /// A `303 See Other` to `location`, the right status after a GET that changed server state.
-fn see_other(location: &str) -> Response {
+pub(super) fn see_other(location: &str) -> Response {
     let mut response = StatusCode::SEE_OTHER.into_response();
     response.headers_mut().insert(
         header::LOCATION,
@@ -602,6 +602,7 @@ pub(crate) async fn login_methods_handler(State(state): State<ServerState>) -> R
         oidc: state.oidc.as_ref().map(|client| OidcLoginMethod {
             provider_name: client.config.provider_name.clone(),
         }),
+        desktop: state.desktop.is_some(),
     })
     .into_response()
 }

@@ -364,7 +364,10 @@ describe("OIDC sign-in", () => {
     it("advertises the provider to the public login page", async () => {
         const methods = await new ApiClient(baseUrl).getLoginMethods();
         // The login page leads with the provider only when the server offers it.
-        expect(methods).toEqual({ oidc: { provider_name: "Test ID" } });
+        expect(methods).toEqual({
+            oidc: { provider_name: "Test ID" },
+            desktop: false,
+        });
     });
 
     it("signs an allowed user in and returns to the original page", async () => {

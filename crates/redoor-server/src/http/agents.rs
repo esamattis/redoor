@@ -50,7 +50,12 @@ pub(super) async fn list_agent_snapshots(
         .inventory(owner)
         .await?
         .into_iter()
-        .map(AgentInfoResponse::from)
+        .map(|entry| {
+            let mut agent = AgentInfoResponse::from(entry);
+            // The router keeps inventory for every kind of server and does not know the mode.
+            agent.built_in = state.is_built_in(&AgentKey::new(owner, agent.id.clone()));
+            agent
+        })
         .collect::<Vec<_>>();
     agents.sort_by(|left, right| {
         left.name

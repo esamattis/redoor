@@ -23,6 +23,7 @@ function makeConnectingSshAgent(error: string): AgentInfoResponse {
         name: DEVICE_NAME,
         cwd: null,
         managed: true,
+        built_in: false,
         configuration_editable: true,
         ssh_target: "lima-radiator-sandbox",
         status: "starting",

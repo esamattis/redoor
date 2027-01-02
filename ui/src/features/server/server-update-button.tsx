@@ -1,7 +1,7 @@
 import * as React from "react";
 import { getRouteApi } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowUpCircle } from "lucide-react";
+import { ArrowUpCircle, ExternalLink } from "lucide-react";
 import { z } from "zod";
 
 import type {
@@ -237,6 +237,31 @@ function peekUpdateFromPreviousPage(): PendingUpdate | null {
     return updateFromPreviousPage;
 }
 
+/** Look shared by both ways to update, beside the version they replace. */
+const UPDATE_BUTTON_CLASS =
+    "inline-flex items-center gap-1.5 rounded border border-slate-800 bg-surface px-2 py-0.5 text-sm font-normal text-slate-200 hover:border-slate-600 hover:bg-tint";
+
+/**
+ * Takes the place of `ServerUpdateButton` in the desktop app, whose package brings its own
+ * server: the user downloads the new app and installs it over the old one.
+ */
+export function DesktopReleasesLink() {
+    return (
+        <Button
+            as="a"
+            variant="subtle"
+            href="https://github.com/esamattis/redoor/releases"
+            target="_blank"
+            rel="noreferrer"
+            tooltip="Open the release page, where new versions of the app are published"
+            className={UPDATE_BUTTON_CLASS}
+        >
+            <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+            Releases
+        </Button>
+    );
+}
+
 /**
  * Updates the server to a published release, the latest unless the operator names a version,
  * so a bad release can be rolled back from the UI. The install runs before anything
@@ -340,7 +365,7 @@ export function ServerUpdateButton(props: {
                 variant="subtle"
                 tooltip="Install a Redoor release and restart the server"
                 onClick={() => setIsOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded border border-slate-800 bg-surface px-2 py-0.5 text-sm font-normal text-slate-200 hover:border-slate-600 hover:bg-tint"
+                className={UPDATE_BUTTON_CLASS}
             >
                 <ArrowUpCircle className="h-3.5 w-3.5" aria-hidden="true" />
                 Update

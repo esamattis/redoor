@@ -29,12 +29,16 @@ export class PasskeyPrfUnsupported extends Error {
     }
 }
 
-/** Whether this browser offers WebAuthn at all. */
+/**
+ * Whether passkeys can work on this page at all. They belong to a host name, so a page opened
+ * by its IP address, as in the desktop app, can neither create nor use one.
+ */
 export function isPasskeySupported(): boolean {
     return (
         typeof window !== "undefined" &&
         typeof window.PublicKeyCredential !== "undefined" &&
-        window.isSecureContext
+        window.isSecureContext &&
+        !/^([\d.]+|\[.*\])$/.test(window.location.hostname)
     );
 }
 

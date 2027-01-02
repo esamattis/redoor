@@ -180,7 +180,7 @@ function UploadItemRow(props: {
                 <Tooltip
                     content={
                         props.canEncrypt
-                            ? "Encrypt with your vault before it leaves this browser"
+                            ? "Encrypt with your vault before it is sent"
                             : "Unlock the vault to encrypt"
                     }
                 >

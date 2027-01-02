@@ -37,8 +37,9 @@ pub(super) type Logins = HashMap<String, PasswordUser>;
 
 /// The logins of one config file, cached until the file changes.
 pub(super) struct PasswordLogins {
-    /// The server's config file, which owns the logins.
-    config_path: PathBuf,
+    /// The server's config file, which owns the logins; `None` in desktop mode, which has
+    /// neither.
+    config_path: Option<PathBuf>,
     /// An async mutex, so requests that notice the same change parse the file and hash its
     /// plaintext passwords once instead of all at the same time.
     cache: tokio::sync::Mutex<Cache>,
@@ -113,8 +114,20 @@ impl PasswordLogins {
                 logins: Arc::new(logins),
                 loaded: true,
             }),
-            config_path,
+            config_path: Some(config_path),
         })
+    }
+
+    /// No password logins at all, for a server without a config file.
+    pub(super) fn none() -> Self {
+        Self {
+            config_path: None,
+            cache: tokio::sync::Mutex::new(Cache {
+                stamp: None,
+                logins: Arc::default(),
+                loaded: false,
+            }),
+        }
     }
 
     /// The logins as the config file has them now, or the last ones that parsed when the file
@@ -131,9 +144,12 @@ impl PasswordLogins {
     /// [`Self::current`] together with whether the file as it is now loaded.
     pub(super) async fn snapshot(&self) -> Snapshot {
         let mut cache = self.cache.lock().await;
+        let Some(config_path) = &self.config_path else {
+            return cache.snapshot();
+        };
         // Stat before reading: a write that lands in between then leaves a stamp older than
         // the content, which only causes one extra read on the next check.
-        let stamp = match tokio::fs::metadata(&self.config_path).await {
+        let stamp = match tokio::fs::metadata(config_path).await {
             Ok(metadata) => FileStamp::of(&metadata),
             Err(error) => {
                 if cache.stamp.take().is_some() {
@@ -154,7 +170,7 @@ impl PasswordLogins {
         cache.stamp = Some(stamp);
         let previous = cache.logins.clone();
         let read = async {
-            let users = read_users(&self.config_path).await?;
+            let users = read_users(config_path).await?;
             build_off_thread(users, previous).await
         };
         match read.await {

@@ -40,7 +40,8 @@ const rootRouteApi = getRouteApi("__root__");
 /**
  * What a device page presents, which is not always the server status: a start request is
  * shown as connecting before the server reports it, so a fast local registration cannot skip
- * the visible starting step. `idle` covers both stopped and disconnected devices.
+ * the visible starting step. `idle` covers both stopped and disconnected devices. The desktop
+ * app's own computer is never idle, because the server starts it without being asked.
  */
 export type AgentLifecyclePhase =
     "connected" | "connecting" | "stopping" | "idle";
@@ -63,6 +64,8 @@ export function useAgentLifecyclePhase(agent: Agent): AgentLifecyclePhase {
 
     if (agent.status === "stopping") return "stopping";
 
+    if (agent.builtIn) return "connecting";
+
     return "idle";
 }
 
@@ -75,7 +78,7 @@ export function agentLifecycleLabel(
         case "connected":
             return "Connected";
         case "connecting":
-            return "Connecting…";
+            return agent.builtIn ? "Starting…" : "Connecting…";
         case "stopping":
             return "Stopping…";
         case "idle":
@@ -110,7 +113,7 @@ export function AgentLifecycle(props: {
                 )}
                 <h1 className="mt-4 text-2xl font-semibold text-slate-100">
                     {phase === "connecting"
-                        ? `Connecting ${props.agent.name}`
+                        ? `${props.agent.builtIn ? "Starting" : "Connecting"} ${props.agent.name}`
                         : phase === "stopping"
                           ? `Stopping ${props.agent.name}…`
                           : props.agent.name}
@@ -260,7 +263,9 @@ export function AgentLifecycleMessages(props: {
 
     return (
         <div className={cn("space-y-4", props.className)}>
-            {phase === "connecting" && steps.length > 0 ? null : (
+            {phase === "connecting" &&
+            steps.length > 0 &&
+            !props.agent.builtIn ? null : (
                 <p className="text-slate-400">
                     {lifecycleDescription(phase, props.agent)}
                 </p>
@@ -406,7 +411,9 @@ function lifecycleDescription(
         case "connected":
             return "The Redoor agent is connected.";
         case "connecting":
-            return "The server is waiting for the agent connection.";
+            return agent.builtIn
+                ? "Redoor is starting on this computer. Its files and terminals open here in a moment."
+                : "The server is waiting for the agent connection.";
         case "stopping":
             return "The server is stopping the Redoor agent on this device and retries until the device answers.";
         case "idle":
@@ -420,7 +427,8 @@ function lifecycleDescription(
  * The start and stop buttons of a managed device: Connect while it is down, Retry Start and
  * Disconnect while a start is under way, and Disconnect while it is connected. Rendered as
  * bare buttons so each page lays them out among its own actions. Unmanaged devices are
- * started on the device itself, so they get nothing.
+ * started on the device itself, so they get nothing, and the desktop app's own computer can
+ * only be started again, never disconnected.
  *
  * `preserveDestination` keeps the user on the page they opened, such as a file browser
  * path, instead of redirecting to the device home directory once the agent connects.
@@ -527,7 +535,7 @@ export function AgentPowerControls(props: {
         return null;
     }
 
-    const disconnectButton = (
+    const disconnectButton = props.agent.builtIn ? null : (
         <Button
             type="button"
             variant="secondary"
@@ -546,8 +554,16 @@ export function AgentPowerControls(props: {
                     <Button
                         type="button"
                         tooltip="Abandon the current attempt and start the agent again"
-                        onClick={() => retryMutation.mutate()}
-                        isLoading={retryMutation.isPending}
+                        onClick={() =>
+                            // Only the built-in device can be stopped here, after its
+                            // automatic start was refused, and then there is no attempt.
+                            props.agent.status === "stopped"
+                                ? startMutation.mutate()
+                                : retryMutation.mutate()
+                        }
+                        isLoading={
+                            retryMutation.isPending || startMutation.isPending
+                        }
                     >
                         Retry Start
                     </Button>

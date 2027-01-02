@@ -440,6 +440,11 @@ export class Agent {
         return this.info.managed;
     }
 
+    /** Whether this is the desktop app's own computer, which cannot be stopped or deleted. */
+    get builtIn(): boolean {
+        return this.info.built_in;
+    }
+
     /** Indicates whether this managed entry is backed by editable SSH TOML fields. */
     get configurationEditable(): boolean {
         return this.info.configuration_editable;
@@ -1739,6 +1744,14 @@ export class ApiClient {
      */
     setAccessToken(token: string | null): void {
         this.accessToken = token;
+    }
+
+    /**
+     * Uses a session that was not created by `login`, for Node-based clients of the desktop
+     * app's server, whose one-time sign-in link only answers with the cookie.
+     */
+    setSessionCookie(setCookie: string): void {
+        this.sessionCookie = sessionCookiePair(setCookie);
     }
 
     /** Shares current credentials and expiry handling with agents created by this client. */

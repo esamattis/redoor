@@ -491,7 +491,7 @@ fn readable_and_json_agent_output() {
 /// A connected agent in the REST inventory shape.
 fn agent_json(id: &str, name: &str) -> serde_json::Value {
     serde_json::json!({
-        "id": id, "name": name, "cwd": null, "managed": false,
+        "id": id, "name": name, "cwd": null, "managed": false, "built_in": false,
         "configuration_editable": false, "ssh_target": null, "status": "connected", "connected_at": null,
         "connection_id": null, "last_seen_at": null, "connection_issue": null, "provisioning_status": [], "last_failed_attempt": null,
         "binary": null, "supports_native_open": false,

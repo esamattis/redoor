@@ -83,6 +83,9 @@ pub struct LogoutResponse {
 pub struct LoginMethodsResponse {
     /// Present when the server is configured for OpenID Connect sign-in.
     pub oidc: Option<OidcLoginMethod>,
+    /// Whether the server belongs to the desktop app, which signs itself in: an ordinary
+    /// browser cannot sign in at all and is told to use the app.
+    pub desktop: bool,
 }
 
 /// What the login page needs to lead with the identity provider button.
@@ -103,6 +106,8 @@ pub enum AuthMethod {
     Oidc,
     /// An access token.
     Token,
+    /// The desktop app's own sign-in, which needs no credentials from the user.
+    Desktop,
 }
 
 /// `GET /api/v1/auth/me`: who is signed in and how, shown in the application menu.

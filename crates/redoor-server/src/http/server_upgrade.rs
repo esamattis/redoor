@@ -34,6 +34,12 @@ pub(crate) async fn upgrade_server_handler(
             format!("Invalid release tag: {tag}"),
         );
     }
+    if state.desktop.is_some() {
+        return error_response(
+            StatusCode::CONFLICT,
+            "The desktop app is updated as a whole; install its new version instead".into(),
+        );
+    }
     // The new binary only runs after a restart, which would refuse this config.
     if let Err(error) = state.validate_restart_config().await {
         return error_response(

@@ -29,7 +29,7 @@ use redoor_core::config::{OidcConfig, ServerPasswordEditError};
 use redoor_core::{log, log_error};
 use redoor_protocol::api::{
     ErrorResponse,
-    auth::{LoginRequest, LoginResponse, LogoutResponse, SessionLength},
+    auth::{AuthMethod, LoginRequest, LoginResponse, LogoutResponse, SessionLength},
 };
 use redoor_protocol::wire::log::Level;
 use serde::{Deserialize, Serialize};
@@ -107,6 +107,9 @@ pub(crate) struct AuthState {
     pub(crate) login_limiter: Arc<LoginRateLimiter>,
     /// Present when OIDC sign-in is configured; governs the sessions it creates.
     oidc_sessions: Option<OidcSessionPolicy>,
+    /// Present in desktop mode: a random value of this server process, which its sessions are
+    /// bound to, so sessions of earlier runs stop working.
+    desktop_fingerprint: Option<Arc<str>>,
     /// Uploads and downloads in progress per session id. A session with one keeps working
     /// past its idle expiry, because a user waiting for a long transfer is not idle and
     /// the browser cannot report activity for a native download.
@@ -136,6 +139,8 @@ pub(crate) enum SessionMethod {
     Password,
     /// OpenID Connect sign-in; revoked when the OIDC settings change.
     Oidc,
+    /// The desktop app's own sign-in of its webview; revoked when the server process ends.
+    Desktop,
 }
 
 impl SessionMethod {
@@ -144,6 +149,18 @@ impl SessionMethod {
         match self {
             Self::Password => "password",
             Self::Oidc => "oidc",
+            Self::Desktop => "desktop",
+        }
+    }
+}
+
+impl From<SessionMethod> for AuthMethod {
+    /// The method as the API reports it.
+    fn from(method: SessionMethod) -> Self {
+        match method {
+            SessionMethod::Password => Self::Password,
+            SessionMethod::Oidc => Self::Oidc,
+            SessionMethod::Desktop => Self::Desktop,
         }
     }
 }
@@ -560,7 +577,7 @@ impl SessionFile {
 
 /// A fresh random session secret: 32 bytes from the OS CSPRNG, base64url so it needs no
 /// escaping in a cookie and never contains the `.` that separates it from the id.
-fn new_session_secret() -> anyhow::Result<String> {
+pub(super) fn new_session_secret() -> anyhow::Result<String> {
     let mut bytes = [0_u8; 32];
     getrandom::fill(&mut bytes)
         .map_err(|error| anyhow::anyhow!("failed to read OS randomness: {error}"))?;
@@ -569,7 +586,7 @@ fn new_session_secret() -> anyhow::Result<String> {
 
 /// The stored form of a session secret: SHA-256, like access tokens. The secret has 256 bits
 /// of entropy, so a plain hash needs no salt or slow KDF.
-fn secret_hash(secret: &str) -> String {
+pub(super) fn secret_hash(secret: &str) -> String {
     URL_SAFE_NO_PAD.encode(Sha256::digest(secret.as_bytes()))
 }
 
@@ -703,6 +720,32 @@ impl AuthState {
         let logins = PasswordLogins::load(config_path)
             .await
             .context("Failed to read the password logins")?;
+        Self::with_logins(logins, oidc, cookie_secure, None, data_dir).await
+    }
+
+    /// The auth state of desktop mode: no password logins and no OIDC, only sessions the
+    /// desktop app signs in, which end with this process.
+    pub(crate) async fn for_desktop(data_dir: &std::path::Path) -> anyhow::Result<Self> {
+        let fingerprint = Arc::from(new_session_secret()?);
+        Self::with_logins(
+            PasswordLogins::none(),
+            None,
+            // The webview reaches the loopback listener over plain HTTP.
+            false,
+            Some(fingerprint),
+            data_dir,
+        )
+        .await
+    }
+
+    /// Prepares the session directory and drops ended sessions for either kind of server.
+    async fn with_logins(
+        logins: PasswordLogins,
+        oidc: Option<&OidcConfig>,
+        cookie_secure: bool,
+        desktop_fingerprint: Option<Arc<str>>,
+        data_dir: &std::path::Path,
+    ) -> anyhow::Result<Self> {
         // Argon2 is deliberately slow, so the dummy hash is made off the async workers.
         let dummy_hash = tokio::task::spawn_blocking(|| hash_password(&Uuid::new_v4().to_string()))
             .await
@@ -719,6 +762,7 @@ impl AuthState {
                 fingerprint: oidc_fingerprint(config),
                 lifetime: config.session_lifetime,
             }),
+            desktop_fingerprint,
             transfers: Arc::default(),
         };
 
@@ -770,7 +814,9 @@ impl AuthState {
             StoredState::Live { expires_at } => expires_at,
             StoredState::Ended => {
                 // Remove ended files so disk does not retain stealable sessions.
-                let _ = edit?.remove(&cookie.id).await;
+                if self.owns(&session) {
+                    let _ = edit?.remove(&cookie.id).await;
+                }
                 return Some(SessionCheck::Invalid);
             }
         };
@@ -948,7 +994,7 @@ impl AuthState {
     /// so lowering the OIDC cap also shortens sessions that already exist.
     fn lifetime(&self, method: SessionMethod, length: SessionLength) -> Duration {
         match method {
-            SessionMethod::Password => length.duration(),
+            SessionMethod::Password | SessionMethod::Desktop => length.duration(),
             // Without OIDC configured the session is revoked anyway; the shortest length is
             // only a safe answer.
             SessionMethod::Oidc => self
@@ -1102,7 +1148,48 @@ impl AuthState {
                 .oidc_sessions
                 .as_ref()
                 .is_some_and(|policy| session.credentials_fingerprint == policy.fingerprint),
+            SessionMethod::Desktop => self
+                .desktop_fingerprint
+                .as_deref()
+                .is_some_and(|fingerprint| session.credentials_fingerprint == fingerprint),
         }
+    }
+
+    /// Whether this server may delete the session when it has ended.
+    ///
+    /// A desktop server can share its data directory with an installed server, which runs at
+    /// another time. It never accepts that server's sessions, but it cannot tell whether they
+    /// have ended either, so it leaves them alone.
+    fn owns(&self, session: &SessionFile) -> bool {
+        self.desktop_fingerprint.is_none() || session.method == SessionMethod::Desktop
+    }
+
+    /// Creates a session for the desktop app's webview. It gets the longest length, because
+    /// the app has no login page to return to and the session ends with the server anyway.
+    /// `authenticated_at` is set only when the user confirmed the sign-in in the app.
+    pub(crate) async fn create_desktop_session(
+        &self,
+        name: String,
+        client: SessionClient,
+        authenticated_at: Option<i64>,
+    ) -> anyhow::Result<NewSession> {
+        let fingerprint = self
+            .desktop_fingerprint
+            .as_deref()
+            .ok_or_else(|| anyhow::anyhow!("The server does not run in desktop mode"))?;
+        self.issue_session(
+            SessionGrant {
+                user: SessionUser {
+                    name,
+                    method: SessionMethod::Desktop,
+                },
+                fingerprint: fingerprint.to_string(),
+                authenticated_at,
+            },
+            SessionLength::Year,
+            client,
+        )
+        .await
     }
 
     /// Creates a session for an OIDC sign-in; `name` is the provider's readable name for the
@@ -1191,7 +1278,13 @@ impl AuthState {
 
     /// Deletes one session, once no renewal is in flight that could write it back.
     pub(crate) async fn delete_session_id(&self, session_id: &str) -> anyhow::Result<()> {
-        self.sessions.lock().await.remove(session_id).await
+        let edit = self.sessions.lock().await;
+        if let Some(session) = self.sessions.read(session_id).await
+            && !self.owns(&session)
+        {
+            return Ok(());
+        }
+        edit.remove(session_id).await
     }
 
     /// Removes sessions that no longer match the running config (a changed password, a
@@ -1201,7 +1294,11 @@ impl AuthState {
         self.sessions
             .lock()
             .await
-            .retain(|session| self.is_current(session, &logins))
+            .retain(|session| match session {
+                Some(session) => self.is_current(session, &logins) || !self.owns(session),
+                // Unreadable, perhaps written by a newer installed server.
+                None => self.desktop_fingerprint.is_some(),
+            })
             .await
     }
 
@@ -1505,6 +1602,10 @@ pub(crate) async fn login_handler(
     headers: HeaderMap,
     Json(request): Json<LoginRequest>,
 ) -> Response {
+    if state.desktop.is_some() {
+        return super::error::ApiError::forbidden("The Redoor desktop app has no password login")
+            .into_response();
+    }
     // The TCP peer, not the forwarded claim: a client could otherwise dodge the limit by
     // sending a fresh `X-Forwarded-For` with every guess.
     let client_ip = client.peer.ip();
@@ -2553,6 +2654,45 @@ password = '{stored}'
         assert!(session_user(&without_bob, &bob).await.is_none());
         // ... and nobody else's.
         assert!(session_user(&without_bob, &alice).await.is_some());
+    }
+
+    /// Desktop sessions end with the server process, and a desktop server sharing its directory
+    /// with an installed one neither accepts nor deletes that server's sessions.
+    #[tokio::test]
+    async fn desktop_sessions_are_separate_from_the_installed_server() {
+        let directory = TempDir::create();
+        let installed = auth_state(&directory, None).await;
+        let password_headers = login(&installed, "admin", "password").await;
+
+        let desktop = AuthState::for_desktop(directory.path())
+            .await
+            .expect("desktop auth");
+        let desktop_headers = cookie_headers(
+            &desktop
+                .create_desktop_session("admin".to_string(), test_client("app"), None)
+                .await
+                .expect("session")
+                .cookie,
+        );
+        // The app's own session works and says how it came to be.
+        assert_eq!(
+            session_user(&desktop, &desktop_headers)
+                .await
+                .map(|user| user.method),
+            Some(SessionMethod::Desktop)
+        );
+        // The password session is refused, even though the user has the same name.
+        assert!(session_user(&desktop, &password_headers).await.is_none());
+
+        let next_run = AuthState::for_desktop(directory.path())
+            .await
+            .expect("desktop auth");
+        // Every process has its own fingerprint, so the earlier run's session is over ...
+        assert!(session_user(&next_run, &desktop_headers).await.is_none());
+        // ... and its file is gone, unlike the one of the installed server.
+        assert!(!session_file_path(&directory, &desktop_headers).exists());
+        let restarted = auth_state(&directory, None).await;
+        assert!(session_user(&restarted, &password_headers).await.is_some());
     }
 
     /// Hand edits of the logins apply on the next request, without a restart: a changed

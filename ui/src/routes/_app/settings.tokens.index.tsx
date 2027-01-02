@@ -45,6 +45,8 @@ import { RelativeTime } from "#ui/components/relative-time.tsx";
 import { Toast } from "#ui/components/toast.tsx";
 import { Tooltip } from "#ui/components/tooltip.tsx";
 import { useFreshLogin } from "#ui/features/account/use-fresh-login.ts";
+import { useIsDesktopApp } from "#ui/features/server/use-desktop-app.ts";
+import { cn } from "#ui/utils/cn.ts";
 import { getErrorMessage } from "#ui/utils/error.ts";
 
 /**
@@ -260,9 +262,10 @@ function AccessTokenSettingsPage() {
                     if (rotating) rotate.mutate(rotating.id);
                 }}
             >
-                {freshLogin.needsSignIn ? (
-                    <FreshSignInHint action="rotated" />
-                ) : null}
+                <FreshSignInHint
+                    hint={freshLogin.signInHint}
+                    action="rotated"
+                />
             </ConfirmationDialog>
             <ConfirmationDialog
                 isOpen={deleting !== null}
@@ -308,6 +311,8 @@ function TokensHeader(props: {
     activeCount: number;
     onCreate: () => void;
 }) {
+    const isDesktopApp = useIsDesktopApp();
+
     return (
         <header className="overflow-hidden rounded-xl border border-slate-800 bg-surface">
             <div className="flex flex-wrap items-center justify-between gap-4 bg-gradient-to-r from-blue-500/10 via-transparent to-transparent px-6 py-6 @xl:px-8">
@@ -325,8 +330,10 @@ function TokensHeader(props: {
                             <code className="rounded bg-surface-code px-1 py-0.5 text-slate-200">
                                 redoor remote login
                             </code>{" "}
-                            opens a page here to approve its token; create
-                            tokens for MCP clients here.
+                            {isDesktopApp
+                                ? "prints a link for approving its token, which works when you run it in a terminal of this app and click the link there"
+                                : "opens a page here to approve its token"}
+                            ; create tokens for MCP clients here.
                         </p>
                     </div>
                 </div>
@@ -550,10 +557,24 @@ function TokenCard(props: {
  * Says up front that the button leads through the sign-in first, so leaving the page for
  * the login form does not come as a surprise.
  */
-function FreshSignInHint(props: { action: "created" | "rotated" }) {
+function FreshSignInHint(props: {
+    /** What the user will be asked, or null while nothing is. */
+    hint: string | null;
+    action: "created" | "rotated";
+    className?: string;
+}) {
+    if (props.hint === null) {
+        return null;
+    }
+
     return (
-        <p className="rounded-md border border-blue-500/30 bg-blue-500/10 px-3 py-2 text-sm text-blue-200">
-            You'll be asked to sign in again before the token is {props.action}.
+        <p
+            className={cn(
+                "rounded-md border border-blue-500/30 bg-blue-500/10 px-3 py-2 text-sm text-blue-200",
+                props.className,
+            )}
+        >
+            {props.hint} before the token is {props.action}.
         </p>
     );
 }
@@ -641,11 +662,11 @@ function CreateTokenDialog(props: {
                     }
                 />
             </div>
-            {props.freshLogin.needsSignIn ? (
-                <div className="mt-6">
-                    <FreshSignInHint action="created" />
-                </div>
-            ) : null}
+            <FreshSignInHint
+                hint={props.freshLogin.signInHint}
+                action="created"
+                className="mt-6"
+            />
             <DialogActions stackOnMobile>
                 <Button
                     tooltip="Discard changes"
@@ -695,6 +716,8 @@ function SecretDialog(props: {
     origin: string;
     onClose: () => void;
 }) {
+    const isDesktopApp = useIsDesktopApp();
+
     if (!props.secret) return null;
 
     return (
@@ -740,8 +763,9 @@ function SecretDialog(props: {
                     <code className="text-slate-200">
                         redoor remote login {props.origin}
                     </code>{" "}
-                    instead of pasting a token; you approve its own token in the
-                    browser.
+                    {isDesktopApp
+                        ? "in a terminal of this app and click the link it prints; you approve its own token there."
+                        : "instead of pasting a token; you approve its own token in the browser."}
                 </p>
             </div>
             <DialogActions>

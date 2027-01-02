@@ -93,6 +93,7 @@ function agentInfo(id: string, name: string): AgentInfoResponse {
         name,
         cwd: `/home/${id}`,
         managed: false,
+        built_in: false,
         configuration_editable: false,
         ssh_target: null,
         status: "connected",

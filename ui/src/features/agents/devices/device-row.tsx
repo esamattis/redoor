@@ -265,7 +265,9 @@ function DeviceActionsMenu(props: {
     const isConnected = agent.status === "connected";
 
     const canDisconnect =
-        agent.managed && (isConnected || agent.status === "starting");
+        agent.managed &&
+        !agent.builtIn &&
+        (isConnected || agent.status === "starting");
 
     if (
         !isConnected &&

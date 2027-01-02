@@ -47,6 +47,7 @@ import {
 import { useAgents } from "#ui/features/agents/use-agents.ts";
 import { useBrowserLocation } from "#ui/features/files/use-browser-location.ts";
 import { useBeginServerRestart } from "#ui/features/server/use-server-restart.ts";
+import { useIsDesktopApp } from "#ui/features/server/use-desktop-app.ts";
 import { cn } from "#ui/utils/cn.ts";
 import { useIsBelowBreakpoint } from "#ui/utils/use-breakpoint.ts";
 import {
@@ -167,6 +168,15 @@ const navigationItems: ReadonlyArray<NavigationItem> = [
     },
 ];
 
+/** The destinations of this server; the desktop app has no sessions for the user to manage. */
+function useNavigationItems(): ReadonlyArray<NavigationItem> {
+    const isDesktopApp = useIsDesktopApp();
+
+    return isDesktopApp
+        ? navigationItems.filter((item) => item.to !== "/settings/sessions")
+        : navigationItems;
+}
+
 /** Places application-level destinations in the shared left-side presentation. */
 export function ApplicationNavigation() {
     return (
@@ -261,16 +271,19 @@ function NavigationRail(props: {
     onRestart: () => void;
     onChangePassword: () => void;
 }) {
-    const logout = useLogout();
+    const items = useNavigationItems();
+    const isDesktopApp = useIsDesktopApp();
 
     return (
         <div className="flex w-[52px] shrink-0 flex-col items-center gap-1 border-r border-slate-800 bg-canvas/40 pt-3.5 pb-2.5">
             <Logo className="mb-2 h-8 w-8" />
-            {navigationItems.map((item) => (
+            {items.map((item) => (
                 <NavigationLink key={item.to} item={item} className="h-9 w-9" />
             ))}
             <div className="flex-1" />
-            <AccountMenu onChangePassword={props.onChangePassword} />
+            {isDesktopApp ? null : (
+                <AccountMenu onChangePassword={props.onChangePassword} />
+            )}
             <IconButton
                 type="button"
                 label="Restart server"
@@ -280,25 +293,34 @@ function NavigationRail(props: {
             >
                 <RefreshCw className="h-4 w-4" aria-hidden="true" />
             </IconButton>
-            <IconButton
-                type="button"
-                label={logout.isPending ? "Logging out…" : "Log out"}
-                variant="ghost"
-                size="xl"
-                onClick={() => logout.mutate()}
-                disabled={logout.isPending}
-                className="disabled:cursor-wait"
-            >
-                {logout.isPending ? (
-                    <LoaderCircle
-                        className="h-4 w-4 animate-spin"
-                        aria-hidden="true"
-                    />
-                ) : (
-                    <LogOut className="h-4 w-4" aria-hidden="true" />
-                )}
-            </IconButton>
+            {isDesktopApp ? null : <LogoutButton />}
         </div>
+    );
+}
+
+/** The rail's way out, left out of the desktop app, which could only sign in again. */
+function LogoutButton() {
+    const logout = useLogout();
+
+    return (
+        <IconButton
+            type="button"
+            label={logout.isPending ? "Logging out…" : "Log out"}
+            variant="ghost"
+            size="xl"
+            onClick={() => logout.mutate()}
+            disabled={logout.isPending}
+            className="disabled:cursor-wait"
+        >
+            {logout.isPending ? (
+                <LoaderCircle
+                    className="h-4 w-4 animate-spin"
+                    aria-hidden="true"
+                />
+            ) : (
+                <LogOut className="h-4 w-4" aria-hidden="true" />
+            )}
+        </IconButton>
     );
 }
 
@@ -312,12 +334,11 @@ function NavigationBar(props: {
     onRestart: () => void;
     onChangePassword: () => void;
 }) {
-    const logout = useLogout();
-    const user = useCurrentUser();
-
+    const items = useNavigationItems();
+    const isDesktopApp = useIsDesktopApp();
     const closeMenu = useCloseSideMenu();
-    const barItems = navigationItems.filter((item) => item.inPhoneBar);
-    const moreItems = navigationItems.filter((item) => !item.inPhoneBar);
+    const barItems = items.filter((item) => item.inPhoneBar);
+    const moreItems = items.filter((item) => !item.inPhoneBar);
 
     // One column per bar destination plus More, so every button stays on the one bottom row.
     return (
@@ -362,24 +383,12 @@ function NavigationBar(props: {
                             </ActionMenuButton>
                         ))}
                         <div className="my-1 border-t border-slate-800" />
-                        {user ? (
-                            <SignedInUser user={user} className="px-3 py-2" />
-                        ) : null}
-                        {user?.method === "password" ? (
-                            <ActionMenuButton
-                                onClick={() => {
-                                    // Closed first for the same reason as restart below.
-                                    close();
-                                    props.onChangePassword();
-                                }}
-                            >
-                                <KeyRound
-                                    className="h-4 w-4"
-                                    aria-hidden="true"
-                                />
-                                Change password
-                            </ActionMenuButton>
-                        ) : null}
+                        {isDesktopApp ? null : (
+                            <AccountMenuEntries
+                                close={close}
+                                onChangePassword={props.onChangePassword}
+                            />
+                        )}
                         <ActionMenuButton
                             onClick={() => {
                                 // The confirmation lives outside the menu, so closing it first
@@ -391,27 +400,60 @@ function NavigationBar(props: {
                             <RefreshCw className="h-4 w-4" aria-hidden="true" />
                             Restart server
                         </ActionMenuButton>
-                        <ActionMenuButton
-                            onClick={() => logout.mutate()}
-                            disabled={logout.isPending}
-                        >
-                            {logout.isPending ? (
-                                <LoaderCircle
-                                    className="h-4 w-4 animate-spin"
-                                    aria-hidden="true"
-                                />
-                            ) : (
-                                <LogOut
-                                    className="h-4 w-4"
-                                    aria-hidden="true"
-                                />
-                            )}
-                            {logout.isPending ? "Logging out…" : "Log out"}
-                        </ActionMenuButton>
+                        {isDesktopApp ? null : <LogoutMenuEntry />}
                     </>
                 )}
             </ActionMenu>
         </div>
+    );
+}
+
+/** Log out in the phone's More menu; see `LogoutButton`. */
+function LogoutMenuEntry() {
+    const logout = useLogout();
+
+    return (
+        <ActionMenuButton
+            onClick={() => logout.mutate()}
+            disabled={logout.isPending}
+        >
+            {logout.isPending ? (
+                <LoaderCircle
+                    className="h-4 w-4 animate-spin"
+                    aria-hidden="true"
+                />
+            ) : (
+                <LogOut className="h-4 w-4" aria-hidden="true" />
+            )}
+            {logout.isPending ? "Logging out…" : "Log out"}
+        </ActionMenuButton>
+    );
+}
+
+/** Who is signed in and, for a config file password, the password change. */
+function AccountMenuEntries(props: {
+    close: () => void;
+    onChangePassword: () => void;
+}) {
+    const user = useCurrentUser();
+
+    return (
+        <>
+            {user ? <SignedInUser user={user} className="px-3 py-2" /> : null}
+            {user?.method === "password" ? (
+                <ActionMenuButton
+                    onClick={() => {
+                        // The dialog lives outside the menu, so closing the menu first does
+                        // not take the dialog down with it.
+                        props.close();
+                        props.onChangePassword();
+                    }}
+                >
+                    <KeyRound className="h-4 w-4" aria-hidden="true" />
+                    Change password
+                </ActionMenuButton>
+            ) : null}
+        </>
     );
 }
 
@@ -434,24 +476,10 @@ function AccountMenu(props: { onChangePassword: () => void }) {
             className="h-9 w-9"
         >
             {(close) => (
-                <>
-                    {user ? (
-                        <SignedInUser user={user} className="px-3 py-2" />
-                    ) : null}
-                    {user?.method === "password" ? (
-                        <ActionMenuButton
-                            onClick={() => {
-                                // The dialog lives outside the menu, so closing the menu
-                                // first does not take the dialog down with it.
-                                close();
-                                props.onChangePassword();
-                            }}
-                        >
-                            <KeyRound className="h-4 w-4" aria-hidden="true" />
-                            Change password
-                        </ActionMenuButton>
-                    ) : null}
-                </>
+                <AccountMenuEntries
+                    close={close}
+                    onChangePassword={props.onChangePassword}
+                />
             )}
         </ActionMenu>
     );
@@ -540,6 +568,7 @@ function Logo(props: { className: string }) {
  */
 function ServerRestartDialog(props: { isOpen: boolean; onClose: () => void }) {
     const { api } = rootRouteApi.useRouteContext();
+    const isDesktopApp = useIsDesktopApp();
     const beginServerRestart = useBeginServerRestart();
     const waitForReplacement = React.useRef<() => Promise<void>>(null);
 
@@ -548,7 +577,11 @@ function ServerRestartDialog(props: { isOpen: boolean; onClose: () => void }) {
             isOpen={props.isOpen}
             onClose={props.onClose}
             target="server"
-            description="The server will restart and re-read its configuration. Connected agents reconnect automatically. In-flight transfers and terminals are interrupted."
+            description={
+                isDesktopApp
+                    ? "The server inside the app restarts and this window reconnects by itself. Terminals keep running; transfers in progress are interrupted."
+                    : "The server will restart and re-read its configuration. Connected agents reconnect automatically. In-flight transfers and terminals are interrupted."
+            }
             restart={() => {
                 waitForReplacement.current = beginServerRestart();
 

@@ -21,6 +21,7 @@ import {
     PasswordlessWarning,
     newPassphraseProblem,
 } from "./new-passphrase-fields.tsx";
+import { useIsDesktopApp } from "#ui/features/server/use-desktop-app.ts";
 import { queryKeys } from "#ui/api/query-cache.ts";
 import { wipe } from "./vault-crypto.ts";
 import { vaultErrorMessage } from "./vault-errors.ts";
@@ -228,6 +229,8 @@ function planChange(options: {
     intent: RotationIntent;
     unlock: FreshUnlock;
     isRotating: boolean;
+    /** The desktop app opens the vault with nothing else, so it never gives it up. */
+    keepsPassphrase: boolean;
 }) {
     const material = options.material ?? { slots: [] };
 
@@ -241,6 +244,7 @@ function planChange(options: {
     const unconfirmed = options.isRotating
         ? candidates.filter(
               (slot) =>
+                  !(options.keepsPassphrase && slot.type === "passphrase") &&
                   !isConfirmed(
                       slot,
                       options.unlock.input,
@@ -250,6 +254,7 @@ function planChange(options: {
         : [];
 
     const removesPassphrase =
+        !options.keepsPassphrase &&
         passphrase !== null &&
         (passphrase.id === removedId ||
             unconfirmed.some((slot) => slot.id === passphrase.id));
@@ -307,11 +312,14 @@ export function RotateVaultDialog(props: {
     const canSkipRotation = props.intent.type !== "rotate";
     const isRotating = rotate || !canSkipRotation;
 
+    const isDesktopApp = useIsDesktopApp();
+
     const plan = planChange({
         material: materialQuery.data,
         intent: props.intent,
         unlock,
         isRotating,
+        keepsPassphrase: isDesktopApp,
     });
 
     const confirm = useMutation({
@@ -360,7 +368,9 @@ export function RotateVaultDialog(props: {
 
         const problem = !unlock.hasInput
             ? plan.showPassphrase
-                ? "Confirm with a passkey or type the current passphrase"
+                ? isDesktopApp
+                    ? "Type the current passphrase"
+                    : "Confirm with a passkey or type the current passphrase"
                 : "Confirm a passkey to keep"
             : passphraseIssue !== null
               ? passphraseIssue
@@ -412,7 +422,7 @@ export function RotateVaultDialog(props: {
                     showPassphrase={plan.showPassphrase}
                     passphraseLabel="Current passphrase"
                     passphraseDescription={
-                        isRotating && !plan.changesPassphrase
+                        isRotating && !plan.changesPassphrase && !isDesktopApp
                             ? "Keeps the passphrase. Without it, the passphrase is removed."
                             : undefined
                     }
@@ -430,7 +440,7 @@ export function RotateVaultDialog(props: {
                         }}
                     />
                 ) : null}
-                {isRotating && plan.keptPasskeys.length > 0 ? (
+                {isRotating && !isDesktopApp && plan.keptPasskeys.length > 0 ? (
                     <PasskeyConfirmList
                         passkeys={plan.keptPasskeys}
                         confirmed={unlock.input.passkeys}

@@ -98,6 +98,7 @@ export async function createToxiproxyAgent(options: {
             name: options.agent.name,
             cwd: options.agent.cwd,
             managed: options.agent.managed,
+            built_in: false,
             configuration_editable: options.agent.configurationEditable,
             ssh_target: options.agent.sshTarget,
             status: options.agent.status,

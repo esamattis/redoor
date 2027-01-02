@@ -38,6 +38,26 @@ use tokio::io::AsyncWriteExt;
 /// How long a managed daemon may stay without an accepted connection before it exits.
 pub(crate) const DEFAULT_ORPHAN_TIMEOUT: Duration = Duration::from_secs(24 * 60 * 60);
 
+/// Orphan limits per kind of device, because desktop mode needs different ones.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct OrphanTimeouts {
+    /// For daemons on this computer.
+    pub(crate) local: Duration,
+    /// For daemons reached over SSH. Long in every mode: to them, a sleeping computer looks
+    /// like a server that is gone.
+    pub(crate) ssh: Duration,
+}
+
+impl OrphanTimeouts {
+    /// The same limit for every device.
+    pub(crate) fn uniform(limit: Duration) -> Self {
+        Self {
+            local: limit,
+            ssh: limit,
+        }
+    }
+}
+
 /// How long a local stop or removal may take before it counts as failed and is retried.
 const LOCAL_REMOTE_JOB_TIMEOUT: Duration = Duration::from_secs(60);
 
@@ -61,16 +81,16 @@ pub(crate) struct ManagedLauncher {
     ssh_authorized_keys_lock: Arc<tokio::sync::Mutex<()>>,
     /// Namespace and release cache used by local and SSH sessions.
     provision: crate::ssh::ProvisionContext,
-    /// Orphan limit passed to every daemon.
-    orphan_timeout: Duration,
+    /// Orphan limits passed to the daemons.
+    orphan_timeouts: OrphanTimeouts,
     /// What the server keeps about each SSH device across cycles, shared between its
     /// session closure and the stop and removal jobs.
     ssh_devices: Arc<Mutex<HashMap<AgentKey, Arc<ManagedSshDevice>>>>,
 }
 
 impl ManagedLauncher {
-    /// Captures the listener, account store, provisioning context and orphan limit shared by
-    /// every managed agent.
+    /// Captures the listener, account store, provisioning context and orphan limits shared
+    /// by every managed agent.
     pub(crate) fn new(
         server: redoor_core::config::LocalServerEndpoint,
         server_key: IdentityPublicKey,
@@ -78,7 +98,7 @@ impl ManagedLauncher {
         paths: AppPaths,
         ssh_authorized_keys_lock: Arc<tokio::sync::Mutex<()>>,
         provision: crate::ssh::ProvisionContext,
-        orphan_timeout: Duration,
+        orphan_timeouts: OrphanTimeouts,
     ) -> Self {
         Self {
             server,
@@ -88,7 +108,7 @@ impl ManagedLauncher {
             paths,
             ssh_authorized_keys_lock,
             provision,
-            orphan_timeout,
+            orphan_timeouts,
             ssh_devices: Arc::default(),
         }
     }
@@ -206,6 +226,7 @@ impl ManagedLauncher {
         agent_id: &AgentId,
         name: String,
         home: Option<String>,
+        orphan_timeout: Duration,
         request: &CycleRequest,
     ) -> ManagedLaunch {
         ManagedLaunch {
@@ -217,7 +238,7 @@ impl ManagedLauncher {
             insecure_tls: self.server.tls,
             home,
             connect: ManagedConnect::Tcp(self.server.authority()),
-            orphan_timeout: self.orphan_timeout.as_secs().max(1),
+            orphan_timeout: orphan_timeout.as_secs().max(1),
             replace: request.replace,
             server_connected: request.server_connected,
         }
@@ -282,7 +303,14 @@ impl ManagedLauncher {
                 )))
             })?;
         let name = config.name.clone().unwrap_or_else(default_local_agent_name);
-        let launch = self.launch(token, &agent.id, name, config.home.clone(), &request);
+        let launch = self.launch(
+            token,
+            &agent.id,
+            name,
+            config.home.clone(),
+            self.orphan_timeouts.local,
+            &request,
+        );
         let mut command = self.local_command(&agent.id, None)?;
         // Dropping the child kills the session, which never touches the daemon.
         command
@@ -384,7 +412,14 @@ impl ManagedLauncher {
                     .map_err(SpawnError::Spawn)?;
                 let name = AgentConfig::SshBacked((*config).clone()).effective_name();
                 // SSH devices open the remote user's home, which only the daemon knows.
-                let launch = launcher.launch(token, &agent.id, name, None, &request);
+                let launch = launcher.launch(
+                    token,
+                    &agent.id,
+                    name,
+                    None,
+                    launcher.orphan_timeouts.ssh,
+                    &request,
+                );
                 provision
                     .start_managed(
                         &config,
@@ -462,9 +497,28 @@ impl ManagedLauncher {
         agent_id: &AgentId,
         action: ManagedRemoteAction,
     ) -> Result<(), String> {
-        let mut command = self
+        let command = self
             .local_command(agent_id, Some(action.flag()))
             .map_err(|error| error.user_message())?;
+        Self::run_local_stop(command).await
+    }
+
+    /// Stops a local device's daemon with everything its terminals run, by force once `grace`
+    /// has passed, because nothing may outlive the desktop app.
+    pub(crate) async fn kill_local(
+        &self,
+        agent_id: &AgentId,
+        grace: Duration,
+    ) -> Result<(), String> {
+        let mut command = self
+            .local_command(agent_id, Some(ManagedRemoteAction::Stop.flag()))
+            .map_err(|error| error.user_message())?;
+        command.arg("--kill-after").arg(grace.as_secs().to_string());
+        Self::run_local_stop(command).await
+    }
+
+    /// Runs a command that stops a local daemon and turns its failure into a message.
+    async fn run_local_stop(mut command: tokio::process::Command) -> Result<(), String> {
         command
             .stdin(Stdio::null())
             .stdout(Stdio::null())

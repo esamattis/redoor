@@ -34,6 +34,7 @@ import {
     setOpenFileLine,
 } from "#ui/features/editor/open-files/open-file-list.ts";
 import { updateUserState } from "#ui/state/user-state.ts";
+import { installQuitBlockers } from "#ui/shell/quit-blockers.ts";
 
 // The API lives on the same origin as the page: the redoor binary
 // embeds the UI alongside the API on a single port, and during local
@@ -129,6 +130,7 @@ const editor: EditorWorkspace = new EditorWorkspace(api, queryClient, {
 });
 
 editor.start(window);
+installQuitBlockers(window, { editor, uploads, queryClient });
 
 // The lists of references belong to history entries, so they outlive the pages showing them.
 const referenceSearches = new ReferenceSearches();
@@ -229,6 +231,15 @@ const router = createRouter({
     defaultErrorComponent: RouteError,
 });
 
+/**
+ * How long one navigation to the login page gets before another 401 starts it again. The page
+ * keeps running until the next one loads, and the desktop app signs in before it loads one,
+ * so without the pause every request in between would begin the sign-in anew.
+ */
+const LOGIN_NAVIGATION_MS = 10_000;
+
+let loginNavigationStartedAt = Number.NEGATIVE_INFINITY;
+
 // Any 401 means the session ended, so reload into the login form with the current URL as the
 // return path. The reload also drops cached server state that belongs to the old session.
 api.setUnauthorizedHandler(() => {
@@ -236,6 +247,12 @@ api.setUnauthorizedHandler(() => {
     if (router.matchRoute({ to: "/login" })) {
         return;
     }
+
+    if (performance.now() - loginNavigationStartedAt < LOGIN_NAVIGATION_MS) {
+        return;
+    }
+
+    loginNavigationStartedAt = performance.now();
 
     const returnPath = `${window.location.pathname}${window.location.search}${window.location.hash}`;
 

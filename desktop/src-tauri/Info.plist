@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <!-- The UI comes from the app's own server over plain HTTP on the loopback address. -->
+    <key>NSAppTransportSecurity</key>
+    <dict>
+        <key>NSAllowsLocalNetworking</key>
+        <true/>
+        <key>NSExceptionDomains</key>
+        <dict>
+            <key>127.0.0.1</key>
+            <dict>
+                <key>NSExceptionAllowsInsecureHTTPLoads</key>
+                <true/>
+            </dict>
+        </dict>
+    </dict>
+    <!-- macOS asks the user on behalf of this app for everything its terminals and agents do,
+         and refuses without asking when a description is missing. -->
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>Redoor connects to your devices on the local network, and so do programs you run in its terminals.</string>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>A program running in a Redoor terminal wants to control another app.</string>
+    <key>NSDesktopFolderUsageDescription</key>
+    <string>Redoor shows and edits the files you open, and runs terminals in your folders.</string>
+    <key>NSDocumentsFolderUsageDescription</key>
+    <string>Redoor shows and edits the files you open, and runs terminals in your folders.</string>
+    <key>NSDownloadsFolderUsageDescription</key>
+    <string>Redoor saves downloads here and shows the files you open.</string>
+    <key>NSNetworkVolumesUsageDescription</key>
+    <string>Redoor shows and edits the files you open on network volumes.</string>
+    <key>NSRemovableVolumesUsageDescription</key>
+    <string>Redoor shows and edits the files you open on removable volumes.</string>
+    <key>NSSystemAdministrationUsageDescription</key>
+    <string>A program running in a Redoor terminal wants to change system settings.</string>
+</dict>
+</plist>

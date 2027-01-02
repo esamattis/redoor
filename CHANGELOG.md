@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Features
+
+- Redoor is now also a desktop app for macOS (Apple Silicon) and Linux (x86_64 and arm64). It opens without configuration or a login, shows the files and terminals of your computer right away, and can manage other devices over SSH. Quitting it stops everything it started. Download a `redoor-desktop-*` package from the release page and see [the documentation](docs/desktop.md).
+- Releases now include a `SHA256SUMS` file for checking downloads.
+
 ## v3.1.0
 
 _2027-01-02_

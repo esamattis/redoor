@@ -64,7 +64,7 @@ async fn agents(headers: HeaderMap) -> impl IntoResponse {
 /// Supplies a live unmanaged agent so admission tests bypass managed startup without skipping inventory.
 async fn connected_inventory() -> Json<serde_json::Value> {
     Json(serde_json::json!({"agents": [{
-        "id": "a", "name": "a", "cwd": null, "managed": false,
+        "id": "a", "name": "a", "cwd": null, "managed": false, "built_in": false,
         "configuration_editable": false, "ssh_target": null, "status": "connected",
         "connected_at": null, "connection_id": null, "last_seen_at": null,
         "connection_issue": null, "provisioning_status": [], "last_failed_attempt": null, "binary": null,
@@ -327,7 +327,7 @@ async fn lifecycle_fixture(
         "stopped"
     };
     Json(serde_json::json!({"agent": {
-        "id": agent, "name": "SSH agent", "cwd": null, "managed": true,
+        "id": agent, "name": "SSH agent", "cwd": null, "managed": true, "built_in": false,
         "configuration_editable": true, "ssh_target": "user@host", "status": status,
         "connected_at": null, "connection_id": null, "last_seen_at": null,
         "connection_issue": null, "provisioning_status": [], "last_failed_attempt": null, "binary": null,

@@ -451,6 +451,18 @@ pub(crate) async fn acquire_relay(metadata: RelayPidMetadata, paths: &AppPaths) 
     file.claim(metadata.process.pid, &metadata).await
 }
 
+/// How to end the process that holds a role's PID file. An installed server and the desktop
+/// app can share one data directory, so the other server may belong to either of them.
+fn stop_hint(slot: ProcessSlot) -> String {
+    let stop = format!("run `redoor {} stop` to stop it", slot.command_path());
+    match slot {
+        ProcessSlot::Server => {
+            format!("{stop}, or quit the Redoor desktop app if it started that server")
+        }
+        ProcessSlot::Agent => stop,
+    }
+}
+
 /// Claims an explicit PID path so every process role uses the same duplicate-start check.
 async fn claim_pid_file(slot: ProcessSlot, path: PathBuf) -> Result<PidFile> {
     let metadata = ProcessPidMetadata::current();
@@ -459,9 +471,9 @@ async fn claim_pid_file(slot: ProcessSlot, path: PathBuf) -> Result<PidFile> {
             .await
             .map_or(0, |record| record.pid);
         bail!(
-            "{} is already running with PID {pid}; run `redoor {} stop` to stop it",
+            "{} is already running with PID {pid}; {}",
             slot.file_stem(),
-            slot.command_path()
+            stop_hint(slot)
         );
     };
     file.claim(metadata.pid, &metadata).await
@@ -582,9 +594,9 @@ async fn ensure_not_running(slot: ProcessSlot, paths: &AppPaths) -> Result<()> {
             .await
             .map_or(0, |record| record.pid);
         bail!(
-            "{} is already running with PID {pid}; run `redoor {} stop` to stop it",
+            "{} is already running with PID {pid}; {}",
             slot.file_stem(),
-            slot.command_path()
+            stop_hint(slot)
         );
     }
     Ok(())

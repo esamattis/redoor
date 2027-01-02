@@ -122,6 +122,12 @@ export type AgentInfoResponse = {
 	name: string,
 	cwd: string | null,
 	managed: boolean,
+	/**
+	 *  Whether this is the desktop app's device of this computer, which always runs: it can be
+	 *  restarted and edited, but not stopped or deleted. Older servers, which the CLI may talk
+	 *  to, leave it out.
+	 */
+	built_in: boolean,
 	/**  Whether this managed TOML entry can be edited or deleted from the UI. */
 	configuration_editable: boolean,
 	/**  Configured SSH destination so list views can label remotes without a second request. */
@@ -339,7 +345,9 @@ export type AuthMethod =
 /**  OpenID Connect sign-in. */
 "oidc" | 
 /**  An access token. */
-"token";
+"token" | 
+/**  The desktop app's own sign-in, which needs no credentials from the user. */
+"desktop";
 
 /**
  *  Non-secret compile-time identity shared by server and agent binaries.
@@ -1934,6 +1942,11 @@ export type LoggingLevelResponse = {
 export type LoginMethodsResponse = {
 	/**  Present when the server is configured for OpenID Connect sign-in. */
 	oidc: OidcLoginMethod | null,
+	/**
+	 *  Whether the server belongs to the desktop app, which signs itself in: an ordinary
+	 *  browser cannot sign in at all and is told to use the app.
+	 */
+	desktop: boolean,
 };
 
 /**  Carries credentials to the login endpoint without putting secrets in the URL. */
@@ -2514,8 +2527,16 @@ export type ServerInfoResponse = {
 	 *  renders so an agent can verify even its first connection.
 	 */
 	server_fingerprint: string,
-	/**  Absolute path of the TOML config file this process loaded. */
-	config_path: string,
+	/**
+	 *  Absolute path of the TOML config file this process loaded; absent in the desktop app,
+	 *  which has none.
+	 */
+	config_path: string | null,
+	/**
+	 *  Whether the server runs inside the desktop app, where the UI leaves out accounts,
+	 *  signing out and server upgrades.
+	 */
+	desktop: boolean,
 	/**
 	 *  Absolute path of the signed-in user's UI state file on the server's machine, so the UI
 	 *  can link to where settings are stored. It may not exist before the first change.

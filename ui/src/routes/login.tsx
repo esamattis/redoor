@@ -145,8 +145,77 @@ function FreshSignInNotice() {
     );
 }
 
-/** Presents the only public UI route and resumes the exact protected URL after login. */
+/** The product name above whatever the public page shows. */
+function LoginBrand() {
+    return (
+        <div className="mb-8 flex items-center justify-center gap-3">
+            <span className="relative h-9 w-9 shrink-0" aria-hidden="true">
+                <img
+                    src="/logo-dark.svg"
+                    alt=""
+                    className="theme-logo-dark absolute inset-0 h-9 w-9"
+                />
+                <img
+                    src="/logo-light.svg"
+                    alt=""
+                    className="theme-logo-light absolute inset-0 h-9 w-9"
+                />
+            </span>
+            <span className="text-xl font-semibold text-slate-100">Redoor</span>
+        </div>
+    );
+}
+
+/**
+ * Shown instead of the form on the desktop app's server, which has no password to ask for.
+ * The app never shows this page, so whoever reads it opened the address in a browser, most
+ * likely from the link of a CLI login.
+ */
+function UseDesktopApp(props: { redirect: string | undefined }) {
+    const isCliLogin = safeRedirectPath(props.redirect).startsWith(
+        "/cli-login/",
+    );
+
+    return (
+        <main className="flex min-h-screen items-center justify-center bg-canvas p-6">
+            <div className="w-full max-w-sm rounded-xl border border-slate-800 bg-surface p-8 text-center shadow-2xl">
+                <LoginBrand />
+                <h1 className="mb-4 text-2xl font-bold text-slate-100">
+                    Use the Redoor desktop app
+                </h1>
+                <p className="text-sm text-slate-300">
+                    This address belongs to the Redoor desktop app on this
+                    computer and cannot be opened in a browser. Continue in the
+                    window of the app.
+                </p>
+                {isCliLogin ? (
+                    <p className="mt-4 text-sm text-slate-300">
+                        To approve a CLI login, run{" "}
+                        <code className="rounded bg-surface-code px-1 py-0.5 text-slate-200">
+                            redoor remote login
+                        </code>{" "}
+                        in a terminal of the app and click the link it prints.
+                    </p>
+                ) : null}
+            </div>
+        </main>
+    );
+}
+
+/** Chooses what the only public UI route shows: the sign-in form, or where to sign in. */
 function LoginPage() {
+    const methods = Route.useLoaderData();
+    const search = Route.useSearch();
+
+    return methods.desktop ? (
+        <UseDesktopApp redirect={search.redirect} />
+    ) : (
+        <LoginForm />
+    );
+}
+
+/** Presents the sign-in methods and resumes the exact protected URL after login. */
+function LoginForm() {
     const { api } = Route.useRouteContext();
     const search = Route.useSearch();
     const navigate = Route.useNavigate();
@@ -227,26 +296,7 @@ function LoginPage() {
                     </div>
                 ) : null}
                 <div className="w-full rounded-xl border border-slate-800 bg-surface p-8 shadow-2xl">
-                    <div className="mb-8 flex items-center justify-center gap-3">
-                        <span
-                            className="relative h-9 w-9 shrink-0"
-                            aria-hidden="true"
-                        >
-                            <img
-                                src="/logo-dark.svg"
-                                alt=""
-                                className="theme-logo-dark absolute inset-0 h-9 w-9"
-                            />
-                            <img
-                                src="/logo-light.svg"
-                                alt=""
-                                className="theme-logo-light absolute inset-0 h-9 w-9"
-                            />
-                        </span>
-                        <span className="text-xl font-semibold text-slate-100">
-                            Redoor
-                        </span>
-                    </div>
+                    <LoginBrand />
                     <h1 className="mb-6 text-center text-2xl font-bold text-slate-100">
                         Sign in to Redoor
                     </h1>

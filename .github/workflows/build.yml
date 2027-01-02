@@ -139,8 +139,179 @@ jobs:
           name: ${{ matrix.archive_name }}
           path: ${{ matrix.archive_name }}.tar.gz
 
-  release:
+  # Wraps the binaries of the `build` job in the Tauri shell. See docs/desktop.md.
+  desktop:
     needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            platform: aarch64-macos
+          # The packages need at least the glibc and WebKitGTK of the system they were built on,
+          # so build on the oldest image that has webkit2gtk-4.1. GitHub removes the 22.04 images
+          # on 2027-04-17; move to ubuntu-24.04 and ubuntu-24.04-arm before that.
+          - os: ubuntu-22.04
+            platform: x86_64-linux
+          - os: ubuntu-22.04-arm
+            platform: aarch64-linux
+
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      TAURI_DRIVER_VERSION: 2.2.0
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Download redoor binary
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: redoor-${{ matrix.platform }}
+          path: target/desktop-input
+
+      - name: Extract redoor binary
+        run: |
+          tar -xzf target/desktop-input/redoor-${{ matrix.platform }}.tar.gz -C target/desktop-input
+          test -x target/desktop-input/redoor
+
+      # webkit2gtk-driver, xvfb and dbus-x11 are only for the e2e tests.
+      - name: Install system packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            build-essential dbus-x11 file libgtk-3-dev librsvg2-dev libwebkit2gtk-4.1-dev \
+            patchelf webkit2gtk-driver xauth xdg-utils xdotool xvfb
+
+      - name: Install pnpm and Node
+        uses: pnpm/setup@4700d737c3d7a2e7199f3d42a920f0bf7f34e411 # v2.0.1
+        with:
+          cache: true
+          install: false
+
+      # Reads the version from rust-toolchain.toml so CI and local builds share one pin.
+      # It also configures Swatinem/rust-cache, which keeps the installed tauri-driver too.
+      - name: Install Rust
+        uses: actions-rust-lang/setup-rust-toolchain@ecabd13d1c56bd1345c230e542e9144811ad706f # v2.0.0
+        with:
+          cache-workspaces: desktop/src-tauri
+          cache-key: ${{ matrix.platform }}-tauri-driver-${{ env.TAURI_DRIVER_VERSION }}
+          build-warnings: warn
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Check formatting
+        working-directory: desktop/src-tauri
+        run: cargo fmt --check
+
+      - name: Build packages
+        if: runner.os == 'Linux'
+        run: pnpm run desktop:build --binary target/desktop-input/redoor
+
+      # The secrets are missing in pull requests from forks and until an Apple Developer account
+      # is set up. Tauri fails on an empty APPLE_CERTIFICATE and on a partial set, so use only
+      # complete sets. Without a certificate tauri.conf.json asks for an ad-hoc signature.
+      - name: Build and sign packages
+        id: macos
+        if: runner.os == 'macOS'
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          notarized=false
+          if [ -z "$APPLE_CERTIFICATE" ] || [ -z "$APPLE_CERTIFICATE_PASSWORD" ] || [ -z "$APPLE_SIGNING_IDENTITY" ]; then
+            echo "::notice::No Apple signing secrets, using an ad-hoc signature"
+            unset APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY
+            unset APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID
+          elif [ -z "$APPLE_ID" ] || [ -z "$APPLE_PASSWORD" ] || [ -z "$APPLE_TEAM_ID" ]; then
+            echo "::notice::No Apple notarization secrets, signing without notarization"
+            unset APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID
+          else
+            notarized=true
+          fi
+          echo "notarized=$notarized" >> "$GITHUB_OUTPUT"
+          pnpm run desktop:build --binary target/desktop-input/redoor
+
+      # Tauri's build script needs the sidecar and the icons, so these run after the build.
+      - name: Lint the shell
+        working-directory: desktop/src-tauri
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Test the shell
+        working-directory: desktop/src-tauri
+        run: cargo test --locked
+
+      - name: Collect packages
+        run: |
+          mkdir -p target/desktop-packages
+          for extension in $EXTENSIONS; do
+            # The array fails the copy when a package is missing or an old one is left over.
+            packages=(desktop/src-tauri/target/release/bundle/*/*."$extension")
+            if [ "${#packages[@]}" -ne 1 ]; then
+              echo "::error::Expected one .$extension package, got: ${packages[*]}"
+              exit 1
+            fi
+            cp "${packages[0]}" "target/desktop-packages/redoor-desktop-${{ matrix.platform }}.$extension"
+          done
+        env:
+          EXTENSIONS: ${{ runner.os == 'macOS' && 'dmg' || 'deb rpm AppImage' }}
+
+      - name: Verify the macOS signature
+        if: runner.os == 'macOS'
+        env:
+          NOTARIZED: ${{ steps.macos.outputs.notarized }}
+        run: |
+          mount_point=$(mktemp -d)
+          hdiutil attach -nobrowse -readonly -mountpoint "$mount_point" target/desktop-packages/redoor-desktop-aarch64-macos.dmg
+          trap 'hdiutil detach "$mount_point" -force' EXIT
+          codesign --verify --deep --strict --verbose=2 "$mount_point/Redoor.app"
+          if [ "$NOTARIZED" = true ]; then
+            spctl --assess --type execute --verbose=4 "$mount_point/Redoor.app"
+            xcrun stapler validate "$mount_point/Redoor.app"
+          fi
+
+      - name: Install tauri-driver
+        if: runner.os == 'Linux'
+        run: cargo install tauri-driver --locked --version "$TAURI_DRIVER_VERSION"
+
+      # Starts its own Xvfb and session bus.
+      - name: Run e2e tests
+        if: runner.os == 'Linux'
+        run: pnpm run desktop:e2e
+
+      # WKWebView has no WebDriver, so the packaged app is checked from the outside.
+      - name: Run macOS smoke test
+        if: runner.os == 'macOS'
+        run: node desktop/e2e/macos-smoke.mts target/desktop-packages/redoor-desktop-aarch64-macos.dmg
+
+      # Not named redoor-*-linux, which the container job downloads.
+      - name: Upload packages
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: desktop-${{ matrix.platform }}
+          path: target/desktop-packages/
+          if-no-files-found: error
+
+      # Also after success: on macOS the screenshot is the only view of the app CI has.
+      - name: Upload e2e diagnostics
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: desktop-e2e-diagnostics-${{ matrix.platform }}
+          path: desktop/e2e/output/
+          if-no-files-found: ignore
+
+  release:
+    needs: [build, desktop]
     if: github.event_name == 'push' && github.ref_type == 'tag'
     runs-on: ubuntu-latest
     permissions:
@@ -162,13 +333,28 @@ jobs:
           [Changelog](${changelog_url})
 
           Docker tag: \`${docker_tag}\`
+
+          ### Downloads
+
+          - Desktop app for macOS (Apple Silicon): \`redoor-desktop-aarch64-macos.dmg\`
+          - Desktop app for Linux: \`redoor-desktop-<x86_64|aarch64>-linux\` as \`.deb\` (Debian, Ubuntu), \`.rpm\` (Fedora, openSUSE) or \`.AppImage\` (other distributions). See [installing the desktop app](https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_REF_NAME}/docs/desktop.md).
+          - Server, agent and CLI: \`redoor-*.tar.gz\`, or use the [install script](https://github.com/${GITHUB_REPOSITORY}#install).
           EOF
+
+      # Publish only what is listed here: the download also holds the UI files and, after a
+      # re-run, diagnostics of an earlier attempt.
+      - name: Collect release files
+        run: |
+          mkdir release-files
+          cp artifacts/redoor-*.tar.gz artifacts/redoor-desktop-* release-files/
+          cd release-files
+          sha256sum -- * > SHA256SUMS
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@3d0d9888cb7fd7b750713d6e236d1fcb99157228 # v3.0.2
         with:
           body_path: release-body.md
-          files: artifacts/*.tar.gz
+          files: release-files/*
 
   container:
     name: Build container image

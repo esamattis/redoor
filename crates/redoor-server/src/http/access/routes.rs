@@ -42,6 +42,8 @@ pub(crate) fn classify(method: &Method, matched_path: &str) -> Option<Access> {
             "GET",
             "/api/v1/auth/methods" | "/api/v1/auth/oidc/login" | "/api/v1/auth/oidc/callback",
         ) => Access::Public,
+        // The one-time token in the URL is the credential; 404 outside desktop mode.
+        ("GET", "/api/v1/desktop/login") => Access::Public,
         // The CLI login flow: the CLI starts a request and long-polls it before it has any
         // credential; `wait` authenticates with the request's poll secret itself.
         ("POST", "/api/v1/cli-logins" | "/api/v1/cli-logins/{id}/wait") => Access::Public,
@@ -339,6 +341,7 @@ mod tests {
             (Method::POST, "/api/v1/login", Access::Public),
             (Method::GET, "/api/v1/auth/oidc/callback", Access::Public),
             (Method::GET, "/api/v1/auth/methods", Access::Public),
+            (Method::GET, "/api/v1/desktop/login", Access::Public),
             (Method::POST, "/api/v1/cli-logins", Access::Public),
             (Method::POST, "/api/v1/cli-logins/{id}/wait", Access::Public),
             (Method::GET, "/api/v1/cli-logins/{id}", Access::SessionOnly),

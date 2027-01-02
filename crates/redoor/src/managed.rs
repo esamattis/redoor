@@ -34,6 +34,7 @@ use redoor_protocol::wire::managed::{
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader};
 
+use crate::daemon_sessions::DaemonSessions;
 use crate::process_control::{PidFileState, ProcessPidMetadata, pid_path};
 
 /// How long a daemon may take to stop after `SIGTERM` before it is killed.
@@ -59,6 +60,10 @@ pub(crate) struct ManagedArgs {
     /// Stops this namespace's daemon if one runs.
     #[arg(long, conflicts_with = "remove")]
     stop: bool,
+    /// With `--stop`, kills a daemon that did not stop within this many seconds, and everything
+    /// that is left in its terminals. The desktop app quits this way.
+    #[arg(long, hide = true, requires = "stop", value_name = "SECONDS")]
+    kill_after: Option<u64>,
     /// Stops the daemon and deletes the namespace's data, cache, config and log directories.
     #[arg(long)]
     remove: bool,
@@ -75,7 +80,10 @@ pub(crate) async fn run(args: ManagedArgs, context: &RuntimeContext) -> Result<E
         return serve(context).await;
     }
     if args.stop {
-        stop(&context.paths).await?;
+        match args.kill_after {
+            None => stop(&context.paths).await?,
+            Some(seconds) => stop_with_shells(&context.paths, Duration::from_secs(seconds)).await?,
+        }
         return Ok(ExitCode::SUCCESS);
     }
     if args.remove {
@@ -284,18 +292,29 @@ fn wait_for_lock_release(path: &Path) -> Result<tokio::sync::oneshot::Receiver<(
 
 /// Stops the daemon `pid` that holds the lock at `path` and waits until it is gone.
 async fn stop_daemon(path: &Path, pid: u32) -> Result<()> {
-    let mut released = wait_for_lock_release(path)?;
     let pid = Pid::from_raw(pid as i32);
+    let mut released = wait_for_lock_release(path)?;
+    if !terminate(pid, &mut released, STOP_GRACE).await? {
+        kill_daemon(pid, released).await?;
+    }
+    Ok(())
+}
+
+/// Asks the daemon `pid` to stop and tells whether it did within `grace`.
+async fn terminate(
+    pid: Pid,
+    released: &mut tokio::sync::oneshot::Receiver<()>,
+    grace: Duration,
+) -> Result<bool> {
     match kill(pid, Signal::SIGTERM) {
         Ok(()) | Err(Errno::ESRCH) => {}
         Err(error) => return Err(error).context("Failed to stop the managed agent daemon"),
     }
-    if tokio::time::timeout(STOP_GRACE, &mut released)
-        .await
-        .is_ok()
-    {
-        return Ok(());
-    }
+    Ok(tokio::time::timeout(grace, released).await.is_ok())
+}
+
+/// Kills the daemon `pid` and waits until it is gone.
+async fn kill_daemon(pid: Pid, released: tokio::sync::oneshot::Receiver<()>) -> Result<()> {
     match kill(pid, Signal::SIGKILL) {
         Ok(()) | Err(Errno::ESRCH) => {}
         Err(error) => return Err(error).context("Failed to kill the managed agent daemon"),
@@ -771,6 +790,26 @@ async fn stop(paths: &AppPaths) -> Result<()> {
             println!("Stopped the managed agent daemon {}", running.pid);
         }
     }
+    Ok(())
+}
+
+/// Stops the namespace's daemon within `grace` or kills it, and ends whatever its terminals
+/// still run, because the desktop app leaves nothing behind when it quits.
+async fn stop_with_shells(paths: &AppPaths, grace: Duration) -> Result<()> {
+    let path = pid_path(ProcessSlot::Agent, paths)?;
+    let Some(running) = inspect(&path).await? else {
+        return Ok(());
+    };
+    let pid = Pid::from_raw(running.pid as i32);
+    let mut released = wait_for_lock_release(&path)?;
+    let mut sessions = DaemonSessions::default();
+    sessions.collect(pid).await;
+    if !terminate(pid, &mut released, grace).await? {
+        // A daemon that hangs may have started more meanwhile.
+        sessions.collect(pid).await;
+        kill_daemon(pid, released).await?;
+    }
+    sessions.end().await;
     Ok(())
 }
 

@@ -268,6 +268,11 @@ pub struct AgentInfoResponse {
     pub name: String,
     pub cwd: Option<String>,
     pub managed: bool,
+    /// Whether this is the desktop app's device of this computer, which always runs: it can be
+    /// restarted and edited, but not stopped or deleted. Older servers, which the CLI may talk
+    /// to, leave it out.
+    #[serde(default)]
+    pub built_in: bool,
     /// Whether this managed TOML entry can be edited or deleted from the UI.
     pub configuration_editable: bool,
     /// Configured SSH destination so list views can label remotes without a second request.

@@ -4,6 +4,7 @@ import { getRouteApi, useRouter } from "@tanstack/react-router";
 
 import type { CurrentUserResponse } from "#bindings";
 import { ApiError } from "#ui/api/api-transport.ts";
+import { useIsDesktopApp } from "#ui/features/server/use-desktop-app.ts";
 import { currentUserQueryOptions } from "./account-queries.ts";
 
 const rootRouteApi = getRouteApi("__root__");
@@ -40,6 +41,7 @@ export function useFreshLogin() {
     const { api } = rootRouteApi.useRouteContext();
     const queryClient = useQueryClient();
     const router = useRouter();
+    const isDesktopApp = useIsDesktopApp();
 
     // Refetched whenever a form that needs it opens, so the hint is about this session now.
     const user = useQuery({ ...currentUserQueryOptions(api), staleTime: 0 });
@@ -63,15 +65,21 @@ export function useFreshLogin() {
         return () => window.clearTimeout(timer);
     }, [staleAt]);
 
-    /** Leaves for the login page, which returns to this exact URL with the form state. */
+    /**
+     * Leaves for the login page, which returns to this exact URL with the form state. Always
+     * loads it as a document: the desktop app can only take over a real navigation, and asks
+     * the user to confirm instead of showing the page.
+     */
     const signIn = () => {
-        void router.navigate({
-            to: "/login",
-            search: {
-                fresh: true,
-                redirect: `${window.location.pathname}${window.location.search}${window.location.hash}`,
-            },
-        });
+        window.location.assign(
+            router.buildLocation({
+                to: "/login",
+                search: {
+                    fresh: true,
+                    redirect: `${window.location.pathname}${window.location.search}${window.location.hash}`,
+                },
+            }).href,
+        );
     };
 
     /**
@@ -111,9 +119,18 @@ export function useFreshLogin() {
         }
     };
 
+    const needsSignIn = staleAt !== null && staleAt <= now;
+
     return {
-        /** The up-front hint that pressing the button will ask for the password first. */
-        needsSignIn: staleAt !== null && staleAt <= now,
+        /**
+         * The up-front hint that pressing the button will ask for the password first, or for a
+         * confirmation in the desktop app. Null while the sign-in is fresh enough.
+         */
+        signInHint: !needsSignIn
+            ? null
+            : isDesktopApp
+              ? "You'll be asked to confirm that it is you"
+              : "You'll be asked to sign in again",
         run,
     };
 }

@@ -7,7 +7,7 @@ use axum::{Extension, Json};
 use redoor_protocol::api::auth::{AuthMethod, CurrentUserResponse};
 
 use super::access::Principal;
-use super::auth::{ActiveSession, SessionMethod};
+use super::auth::ActiveSession;
 use super::session_activity::session_expiry;
 
 /// Describes the caller: the login name and method for a browser session, and the token's
@@ -27,10 +27,7 @@ pub(crate) async fn auth_me_handler(
     Json(match principal {
         Principal::Session(user) => CurrentUserResponse {
             name: user.name,
-            method: match user.method {
-                SessionMethod::Password => AuthMethod::Password,
-                SessionMethod::Oidc => AuthMethod::Oidc,
-            },
+            method: user.method.into(),
             token_id: None,
             session,
             fresh_login_seconds_left,
