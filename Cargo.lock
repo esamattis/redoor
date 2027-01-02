@@ -3355,7 +3355,7 @@ dependencies = [
 
 [[package]]
 name = "redoor"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "anyhow",
  "async-stream",
@@ -3380,7 +3380,7 @@ dependencies = [
 
 [[package]]
 name = "redoor-agent"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "anyhow",
  "bytes",
@@ -3426,7 +3426,7 @@ dependencies = [
 
 [[package]]
 name = "redoor-cli"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "anyhow",
  "async-compression",
@@ -3452,7 +3452,7 @@ dependencies = [
 
 [[package]]
 name = "redoor-core"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "anyhow",
  "argon2",
@@ -3479,7 +3479,7 @@ dependencies = [
 
 [[package]]
 name = "redoor-protocol"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "anyhow",
  "aws-lc-rs",
@@ -3501,7 +3501,7 @@ dependencies = [
 
 [[package]]
 name = "redoor-server"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "anyhow",
  "argon2",
@@ -3551,7 +3551,7 @@ dependencies = [
 
 [[package]]
 name = "redoor-vault"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "base64 0.22.1",
  "chacha20poly1305",

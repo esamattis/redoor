@@ -1,5 +1,13 @@
 # Changelog
 
+## v3.1.0
+
+_2027-01-02_
+
+### Features
+
+- PHP files (`.php`, `.phtml` and scripts with a PHP shebang) are now syntax highlighted in the editor, together with the HTML, CSS and JavaScript around the code. Diffs and Markdown code blocks also highlight PHP code that has no `<?php` tag.
+
 ## v3.0.0
 
 _2027-01-01_
