@@ -224,7 +224,7 @@ async fn stop_device(
     let Some(watchdog) = state.watchdog_registry.lookup(&agent.watchdog_key()) else {
         return Ok(());
     };
-    if !watchdog.daemon_may_run() {
+    if watchdog.detach_without_daemon().await {
         return Ok(());
     }
     let _ = tokio::time::timeout(DAEMON_START_WAIT, watchdog.ensure_reported()).await;

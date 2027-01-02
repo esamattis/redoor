@@ -731,6 +731,20 @@ impl WatchdogHandle {
             .load(std::sync::atomic::Ordering::SeqCst)
     }
 
+    /// Ends the supervisor when no daemon may run, and returns whether none does then either.
+    ///
+    /// A device that is still being prepared would otherwise start its daemon while the rest
+    /// of a shutdown goes on, and nothing would stop that daemon.
+    pub async fn detach_without_daemon(&self) -> bool {
+        if self.daemon_may_run() {
+            return false;
+        }
+        // Fails only when the supervisor is gone already, which is what this is after.
+        let _ = self.detach().await;
+        // The start may have got past the preparation just before the supervisor ended.
+        !self.daemon_may_run()
+    }
+
     /// Waits until the ensure step of the current cycle, if one is running, has reported its
     /// daemon. A daemon that is just starting cannot be found by a stop yet.
     ///
@@ -2984,6 +2998,36 @@ mod tests {
             .shutdown(&DeviceControl::for_test(), None)
             .await
             .expect("shutdown acknowledged");
+    }
+
+    /// Quitting the desktop app while a device is still being prepared must not leave a daemon.
+    #[tokio::test]
+    async fn detach_without_daemon_cancels_a_start_in_preparation() {
+        let registry = WatchdogRegistry::new();
+        let preparing = Arc::new(tokio::sync::Semaphore::new(0));
+        let held = preparing.clone();
+        // Stays in its preparation, like an SSH device that is being connected to. The permit
+        // is returned when the supervisor drops the attempt.
+        let spawn = SpawnFn::new(move |_| {
+            let held = held.clone();
+            async move {
+                held.add_permits(1);
+                let _attempt = held.acquire().await;
+                std::future::pending().await
+            }
+        });
+        let _guard = supervise("preparing", spawn, &registry);
+        let handle = registry.lookup("preparing").expect("managed handle");
+        handle
+            .start(&DeviceControl::for_test())
+            .await
+            .expect("start accepted");
+        // Started and held: two references besides ours, the closure's and the attempt's.
+        wait_until(|| Arc::strong_count(&preparing) == 3).await;
+
+        // There is no daemon to stop, and the attempt that could still start one is gone.
+        assert!(handle.detach_without_daemon().await);
+        assert_eq!(preparing.available_permits(), 1);
     }
 
     /// A server going away drops the sessions but leaves the devices' state alone: the
