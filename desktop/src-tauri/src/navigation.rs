@@ -30,11 +30,16 @@ fn same_origin(left: &Url, right: &Url) -> bool {
     left.origin().is_tuple() && left.origin() == right.origin()
 }
 
-/// Decides about a navigation while the server runs at `server`, or nowhere with `None`.
+/// Decides about a navigation of pages that came from the server at `server`, if there was one,
+/// and whether that `runs` now.
+///
+/// While it is being restarted its pages are still the app's own and must not open in the
+/// browser. A sign-in waits for the server; other pages cannot load and are not tried, because
+/// another program may have taken the port.
 ///
 /// Frames ask here too and cannot be told apart from the page, so the `about:` documents and
 /// blobs that previews are made of must be allowed.
-pub fn decide(url: &Url, server: Option<&Url>) -> Decision {
+pub fn decide(url: &Url, server: Option<&Url>, runs: bool) -> Decision {
     match url.scheme() {
         SHELL_SCHEME if url.path() == "/retry" => Decision::Retry,
         SHELL_SCHEME => Decision::Allow,
@@ -46,7 +51,8 @@ pub fn decide(url: &Url, server: Option<&Url>) -> Decision {
         "http" | "https" => match server {
             Some(server) if same_origin(url, server) => match login_request(url) {
                 Some(request) => Decision::SignIn(request),
-                None => Decision::Allow,
+                None if runs => Decision::Allow,
+                None => Decision::Deny,
             },
             _ => Decision::OpenExternally,
         },
@@ -57,7 +63,11 @@ pub fn decide(url: &Url, server: Option<&Url>) -> Decision {
 
 /// Reads what the page wanted from the login page, or `None` for any other page.
 fn login_request(url: &Url) -> Option<LoginRequest> {
-    if url.path().trim_end_matches('/') != "/login" {
+    if !url
+        .path()
+        .trim_end_matches('/')
+        .eq_ignore_ascii_case("/login")
+    {
         return None;
     }
     let mut request = LoginRequest::default();
@@ -77,7 +87,10 @@ fn is_safe_redirect(path: &str) -> bool {
         && !path.starts_with("//")
         && !path.starts_with("/\\")
         && !path.chars().any(char::is_control)
-        && path.split(['?', '#', '/']).nth(1) != Some("login")
+        && !path
+            .split(['?', '#', '/'])
+            .nth(1)
+            .is_some_and(|first| first.eq_ignore_ascii_case("login"))
 }
 
 /// Path to return to after the server of a page moved or came back; `None` for pages that
@@ -105,6 +118,7 @@ mod tests {
         decide(
             &Url::parse(url).unwrap(),
             Some(&Url::parse("http://127.0.0.1:4000").unwrap()),
+            true,
         )
     }
 
@@ -171,6 +185,11 @@ mod tests {
             decide_at_server(&format!("{login}?fresh=true&redirect=%2Ftokens")),
             sign_in(Some("/tokens"), true)
         );
+        // The UI finds its login page in any case, so it must not slip through here.
+        assert_eq!(
+            decide_at_server("http://127.0.0.1:4000/LOGIN"),
+            sign_in(None, false)
+        );
         for redirect in [
             "https:%2F%2Fevil.example",
             "%2F%2Fevil.example",
@@ -191,10 +210,25 @@ mod tests {
     fn without_a_server_only_the_shell_pages_open() {
         let page = Url::parse("http://127.0.0.1:4000/").unwrap();
         // Another program may have taken the port, so it must not load in the app.
-        assert_eq!(decide(&page, None), Decision::OpenExternally);
+        assert_eq!(decide(&page, None, false), Decision::OpenExternally);
         let retry = Url::parse("redoor-shell://localhost/retry").unwrap();
         // Retry is the only way out of the error page, which has no access to the shell otherwise.
-        assert_eq!(decide(&retry, None), Decision::Retry);
+        assert_eq!(decide(&retry, None, false), Decision::Retry);
+    }
+
+    #[test]
+    fn a_restarting_server_keeps_its_pages_out_of_the_browser() {
+        let server = Url::parse("http://127.0.0.1:4000").unwrap();
+        let decide = |url: &str| decide(&Url::parse(url).unwrap(), Some(&server), false);
+        // The page asks for this when the new server refuses its old session.
+        assert_eq!(
+            decide("http://127.0.0.1:4000/login?redirect=%2Fd"),
+            sign_in(Some("/d"), false)
+        );
+        // A reload cannot work yet, and the browser would only show an error.
+        assert_eq!(decide("http://127.0.0.1:4000/d"), Decision::Deny);
+        // Other links do not depend on the server.
+        assert_eq!(decide("https://example.com/"), Decision::OpenExternally);
     }
 
     #[test]

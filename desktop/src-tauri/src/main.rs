@@ -118,7 +118,7 @@ fn on_event(app: &AppHandle, event: RunEvent) {
     }
 }
 
-/// Handles closing the last window: macOS apps stay in the Dock, elsewhere it means quitting.
+/// Handles closing the last window, counting hidden ones so that they do not pile up: macOS apps stay in the Dock, elsewhere it means quitting.
 /// Returns `false` for other windows, which just close.
 fn keep_last_window(app: &AppHandle, label: &str) -> bool {
     if app.state::<Shell>().quit.is_quitting() {
@@ -126,8 +126,8 @@ fn keep_last_window(app: &AppHandle, label: &str) -> bool {
     }
     let others = app
         .webview_windows()
-        .into_iter()
-        .any(|(other, window)| other != label && window.is_visible().unwrap_or(true));
+        .into_keys()
+        .any(|other| other != label);
     if others {
         return false;
     }

@@ -233,10 +233,8 @@ fn build_window(app: &AppHandle, url: Url) -> tauri::Result<WebviewWindow> {
     #[cfg(target_os = "linux")]
     {
         leave_without_questions(&window)?;
-        if number == 1 {
-            // All windows share the web context of the first one.
-            downloads::attach(&window)?;
-        }
+        // All windows share one web context, where every new one adds a handler of its own.
+        downloads::attach(&window)?;
     }
     Ok(window)
 }
@@ -291,10 +289,16 @@ pub async fn unload_pages(app: &AppHandle) {
     sleep(PAGE_WRITE_TIME).await;
 }
 
+/// Applies the navigation policy with what is known about the server now.
+fn decide(app: &AppHandle, url: &Url) -> Decision {
+    let page_origin = app.state::<Shell>().sidecar.page_origin();
+    let runs = page_origin.as_ref().is_some_and(|(_, runs)| *runs);
+    navigation::decide(url, page_origin.as_ref().map(|(origin, _)| origin), runs)
+}
+
 /// Decides about a navigation of a window; `true` lets the webview load it.
 fn navigate(app: &AppHandle, label: &str, url: &Url) -> bool {
-    let shell = app.state::<Shell>();
-    match navigation::decide(url, shell.sidecar.origin().as_ref()) {
+    match decide(app, url) {
         Decision::Allow => return true,
         Decision::SignIn(request) => {
             let (app, label) = (app.clone(), label.to_owned());
@@ -312,7 +316,7 @@ fn navigate(app: &AppHandle, label: &str, url: &Url) -> bool {
 
 /// Opens a link that asked for a new window or tab.
 fn open_link(app: &AppHandle, url: Url) {
-    match navigation::decide(&url, app.state::<Shell>().sidecar.origin().as_ref()) {
+    match decide(app, &url) {
         // The login page works too: the new window's own navigation handler signs it in.
         Decision::Allow | Decision::SignIn(_) => open_window(app, url),
         Decision::OpenExternally => opener::open(url),
@@ -438,7 +442,7 @@ pub async fn follow_sidecar(app: AppHandle) {
     loop {
         let state = states.borrow_and_update().clone();
         match state {
-            State::Starting => {}
+            State::Starting(_) => {}
             State::Ready(origin) => {
                 server_ready(&app, &origin, last_origin.as_ref()).await;
                 last_origin = Some(origin);

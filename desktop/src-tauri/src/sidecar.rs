@@ -58,8 +58,9 @@ pub struct Failure {
 /// Where the sidecar is in its life.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum State {
-    /// Being started, for the first time or again.
-    Starting,
+    /// Being started, for the first time or again. Then with the origin the open pages came
+    /// from, which is still the app's own although nothing answers there.
+    Starting(Option<Url>),
     /// Accepting connections at this origin.
     Ready(Url),
     /// Ended, and not started again before [`Sidecar::retry`].
@@ -101,11 +102,12 @@ impl Sidecar {
     /// Starts the server and the task that looks after it.
     pub fn start(launch: Launch) -> Self {
         let (requests, receiver) = mpsc::unbounded_channel();
-        let (state_sender, state) = watch::channel(State::Starting);
+        let (state_sender, state) = watch::channel(State::Starting(None));
         let supervisor = Supervisor {
             launch,
             requests: receiver,
             state: state_sender,
+            last_origin: None,
             restarts: RestartPolicy::default(),
         };
         tauri::async_runtime::spawn(supervisor.run());
@@ -125,6 +127,15 @@ impl Sidecar {
         }
     }
 
+    /// Origin the open pages belong to and whether the server answers there now.
+    pub fn page_origin(&self) -> Option<(Url, bool)> {
+        match &*self.state.borrow() {
+            State::Ready(origin) => Some((origin.clone(), true)),
+            State::Starting(origin) => origin.clone().map(|origin| (origin, false)),
+            State::Failed(_) | State::Stopped => None,
+        }
+    }
+
     /// Gets a one-time sign-in URL, waiting for the server when it is being restarted.
     pub async fn login(&self, request: &LoginRequest) -> Result<Url, String> {
         timeout(LOGIN_LIMIT, self.login_when_ready(request))
@@ -137,7 +148,7 @@ impl Sidecar {
         let mut state = self.state.clone();
         loop {
             let ready = state
-                .wait_for(|state| !matches!(state, State::Starting))
+                .wait_for(|state| !matches!(state, State::Starting(_)))
                 .await
                 .is_ok_and(|state| matches!(&*state, State::Ready(_)));
             let (sender, answer) = oneshot::channel();
@@ -186,6 +197,8 @@ struct Supervisor {
     requests: mpsc::UnboundedReceiver<Request>,
     /// Published for the windows and waiting sign-ins.
     state: watch::Sender<State>,
+    /// Where the previous or current process listens.
+    last_origin: Option<Url>,
     /// Decides about the next start.
     restarts: RestartPolicy,
 }
@@ -212,7 +225,8 @@ impl Supervisor {
             if let Some(done) = shutdown {
                 break done;
             }
-            self.state.send_replace(State::Starting);
+            self.state
+                .send_replace(State::Starting(self.last_origin.clone()));
         };
         self.state.send_replace(State::Stopped);
         let _ = done.send(());
@@ -280,6 +294,7 @@ impl Supervisor {
                     if let Some(origin) = process.handle(message) {
                         ready = true;
                         self.restarts.ready();
+                        self.last_origin = Some(origin.clone());
                         self.state.send_replace(State::Ready(origin));
                     }
                 }
@@ -302,7 +317,8 @@ impl Supervisor {
             }
         };
         // Published before the unanswered sign-ins are dropped, so they wait for the next start.
-        self.state.send_replace(State::Starting);
+        self.state
+            .send_replace(State::Starting(self.last_origin.clone()));
         let code = status.as_ref().ok().and_then(ExitStatus::code);
         let message = match status {
             Ok(status) if ready => format!("The server ended unexpectedly ({status})."),
@@ -548,7 +564,7 @@ mod tests {
         let sidecar = start(&format!(
             "if mkdir '{marker}'; then echo 'directory is in use' >&2; exit 1; fi; rmdir '{marker}'\n{SERVER}"
         ));
-        let failed = wait_for(&sidecar, |state| *state != State::Starting).await;
+        let failed = wait_for(&sidecar, |state| !matches!(state, State::Starting(_))).await;
         let State::Failed(failure) = failed else {
             panic!("the first start fails, got {failed:?}");
         };
