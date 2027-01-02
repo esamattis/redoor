@@ -153,15 +153,23 @@ fn disconnect_default_handler(context: &webkit2gtk::WebContext) {
     unsafe {
         let signal =
             gobject_ffi::g_signal_lookup(c"download-started".as_ptr(), context.type_().into_glib());
-        gobject_ffi::g_signal_handlers_disconnect_matched(
-            object,
-            gobject_ffi::G_SIGNAL_MATCH_ID,
-            signal,
-            0,
-            std::ptr::null_mut(),
-            std::ptr::null_mut(),
-            std::ptr::null_mut(),
-        );
+        // One by one: GLib before 2.78 does nothing when asked to disconnect all handlers by
+        // signal alone, and then downloads would go to the current directory.
+        loop {
+            let handler = gobject_ffi::g_signal_handler_find(
+                object,
+                gobject_ffi::G_SIGNAL_MATCH_ID,
+                signal,
+                0,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            );
+            if handler == 0 {
+                break;
+            }
+            gobject_ffi::g_signal_handler_disconnect(object, handler);
+        }
     }
 }
 
