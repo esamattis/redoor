@@ -195,6 +195,9 @@ pub struct UnregisterManagedAgentRequest {
     /// Selects the retained inventory row that must disappear with the supervisor.
     pub agent_id: AgentKey,
     /// Acknowledges cleanup so HTTP delete/replace can return only after inventory is gone.
+    /// Keeps the device in the inventory because its new row follows at once. Without this a
+    /// request made during an edit would not find a device that exists all along.
+    pub replacing: bool,
     pub reply: RouterReply<()>,
 }
 

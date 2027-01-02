@@ -438,10 +438,13 @@ impl RouterState {
         let _ = request.reply.send(());
     }
 
-    /// Removes all retained state for a managed agent whose supervisor is already dormant.
+    /// Removes all retained state for a managed agent whose supervisor is already dormant,
+    /// except for the inventory row of one that is being replaced.
     pub(crate) fn unregister_managed(&mut self, request: UnregisterManagedAgentRequest) {
         let owner = request.agent_id.owner.clone();
-        self.agents.known_by_id.remove(&request.agent_id);
+        if !request.replacing {
+            self.agents.known_by_id.remove(&request.agent_id);
+        }
         self.agents.takeovers.remove(&request.agent_id);
         if let Some(connection) = self.agents.by_id.remove(&request.agent_id) {
             self.release_connection(connection, None);
@@ -1241,6 +1244,36 @@ mod tests {
         // Both abandoned flows are gone from the table.
         assert_eq!(state.flows.len(), 0);
         state.ui.refresh_check_task.abort();
+    }
+
+    /// An edit replaces a device in two steps, and a request between them must still find it.
+    #[tokio::test]
+    async fn replaced_managed_device_stays_in_the_inventory() {
+        let mut state = test_state();
+        let agent_id = test_key("managed-replace");
+        let (register_reply, _register_receiver) = oneshot::channel();
+        state.register_managed(RegisterManagedAgentRequest {
+            agent_id: agent_id.clone(),
+            name: "managed-replace".to_string(),
+            default_directory: None,
+            configuration_editable: true,
+            ssh_target: None,
+            reply: register_reply,
+        });
+        let mut unregister = |replacing| {
+            let (reply, _receiver) = oneshot::channel();
+            state.unregister_managed(UnregisterManagedAgentRequest {
+                agent_id: agent_id.clone(),
+                replacing,
+                reply,
+            });
+            state.agents.known_by_id.contains_key(&agent_id)
+        };
+
+        // Otherwise a concurrent request answers "Device not found" for an existing device.
+        assert!(unregister(true));
+        // A deleted device must disappear.
+        assert!(!unregister(false));
     }
 
     /// Verifies retry projection removes the old socket before reporting a fresh start.

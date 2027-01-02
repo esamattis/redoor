@@ -184,14 +184,15 @@ impl DeviceEdit<'_> {
     /// `cleanup` runs on the device in the background once the old supervisor is gone.
     ///
     /// The id stays the same, so a retry after a partial failure simply runs this again: removing
-    /// an already removed supervisor and row is a no-op.
+    /// an already removed supervisor is a no-op. The old row stays until the new one takes its
+    /// place, so requests that resolve the device meanwhile still find it.
     pub(super) async fn replace_runtime(
         &self,
         agent: &AgentKey,
         config: AgentConfig,
         cleanup: Option<RemoteJob>,
     ) -> Result<(), ApiError> {
-        self.unregister_runtime(agent, cleanup).await?;
+        self.remove_runtime(agent, cleanup, true).await?;
         self.register_runtime(agent.owner(), config).await?;
         Ok(())
     }
@@ -203,6 +204,17 @@ impl DeviceEdit<'_> {
         &self,
         agent: &AgentKey,
         cleanup: Option<RemoteJob>,
+    ) -> Result<(), ApiError> {
+        self.remove_runtime(agent, cleanup, false).await
+    }
+
+    /// The common part of removing and replacing a device; see
+    /// [`UnregisterManagedAgentRequest::replacing`].
+    async fn remove_runtime(
+        &self,
+        agent: &AgentKey,
+        cleanup: Option<RemoteJob>,
+        replacing: bool,
     ) -> Result<(), ApiError> {
         self.state.watchdog_registry.remove_stopped(
             &self.control,
@@ -220,6 +232,7 @@ impl DeviceEdit<'_> {
             .request(|reply| {
                 RouterMsg::UnregisterManagedAgent(UnregisterManagedAgentRequest {
                     agent_id: agent.clone(),
+                    replacing,
                     reply,
                 })
             })
