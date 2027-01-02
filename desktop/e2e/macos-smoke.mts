@@ -15,7 +15,7 @@ import {
 
 /**
  * What the server logs when each part of the app works. WKWebView has no WebDriver, so the log
- * is the only way to see that the page loaded and ran: only its script opens the UI websocket.
+ * shows that the page loaded and ran: only its script opens the UI websocket.
  */
 const logPatterns = {
     "the webview signed in": /Desktop app signed in: user=local/,
@@ -24,9 +24,26 @@ const logPatterns = {
         /Agent registered: .*agent_name=local, owner=local/,
 };
 
+/** What the page of this computer shows once its agent is there. */
+const connectedText = /Connected/;
+
 const rootDirectory = fileURLToPath(new URL("../../", import.meta.url));
 
 const outputDirectory = fileURLToPath(new URL("./output/", import.meta.url));
+
+const screenshotPath = join(outputDirectory, "macos-smoke.png");
+
+const screenReader = fileURLToPath(
+    new URL("./read-screen.swift", import.meta.url),
+);
+
+/** Takes a screenshot and returns the text in it. */
+async function readScreen(): Promise<string> {
+    await $`screencapture -x ${screenshotPath}`;
+
+    return (await $({ quiet: true })`swift ${screenReader} ${screenshotPath}`)
+        .stdout;
+}
 
 /** Takes the package from the command line, or the one the build script made. */
 async function findDmg(): Promise<string> {
@@ -119,9 +136,17 @@ async function checkApp(
                 .filter(([, pattern]) => !pattern.test(content))
                 .map(([part]) => part);
         });
+        // The log cannot tell whether the user sees anything.
+        await waitUntil(90_000, async () => {
+            const text = await readScreen();
+
+            return connectedText.test(text)
+                ? []
+                : [`"Connected" on the screen, which shows: ${text}`];
+        });
     } finally {
         // Also after a failure, where it shows what the user would have seen.
-        await $`screencapture -x ${join(outputDirectory, "macos-smoke.png")}`.nothrow();
+        await $`screencapture -x ${screenshotPath}`.nothrow();
         await copyFile(log, join(outputDirectory, "macos-server.log")).catch(
             () => undefined,
         );
