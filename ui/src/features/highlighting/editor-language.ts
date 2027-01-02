@@ -123,6 +123,8 @@ async function importSyntaxLanguage(
             return StreamLanguage.define(
                 (await import("@codemirror/legacy-modes/mode/perl")).perl,
             );
+        case "php":
+            return (await import("@codemirror/lang-php")).php();
         case "properties":
             return StreamLanguage.define(
                 (await import("@codemirror/legacy-modes/mode/properties"))

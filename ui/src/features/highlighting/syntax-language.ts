@@ -17,6 +17,7 @@ export type SupportedSyntaxLanguage =
     | "markdown"
     | "monkeyc"
     | "perl"
+    | "php"
     | "properties"
     | "python"
     | "radconf"
@@ -187,6 +188,13 @@ export function syntaxLanguageFromFileName(
         case "pm":
         case "t":
             return "perl";
+        case "php":
+        case "php3":
+        case "php4":
+        case "php5":
+        case "php7":
+        case "phtml":
+            return "php";
         case "ini":
         case "cfg":
         case "conf":
@@ -264,6 +272,11 @@ function languageFromHashBang(
 
     if (interpreter === "perl") {
         return "perl";
+    }
+
+    // Distributions install versioned binaries such as `php8.3`.
+    if (/^php[\d.]*$/.test(interpreter)) {
+        return "php";
     }
 
     if (interpreter === "lua") {

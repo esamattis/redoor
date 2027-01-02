@@ -1,4 +1,4 @@
-import { LanguageDescription } from "@codemirror/language";
+import { LanguageDescription, LRLanguage } from "@codemirror/language";
 import type { Language } from "@codemirror/language";
 import { languages } from "@codemirror/language-data";
 import { highlightCode, tagHighlighter, tags } from "@lezer/highlight";
@@ -144,6 +144,37 @@ export function languageForName(name: string): HighlightLanguageSource {
 }
 
 /**
+ * Tells whether a piece of PHP starts in code rather than in the HTML around it. Diff hunks
+ * and Markdown fences are usually cut from inside a file, without the `<?php` before them.
+ */
+function startsInsidePhp(code: string): boolean {
+    const firstTag = /<\?(?:php\b|=)|\?>/i.exec(code)?.[0];
+
+    if (firstTag !== undefined) {
+        return firstTag === "?>";
+    }
+
+    // Without any PHP tag, only markup starts with an angle bracket.
+    return !code.trimStart().startsWith("<");
+}
+
+/**
+ * The parser for a block of source. PHP's default parser reads everything before `<?php` as
+ * HTML text, which would leave a fragment of code without any colours.
+ */
+function parserForCode(code: string, language: Language): Language["parser"] {
+    if (
+        language instanceof LRLanguage &&
+        language.name === "php" &&
+        startsInsidePhp(code)
+    ) {
+        return language.configure({ top: "Program" }).parser;
+    }
+
+    return language.parser;
+}
+
+/**
  * Highlights a block of source and returns the tokens of each line. Highlighting a block at
  * once, instead of every line alone, keeps multi-line strings and comments coloured right.
  */
@@ -152,7 +183,7 @@ export function highlightLines(
     language: Language,
 ): HighlightToken[][] {
     const lines: HighlightToken[][] = [[]];
-    const tree = language.parser.parse(code);
+    const tree = parserForCode(code, language).parse(code);
 
     highlightCode(
         code,

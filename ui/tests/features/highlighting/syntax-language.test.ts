@@ -10,6 +10,8 @@ describe("editor language detection", () => {
         ["#!/usr/bin/env -S python3 -u", "python"],
         ["#!/usr/bin/env ruby", "ruby"],
         ["#!/usr/bin/node", "javascript"],
+        ["#!/usr/bin/env php", "php"],
+        ["#!/usr/bin/php8.3", "php"],
         ["#!/usr/bin/env ts-node", "typescript"],
     ])("detects %s for an extensionless file", (hashBang, language) => {
         const detected = syntaxLanguageFromFileName(
@@ -69,6 +71,14 @@ print('hello')`,
         (label) => {
             // Markdown fences use either the language name or its extension.
             expect(syntaxLanguageFromName(label)).toBeDefined();
+        },
+    );
+
+    test.each(["index.php", "view.phtml", "page.blade.php"])(
+        "highlights %s as PHP",
+        (fileName) => {
+            // Templates mix PHP into HTML, which the PHP grammar also covers.
+            expect(syntaxLanguageFromFileName(fileName)).toBe("php");
         },
     );
 

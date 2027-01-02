@@ -112,3 +112,43 @@ test("resolves tsx and jsx fence labels to JSX-aware grammars", async () => {
         "a",
     ]);
 });
+
+test("highlights PHP files together with the HTML around the code", async () => {
+    const lines = await highlight(
+        "view.phtml",
+        `<h1 class="title"><?= $title ?></h1>
+<?php
+// greet
+function greet() { return "hi"; }`,
+    );
+
+    // Markup outside the PHP tags is parsed as HTML.
+    expect(tokensOfKind(lines, "tag")).toEqual(["h1", "h1"]);
+    // Code inside them is parsed as PHP.
+    expect(tokensOfKind(lines, "keyword")).toEqual(["function", "return"]);
+    expect(tokensOfKind(lines, "comment")).toEqual(["// greet"]);
+});
+
+test("highlights PHP fragments that lack an opening tag", async () => {
+    // Diff hunks and Markdown fences are often cut from the middle of a file.
+    const code = await highlight("app.php", `return "x"; // done`);
+
+    expect(tokensOfKind(code, "keyword")).toEqual(["return"]);
+    expect(tokensOfKind(code, "comment")).toEqual(["// done"]);
+
+    // A fragment that leaves PHP starts in code and continues as HTML.
+    const leaving = await highlight(
+        "view.phtml",
+        `return "x"; ?>
+<p>hi</p>`,
+    );
+
+    expect(tokensOfKind(leaving, "keyword")).toEqual(["return"]);
+    expect(tokensOfKind(leaving, "tag")).toEqual(["p", "p"]);
+
+    // A fragment of a template's markup must not be read as PHP operators.
+    const markup = await highlight("view.phtml", "<p>return</p>");
+
+    expect(tokensOfKind(markup, "tag")).toEqual(["p", "p"]);
+    expect(tokensOfKind(markup, "keyword")).toEqual([]);
+});

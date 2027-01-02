@@ -23,6 +23,7 @@ const LANGUAGES: Record<SupportedSyntaxLanguage, SupportedSyntaxLanguage> = {
     markdown: "markdown",
     monkeyc: "monkeyc",
     perl: "perl",
+    php: "php",
     properties: "properties",
     python: "python",
     radconf: "radconf",
